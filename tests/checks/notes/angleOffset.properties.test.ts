@@ -3,9 +3,9 @@ import { expect, it } from 'vitest';
 import { getInput, mutateInputBeatmap, runCheck } from '../../loader';
 
 const toggles = [
-   ['Unrankable', 'unrankable-angle-offset'],
-   ['Negative', 'negative-angle-offset'],
-   ['Excess', 'excess-angle-offset'],
+   ['Unrankable', 'unrankable-angle-offset', 'rank', 'Unrankable angle offset'],
+   ['Negative', 'negative-angle-offset', 'info', 'Negative angle offset'],
+   ['Excess', 'excess-angle-offset', 'info', 'Excess angle offset'],
 ] as const;
 
 it.each(Array.from({ length: 8 }, (_, index) => index))(
@@ -29,11 +29,13 @@ it.each(Array.from({ length: 8 }, (_, index) => index))(
             createColorNote({ time: noteTime(index), direction, angleOffset }),
          );
       });
-      const expected = toggles.flatMap(([, code], category) =>
+      const expected = toggles.flatMap(([, code, severity, label], category) =>
          enabled[category]
             ? [
                  {
                     code,
+                    severity,
+                    label,
                     locations: cases.flatMap(([, , categories], index) =>
                        categories.some((entry) => entry === category)
                           ? [{ source: 'colorNote', index, beat: noteTime(index) }]
@@ -49,6 +51,13 @@ it.each(Array.from({ length: 8 }, (_, index) => index))(
          Excess: enabled[2],
       });
 
-      expect(results.map(({ code, locations }) => ({ code, locations }))).toEqual(expected);
+      expect(
+         results.map(({ code, severity, message, locations }) => ({
+            code,
+            severity,
+            label: message[0]?.type === 'text' ? message[0].text : undefined,
+            locations,
+         })),
+      ).toEqual(expected);
    },
 );

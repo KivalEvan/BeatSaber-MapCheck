@@ -1,3 +1,4 @@
+import panelStyles from '../../components/Panel.module.scss';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import { LoadCoordinator } from '../../../core/load/coordinator.ts';
 import type { LoadSession } from '../../../core/load/contracts.ts';
@@ -260,7 +261,10 @@ export function ComparePanel() {
       uploadInput?.focus();
    };
    return (
-      <section class={comparePanelStyles.compare} aria-labelledby="compare-heading">
+      <section
+         class={`${panelStyles['panel-content']} ${comparePanelStyles.compare}`}
+         aria-labelledby="compare-heading"
+      >
          <h2 id="compare-heading">Gameplay diff</h2>
          <Show
             when={baselineSession()}

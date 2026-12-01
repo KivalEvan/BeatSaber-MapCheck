@@ -4,7 +4,7 @@ import type { ControlSpec, IToggleControlSpec } from '../../../types/checks/cont
 import { useApp } from '../../context.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { createBookmarkSet, downloadBookmarkSet, randomBookmarkColor } from './bookmark.ts';
-import { CheckControl } from './CheckControls.tsx';
+import { CheckControl, controlPartClass } from './CheckControls.tsx';
 import checkControlsStyles from './CheckControls.module.scss';
 import { OutputBox } from './CheckResults.tsx';
 import { selectedBeatmap } from './selectedBeatmap.ts';
@@ -35,29 +35,24 @@ const CATEGORY_LABELS = Object.fromEntries(CATEGORIES) as Readonly<Record<string
 type CheckSort = 'default' | 'title-ascending' | 'title-descending';
 type CheckSettingsVisibility = 'unopened' | 'hidden' | 'visible';
 
-function findEnableControl(controls: readonly ControlSpec[]): IToggleControlSpec | undefined {
-   for (const control of controls) {
-      if (control.type === 'toggle' && control.key === 'enabled') return control;
-      if (control.type === 'group') {
-         const nested = findEnableControl(control.controls);
-         if (nested) return nested;
+function splitControls(controls: readonly ControlSpec[]) {
+   let enableControl: IToggleControlSpec | undefined;
+   const fieldsWithoutEnable = (entries: readonly ControlSpec[]): ControlSpec[] => {
+      const fields: ControlSpec[] = [];
+      for (const control of entries) {
+         if (control.type === 'toggle' && control.key === 'enabled') {
+            enableControl ??= control;
+         } else if (control.type === 'group') {
+            const nested = fieldsWithoutEnable(control.controls);
+            if (nested.length) fields.push({ ...control, controls: nested });
+         } else {
+            fields.push(control);
+         }
       }
-   }
-   return undefined;
-}
-
-function withoutEnableControl(controls: readonly ControlSpec[]): readonly ControlSpec[] {
-   const result: ControlSpec[] = [];
-   for (const control of controls) {
-      if (control.type === 'toggle' && control.key === 'enabled') continue;
-      if (control.type !== 'group') {
-         result.push(control);
-         continue;
-      }
-      const nested = withoutEnableControl(control.controls);
-      if (nested.length) result.push({ ...control, controls: nested });
-   }
-   return result;
+      return fields;
+   };
+   const fields = fieldsWithoutEnable(controls);
+   return { enableControl, fields };
 }
 
 const RESULT_SECTIONS = [
@@ -109,7 +104,7 @@ export function ChecksPanel() {
                definition.id.toLocaleLowerCase().includes(query)),
       );
       const sort = checkSort();
-      return definitions.toSorted((left, right) => {
+      return definitions.sort((left, right) => {
          if (sort === 'title-ascending') return left.title.localeCompare(right.title);
          if (sort === 'title-descending') return right.title.localeCompare(left.title);
          return left.order.input - right.order.input;
@@ -318,51 +313,55 @@ export function ChecksPanel() {
                            </p>
                         }
                      >
-                        {(definition) => (
-                           <div
-                              class={checkControlsStyles.checks__control}
-                              data-check-id={definition.id}
-                           >
-                              <div class={checkControlsStyles['checks__control-title-row']}>
-                                 <div class={checkControlsStyles['checks__control-heading']}>
-                                    <h3 id={`checks__control-title-${definition.id}`}>
-                                       {definition.title}
-                                    </h3>
-                                    <Show when={app.activeCheckCategory() === 'all'}>
-                                       <span class={checkControlsStyles['checks__category-label']}>
-                                          {CATEGORY_LABELS[definition.category]}
-                                       </span>
+                        {(definition) => {
+                           const { enableControl, fields } = splitControls(definition.controls);
+                           return (
+                              <div
+                                 class={checkControlsStyles.checks__control}
+                                 data-check-id={definition.id}
+                              >
+                                 <div class={checkControlsStyles['checks__control-title-row']}>
+                                    <div class={checkControlsStyles['checks__control-heading']}>
+                                       <h3 id={`checks__control-title-${definition.id}`}>
+                                          {definition.title}
+                                       </h3>
+                                       <Show when={app.activeCheckCategory() === 'all'}>
+                                          <span
+                                             class={checkControlsStyles['checks__category-label']}
+                                          >
+                                             {CATEGORY_LABELS[definition.category]}
+                                          </span>
+                                       </Show>
+                                    </div>
+                                    <Show when={enableControl}>
+                                       {(control) => (
+                                          <div class={controlPartClass('toggle')}>
+                                             <CheckControl
+                                                definition={definition}
+                                                control={control()}
+                                             />
+                                          </div>
+                                       )}
                                     </Show>
                                  </div>
-                                 <Show when={findEnableControl(definition.controls)}>
-                                    {(control) => (
-                                       <div
-                                          class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles['checks__control-part--toggle']}`}
-                                       >
-                                          <CheckControl
-                                             definition={definition}
-                                             control={control()}
-                                          />
-                                       </div>
-                                    )}
-                                 </Show>
+                                 <div class={checkControlsStyles['checks__control-copy']}>
+                                    <p>{definition.description}</p>
+                                 </div>
+                                 <div class={checkControlsStyles['checks__control-fields']}>
+                                    <For each={fields}>
+                                       {(control) => (
+                                          <div class={controlPartClass(control.type)}>
+                                             <CheckControl
+                                                definition={definition}
+                                                control={control}
+                                             />
+                                          </div>
+                                       )}
+                                    </For>
+                                 </div>
                               </div>
-                              <div class={checkControlsStyles['checks__control-copy']}>
-                                 <p>{definition.description}</p>
-                              </div>
-                              <div class={checkControlsStyles['checks__control-fields']}>
-                                 <For each={withoutEnableControl(definition.controls)}>
-                                    {(control) => (
-                                       <div
-                                          class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${control.type}`] ?? ''}`}
-                                       >
-                                          <CheckControl definition={definition} control={control} />
-                                       </div>
-                                    )}
-                                 </For>
-                              </div>
-                           </div>
-                        )}
+                           );
+                        }}
                      </For>
                   </div>
                </Show>

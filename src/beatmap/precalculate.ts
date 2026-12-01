@@ -1,5 +1,6 @@
 import type { ColorArray, Vector2, Vector3, wrapper } from 'bsmap';
 import type { IChainLink } from './container';
+import type { EventBoxCollection } from './eventBoxGroups';
 
 export const enum PrecalculateKey {
    SECOND_TIME = '__mc_st',
@@ -129,10 +130,10 @@ export type PreparedBeatmap = Omit<wrapper.IWrapBeatmap, 'difficulty' | 'lightsh
          waypoints: Prepared<wrapper.IWrapWaypoint, 'event'>[];
          basicEvents: Prepared<wrapper.IWrapBasicEvent, 'event'>[];
          colorBoostEvents: Prepared<wrapper.IWrapColorBoostEvent, 'event'>[];
-         lightColorEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightColorEventBoxGroup>[];
-         lightRotationEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightRotationEventBoxGroup>[];
-         lightTranslationEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightTranslationEventBoxGroup>[];
-         fxEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapFxEventBoxGroup>[];
+      } & {
+         [Collection in EventBoxCollection]: PreparedEventBoxGroup<
+            wrapper.IWrapLightshow[Collection][number]
+         >[];
       }
    >;
 };
@@ -145,33 +146,37 @@ export function precalculated<T extends { precalculated: object }>(object: T): T
    return object.precalculated;
 }
 
+function ownPrecalculated(object: object): Record<PropertyKey, unknown> | undefined {
+   if (!Object.hasOwn(object, 'precalculated') || !('precalculated' in object)) return undefined;
+   const data = object.precalculated;
+   return data !== null && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<PropertyKey, unknown>)
+      : undefined;
+}
+
 /** Returns an owned construction draft. Throws if owned metadata is missing or malformed. */
 export function draftPrecalculated(object: object): IPrecalculatedDraft {
-   if (
-      !Object.hasOwn(object, 'precalculated') ||
-      !('precalculated' in object) ||
-      object.precalculated === null ||
-      typeof object.precalculated !== 'object' ||
-      Array.isArray(object.precalculated)
-   ) {
-      throw new Error('Missing precalculated metadata.');
-   }
-   return object.precalculated as IPrecalculatedDraft;
+   const data = ownPrecalculated(object);
+   if (!data) throw new Error('Missing precalculated metadata.');
+   return data;
 }
 
 /**
- * Replaces metadata with a fresh empty draft, without trusting source-provided cache-like fields.
+ * Replaces metadata with the supplied draft, or a fresh empty draft when omitted,
+ * without trusting source-provided cache-like fields.
  * Stores and returns the same draft on the wrapper.
  */
-export function resetPrecalculated(object: object): IPrecalculatedDraft {
-   const data: IPrecalculatedDraft = {};
+export function resetPrecalculated(
+   object: object,
+   draft: IPrecalculatedDraft = {},
+): IPrecalculatedDraft {
    Object.defineProperty(object, 'precalculated', {
-      value: data,
+      value: draft,
       enumerable: true,
       writable: true,
       configurable: true,
    });
-   return data;
+   return draft;
 }
 
 function isNumericVector(value: unknown, size: number): boolean {
@@ -191,23 +196,10 @@ function isDenseArrayOf(value: unknown, validItem: (item: unknown) => boolean): 
 }
 
 function hasPreparedKind(value: unknown, kind: 'note' | 'link'): boolean {
-   if (
-      value === null ||
-      typeof value !== 'object' ||
-      !Object.hasOwn(value, 'precalculated') ||
-      !('precalculated' in value)
-   )
-      return false;
-   const data = value.precalculated;
+   if (value === null || typeof value !== 'object') return false;
+   const data = ownPrecalculated(value);
    // References were finalized at their own boundary. Do not revisit their graph or cycles.
-   return (
-      data !== null &&
-      typeof data === 'object' &&
-      !Array.isArray(data) &&
-      Object.hasOwn(data, 'kind') &&
-      'kind' in data &&
-      data.kind === kind
-   );
+   return data !== undefined && Object.hasOwn(data, 'kind') && 'kind' in data && data.kind === kind;
 }
 
 function isValidField(key: keyof IPrecalculatedFields, value: unknown): boolean {

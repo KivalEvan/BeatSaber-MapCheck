@@ -1,5 +1,6 @@
 import type { BEATMAP_SCHEMA_ERROR } from '../beatmap/loading/schemaError.ts';
 import type { IBeatmapAudio, IBeatmapContainer } from '../beatmap/container.ts';
+import type { EventBoxCollection } from '../beatmap/eventBoxGroups.ts';
 import type { IContributorImage } from '../beatmap/contributor.ts';
 import type { IImageData } from '../beatmap/image.ts';
 import type { IInformationData, IInformationRequest } from '../types/information.ts';
@@ -12,6 +13,11 @@ import type {
    IGameplaySnapshotRequest,
 } from '../types/gameplayDiff.ts';
 
+export interface IWorkerMessage<Type extends string> {
+   type: Type;
+   requestId: string;
+}
+
 export interface IStatsExtensionsDto {
    readonly chroma: boolean;
    readonly noodle: boolean;
@@ -21,13 +27,10 @@ export interface IStatsExtensionsDto {
    readonly obstacleMapping: boolean;
 }
 
-export interface IBeatmapDisplayStatsDto {
-   readonly basicEvents: IBeatmapContainer['stats']['basicEvents'];
-   readonly lightColorEventBoxGroups: IBeatmapContainer['stats']['lightColorEventBoxGroups'];
-   readonly lightRotationEventBoxGroups: IBeatmapContainer['stats']['lightRotationEventBoxGroups'];
-   readonly lightTranslationEventBoxGroups: IBeatmapContainer['stats']['lightTranslationEventBoxGroups'];
-   readonly fxEventBoxGroups: IBeatmapContainer['stats']['fxEventBoxGroups'];
-}
+export type IBeatmapDisplayStatsDto = Pick<
+   IBeatmapContainer['stats'],
+   'basicEvents' | EventBoxCollection
+>;
 
 /** One count group per object type and saber color, with chain heads and links grouped together. */
 export interface INoteDistribution {
@@ -66,9 +69,7 @@ export interface IWorkerLoadOptions {
    contributor: boolean;
 }
 
-export interface IMapWorkerLoadRequest {
-   type: 'load';
-   requestId: string;
+export interface IMapWorkerLoadRequest extends IWorkerMessage<'load'> {
    loadId: string;
    archive: ArrayBuffer;
    options: {
@@ -77,25 +78,16 @@ export interface IMapWorkerLoadRequest {
    };
 }
 
-export interface IMapWorkerInformationRequest extends IInformationRequest {
-   readonly type: 'information';
-   readonly requestId: string;
-}
+export type IMapWorkerInformationRequest = Readonly<IWorkerMessage<'information'>> &
+   IInformationRequest;
 
-export interface IMapWorkerPreloadRequest {
-   readonly type: 'preload';
-   readonly requestId: string;
-}
+export type IMapWorkerPreloadRequest = Readonly<IWorkerMessage<'preload'>>;
 
-export interface IMapWorkerGameplaySnapshotRequest extends IGameplaySnapshotRequest {
-   readonly type: 'gameplaySnapshot';
-   readonly requestId: string;
-}
+export type IMapWorkerGameplaySnapshotRequest = Readonly<IWorkerMessage<'gameplaySnapshot'>> &
+   IGameplaySnapshotRequest;
 
-export interface IMapWorkerGameplayDiffRequest extends IGameplayDiffRequest {
-   readonly type: 'compareGameplay';
-   readonly requestId: string;
-}
+export type IMapWorkerGameplayDiffRequest = Readonly<IWorkerMessage<'compareGameplay'>> &
+   IGameplayDiffRequest;
 
 export type IMapWorkerRequest =
    | IMapWorkerLoadRequest
@@ -123,47 +115,32 @@ export interface IPreparedMapDto {
    readonly audioInfo: IBeatmapAudio | null;
 }
 
-export interface IMapWorkerProgress {
-   type: 'progress';
-   requestId: string;
+export interface IMapWorkerProgress extends IWorkerMessage<'progress'> {
    completed: number;
    total: number;
    percentage: number;
    status: string;
 }
 
-export interface IMapWorkerPrepared {
-   type: 'prepared';
-   requestId: string;
+export interface IMapWorkerPrepared extends IWorkerMessage<'prepared'> {
    data: IPreparedMapDto;
 }
 
-export interface IMapWorkerAudio {
-   type: 'audio';
-   requestId: string;
+export interface IMapWorkerAudio extends IWorkerMessage<'audio'> {
    audio: ArrayBuffer;
 }
 
-export interface IMapWorkerInformation {
-   type: 'information';
-   requestId: string;
+export interface IMapWorkerInformation extends IWorkerMessage<'information'> {
    data: IInformationData;
 }
 
-export interface IMapWorkerPreloaded {
-   readonly type: 'preloaded';
-   readonly requestId: string;
-}
+export type IMapWorkerPreloaded = Readonly<IWorkerMessage<'preloaded'>>;
 
-export interface IMapWorkerGameplaySnapshot {
-   readonly type: 'gameplaySnapshot';
-   readonly requestId: string;
+export interface IMapWorkerGameplaySnapshot extends Readonly<IWorkerMessage<'gameplaySnapshot'>> {
    readonly snapshot: IGameplaySnapshot;
 }
 
-export interface IMapWorkerGameplayDiff {
-   readonly type: 'gameplayDiff';
-   readonly requestId: string;
+export interface IMapWorkerGameplayDiff extends Readonly<IWorkerMessage<'gameplayDiff'>> {
    readonly diff: IGameplayDiff;
 }
 
@@ -174,9 +151,7 @@ export interface ISerializedWorkerError {
    stack?: string;
 }
 
-export interface IMapWorkerError {
-   type: 'error';
-   requestId: string;
+export interface IMapWorkerError extends IWorkerMessage<'error'> {
    error: ISerializedWorkerError;
 }
 

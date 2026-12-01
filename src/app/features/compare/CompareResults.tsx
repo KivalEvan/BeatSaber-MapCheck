@@ -55,8 +55,6 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
       ...props.group.changes.filter((change) => change.status === 'modified'),
       ...props.group.changes.filter((change) => change.status !== 'modified'),
    ]);
-   const sideChanges = (position: 'before' | 'after') =>
-      changes().filter((change) => change[position]);
    // Show replacement sets without guessing which ambiguous objects correspond.
    const replacementFields = createMemo(() => {
       const before = changes().filter((change) => change.status === 'removed');
@@ -68,12 +66,14 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
       ];
       const keys = [...new Set(objects.flatMap((object) => Object.keys(object.fields)))].sort();
       return keys.filter((key) => {
-         const values = objects.map((object) => JSON.stringify(object.fields[key]));
-         return values.some((value) => value !== values[0]);
+         const first = JSON.stringify(objects[0].fields[key]);
+         return objects.some(
+            (object, index) => index > 0 && JSON.stringify(object.fields[key]) !== first,
+         );
       });
    });
    const side = (position: 'before' | 'after') => {
-      const entries = createMemo(() => sideChanges(position));
+      const entries = createMemo(() => changes().filter((change) => change[position]));
       return (
          <td
             classList={{ [comparePanelStyles[`compare__side--${position}`]]: entries().length > 0 }}
@@ -160,19 +160,26 @@ export function CompareResults(props: {
       },
    ];
    let resultsTable: HTMLTableElement | undefined;
-   const timeGroups = createMemo(() => {
+   const groupsByKind = createMemo(() => {
+      const selected = kind();
       const changes = new Map<number, Change[]>();
       for (const change of props.result.changes) {
-         if (kind() !== 'all' && change.kind !== kind()) continue;
+         if (selected !== 'all' && change.kind !== selected) continue;
          const group = changes.get(change.beat);
          if (group) group.push(change);
          else changes.set(change.beat, [change]);
       }
-      return props.result.timeGroups
-         .filter(
-            (group) => (status() === 'all' || group.status === status()) && changes.has(group.beat),
-         )
-         .map((group) => ({ ...group, changes: changes.get(group.beat)! }));
+      const groups: ITimeGroup[] = [];
+      for (const group of props.result.timeGroups) {
+         const entries = changes.get(group.beat);
+         if (entries) groups.push({ ...group, changes: entries });
+      }
+      return groups;
+   });
+   const timeGroups = createMemo(() => {
+      const selected = status();
+      const groups = groupsByKind();
+      return selected === 'all' ? groups : groups.filter((group) => group.status === selected);
    });
    const pages = () => Math.max(1, Math.ceil(timeGroups().length / PAGE_SIZE));
    const visible = () => timeGroups().slice(page() * PAGE_SIZE, (page() + 1) * PAGE_SIZE);

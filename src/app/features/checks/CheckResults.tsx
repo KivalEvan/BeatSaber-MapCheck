@@ -1,3 +1,4 @@
+import { round } from 'bsmap';
 import {
    For,
    Show,
@@ -17,6 +18,7 @@ import type {
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { Icon } from '../../components/Icon.tsx';
 import { useApp } from '../../context.tsx';
+import { sameSelection } from '../../selection.ts';
 import { selectedBeatmap } from './selectedBeatmap.ts';
 import { isCheckVisibleInUi } from './visibility.ts';
 import checkResultsStyles from './CheckResults.module.scss';
@@ -33,11 +35,6 @@ interface IOutputState {
 const emptyOutput: IOutputState = { available: false, results: [] };
 
 type PresentationSettings = Pick<ISettingsProps, 'beatNumbering' | 'rounding' | 'deduplicateTime'>;
-
-function round(value: number, decimals: number): number {
-   const factor = 10 ** decimals;
-   return Math.round(value * factor) / factor;
-}
 
 function secondsToText(seconds: number, milliseconds: boolean): string {
    const minutes = Math.floor(seconds / 60);
@@ -383,6 +380,13 @@ export function OutputBox({ general }: { general: boolean }) {
             : null;
       return chip && box.contains(chip) ? chip : null;
    };
+   const showChipTooltip = (event: Event) => {
+      const chip = chipFrom(event.target);
+      if (chip) showTooltip(chip);
+   };
+   const hideChipTooltip = (event: MouseEvent | FocusEvent) => {
+      if (chipFrom(event.target) && !chipFrom(event.relatedTarget)) hideTooltip();
+   };
    const hasLocations = () =>
       output().available &&
       output().results.some((result) => result.locations?.length || result.groupLocations?.length);
@@ -459,21 +463,15 @@ export function OutputBox({ general }: { general: boolean }) {
             ),
          };
       const selected = beatmap();
-      const key =
-         selected && JSON.stringify([selected.info.characteristic, selected.info.difficulty]);
-      return selected && key
-         ? {
-              available: current.availability.difficulties.has(key),
-              results:
-                 current.snapshot.difficulties
-                    .find(
-                       (difficulty) =>
-                          difficulty.characteristic === selected.info.characteristic &&
-                          difficulty.difficulty === selected.info.difficulty,
-                    )
-                    ?.results.filter((result) => isCheckVisibleInUi(result.checkId)) ?? [],
-           }
-         : emptyOutput;
+      if (!selected) return emptyOutput;
+      const key = JSON.stringify([selected.info.characteristic, selected.info.difficulty]);
+      return {
+         available: current.availability.difficulties.has(key),
+         results:
+            current.snapshot.difficulties
+               .find((difficulty) => sameSelection(difficulty, selected.info))
+               ?.results.filter((result) => isCheckVisibleInUi(result.checkId)) ?? [],
+      };
    }, emptyOutput);
    createRenderEffect(() => {
       isActive();
@@ -494,22 +492,32 @@ export function OutputBox({ general }: { general: boolean }) {
                : undefined
          }
          onKeyDown={handleArrow}
-         onPointerOver={(event) => {
-            const chip = chipFrom(event.target);
-            if (chip) showTooltip(chip);
-         }}
-         onPointerOut={(event) => {
-            if (chipFrom(event.target) && !chipFrom(event.relatedTarget)) hideTooltip();
-         }}
-         onFocusIn={(event) => {
-            const chip = chipFrom(event.target);
-            if (chip) showTooltip(chip);
-         }}
-         onFocusOut={(event) => {
-            if (chipFrom(event.target) && !chipFrom(event.relatedTarget)) hideTooltip();
-         }}
+         onPointerOver={showChipTooltip}
+         onPointerOut={hideChipTooltip}
+         onFocusIn={showChipTooltip}
+         onFocusOut={hideChipTooltip}
       >
-         <Show when={errorMessage()}>
+         <Show
+            when={errorMessage()}
+            fallback={
+               <Show when={output().available} fallback={<OutputStatus />}>
+                  <For
+                     each={output().results}
+                     fallback={
+                        <OutputStatus
+                           completed={
+                              general
+                                 ? 'Beatmap-wide checks completed successfully.'
+                                 : 'Selected difficulty checks completed successfully.'
+                           }
+                        />
+                     }
+                  >
+                     {(result) => <ResultOutput result={result} settings={settings} />}
+                  </For>
+               </Show>
+            }
+         >
             {(error) => (
                <div
                   class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
@@ -518,26 +526,6 @@ export function OutputBox({ general }: { general: boolean }) {
                   {`Analysis failed: ${error()}`}
                </div>
             )}
-         </Show>
-         <Show when={!errorMessage()}>
-            <Show when={output().available} fallback={<OutputStatus />}>
-               <Show
-                  when={output().results.length}
-                  fallback={
-                     <OutputStatus
-                        completed={
-                           general
-                              ? 'Beatmap-wide checks completed successfully.'
-                              : 'Selected difficulty checks completed successfully.'
-                        }
-                     />
-                  }
-               >
-                  <For each={output().results}>
-                     {(result) => <ResultOutput result={result} settings={settings} />}
-                  </For>
-               </Show>
-            </Show>
          </Show>
       </div>
    );

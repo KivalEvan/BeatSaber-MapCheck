@@ -14,7 +14,7 @@ export function StatsPanel() {
    return (
       <StatsModelContext.Provider value={model}>
          <section
-            class={`${panelStyles.panel} ${panelStyles['panel--flex']} ${statsPanelStyles.stats__content}`}
+            class={`${panelStyles.panel} ${panelStyles['panel-content']} ${panelStyles['panel-grid']} ${statsPanelStyles.stats__content}`}
             aria-labelledby="stats-heading"
          >
             <h2 class="visually-hidden" id="stats-heading">

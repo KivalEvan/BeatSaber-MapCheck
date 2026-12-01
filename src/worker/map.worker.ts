@@ -25,16 +25,8 @@ import type {
    IAnalysisSnapshot,
 } from '../types/checks/contracts.ts';
 import type {
-   IMapWorkerError,
-   IMapWorkerAudio,
-   IMapWorkerInformationRequest,
-   IMapWorkerGameplayDiffRequest,
-   IMapWorkerGameplaySnapshotRequest,
    IMapWorkerLoadRequest,
-   IMapWorkerPrepared,
-   IMapWorkerProgress,
    IMapWorkerPreloadRequest,
-   IMapWorkerPreloaded,
    IMapWorkerRequest,
    MapWorkerResponse,
    IPreparedMap,
@@ -89,46 +81,17 @@ function tag(name: string) {
    return ['worker', name];
 }
 
-function serializeError(error: unknown): ISerializedWorkerError {
-   if (error instanceof Error) {
-      return {
-         name: error.name,
-         message: error.message,
-         ...(error instanceof BeatmapSchemaError ? { code: BEATMAP_SCHEMA_ERROR } : {}),
-         stack: error.stack,
-      };
-   }
-   return {
-      name: 'Error',
-      message: String(error),
-   };
-}
-
-function sendProgress(
-   requestId: string,
-   completed: number,
-   total: number,
-   percentage: number,
-   status: string,
-): void {
-   const response: IMapWorkerProgress = {
-      type: 'progress',
-      requestId,
-      completed,
-      total,
-      percentage,
-      status,
-   };
-   workerScope.postMessage(response);
-}
-
 function sendError(requestId: string, error: unknown): void {
-   const response: IMapWorkerError = {
-      type: 'error',
-      requestId,
-      error: serializeError(error),
-   };
-   workerScope.postMessage(response);
+   const serialized: ISerializedWorkerError =
+      error instanceof Error
+         ? {
+              name: error.name,
+              message: error.message,
+              ...(error instanceof BeatmapSchemaError ? { code: BEATMAP_SCHEMA_ERROR } : {}),
+              stack: error.stack,
+           }
+         : { name: 'Error', message: String(error) };
+   workerScope.postMessage({ type: 'error', requestId, error: serialized });
 }
 
 function imageMimeType(filename: string): string {
@@ -234,7 +197,14 @@ async function prepareMap(
       status: string,
    ): void => {
       if (!isCurrent()) return;
-      sendProgress(request.requestId, completed, total, percentage, status);
+      workerScope.postMessage({
+         type: 'progress',
+         requestId: request.requestId,
+         completed,
+         total,
+         percentage,
+         status,
+      });
    };
    reportProgress(0, 1, 0, 'Extracting zip');
    const zip = loadArchive(request.archive, {
@@ -329,12 +299,9 @@ async function prepareMap(
       .audio(info.audio.filename)
       .then((audio) => {
          if (audio && isCurrent()) {
-            const response: IMapWorkerAudio = {
-               type: 'audio',
-               requestId: request.requestId,
+            workerScope.postMessage({ type: 'audio', requestId: request.requestId, audio }, [
                audio,
-            };
-            workerScope.postMessage(response, [audio]);
+            ]);
          }
       })
       .finally(() => reportItem('audio', 2));
@@ -369,16 +336,39 @@ async function prepareMap(
       audioTask,
       beatmapsPromise,
    ] as const);
-   const v4Beatmap = beatmaps.find((beatmap) => beatmap.rawVersion === 4);
-   if (v4Beatmap && !audioInfo) {
-      throw new Error(
-         `Cannot load v4 beatmap ${v4Beatmap.info.characteristic} ${v4Beatmap.info.difficulty}: missing BPM audio timing data.`,
+   let usableBeatmaps = beatmaps;
+   if (!audioInfo) {
+      const v4Beatmap = beatmaps.find((beatmap) => beatmap.rawVersion === 4);
+      if (v4Beatmap) {
+         usableBeatmaps = beatmaps.filter((beatmap) => beatmap.rawVersion !== 4);
+         if (request.options.parse.dataError || !usableBeatmaps.length) {
+            throw new Error(
+               `Cannot load v4 beatmap ${v4Beatmap.info.characteristic} ${v4Beatmap.info.difficulty}: missing BPM audio timing data.`,
+            );
+         }
+      }
+   }
+   const seen = new Set<string>();
+   const duplicates = new Set<string>();
+   const uniqueBeatmaps = usableBeatmaps.filter(({ info: { characteristic, difficulty } }) => {
+      const key = JSON.stringify([characteristic, difficulty]);
+      if (seen.has(key)) {
+         duplicates.add(`${characteristic} ${difficulty}`);
+         return false;
+      }
+      seen.add(key);
+      return true;
+   });
+   if (duplicates.size) {
+      logger?.tWarn(
+         tag('prepareMap'),
+         `Ignored duplicate difficulties after the first usable entry: ${[...duplicates].join(', ')}.`,
       );
    }
    return {
       info,
       serializedInfoVersion,
-      beatmaps,
+      beatmaps: uniqueBeatmaps,
       nested,
       contributors,
       ...(cover === undefined ? {} : { cover }),
@@ -393,11 +383,11 @@ async function handleRequest(request: IMapWorkerLoadRequest): Promise<void> {
       if (!isCurrentLoad(generation)) return;
       preparedLoad = { loadId: request.loadId, map: data };
       const dto = preparedMapDto(data);
-      const response: IMapWorkerPrepared = {
+      const response = {
          type: 'prepared',
          requestId: request.requestId,
          data: dto,
-      };
+      } as const satisfies MapWorkerResponse;
       const transfer: Transferable[] = [];
       if (dto.cover) transfer.push(dto.cover.data);
       for (const contributor of dto.contributors) {
@@ -410,8 +400,12 @@ async function handleRequest(request: IMapWorkerLoadRequest): Promise<void> {
    }
 }
 
-type MapQuery =
-   IMapWorkerInformationRequest | IMapWorkerGameplaySnapshotRequest | IMapWorkerGameplayDiffRequest;
+type MapQuery = Extract<
+   IMapWorkerRequest,
+   {
+      type: 'information' | 'gameplaySnapshot' | 'compareGameplay';
+   }
+>;
 
 function requirePreparedMap(
    operation: 'information' | 'analysis' | 'gameplay snapshot' | 'gameplay comparison',
@@ -599,11 +593,7 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
 async function handlePreload(request: IMapWorkerPreloadRequest): Promise<void> {
    try {
       await loadAnalysisModules();
-      const response: IMapWorkerPreloaded = {
-         type: 'preloaded',
-         requestId: request.requestId,
-      };
-      workerScope.postMessage(response);
+      workerScope.postMessage({ type: 'preloaded', requestId: request.requestId });
    } catch (error) {
       sendError(request.requestId, error);
    }

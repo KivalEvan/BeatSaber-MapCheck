@@ -7,11 +7,11 @@ import headerStyles from './Header.module.scss';
 import { useApp } from '../context.tsx';
 import { Icon } from './Icon.tsx';
 
-function Cover(props: { readonly class: string; readonly src: string; readonly alt: string }) {
+function TrackFact(props: { readonly value: string | number | undefined; readonly label: string }) {
    return (
-      <div class={`${headerStyles.cover} ${props.class}`}>
-         <img class={headerStyles.cover__image} src={props.src} alt={props.alt} />
-      </div>
+      <span>
+         <strong>{props.value}</strong> {props.label}
+      </span>
    );
 }
 
@@ -113,7 +113,14 @@ export function Header() {
       const subtitle = metadata()?.info.song.subTitle;
       return typeof subtitle === 'string' ? subtitle.trim() : '';
    };
-   const bpm = () => metadata()?.bpm;
+   const bpmLabel = () => {
+      const bpm = metadata()?.bpm;
+      return bpm ? round(bpm.base, 2) : undefined;
+   };
+   const durationLabel = () => {
+      const duration = metadata()?.duration;
+      return duration == null ? '-' : secToMmssms(duration);
+   };
    const difficultyCount = () => metadata()?.info.difficulties.length ?? 0;
    const characteristicCount = () =>
       new Set(metadata()?.info.difficulties.map((difficulty) => difficulty.characteristic)).size;
@@ -126,147 +133,126 @@ export function Header() {
             <div class={headerStyles['map-header__mobile-cover']} aria-hidden="true">
                <img src={media()?.coverUrl ?? imagePath('unknown.jpg')} alt="" />
             </div>
-            <Cover
-               class={headerStyles['cover--desktop']}
-               src={media()?.coverUrl ?? imagePath('unknown.jpg')}
-               alt={
-                  metadata() ? `Cover art for ${metadata()!.info.song.title}` : 'Unknown cover art'
-               }
-            />
+            <div class={headerStyles.cover}>
+               <img
+                  src={media()?.coverUrl ?? imagePath('unknown.jpg')}
+                  alt={
+                     metadata()
+                        ? `Cover art for ${metadata()!.info.song.title}`
+                        : 'Unknown cover art'
+                  }
+               />
+            </div>
          </Show>
          <div class={headerStyles.header__content}>
             <Show
                when={showMetadata()}
                fallback={
-                  <div class={headerStyles.intro}>
-                     <div class={headerStyles.intro__container}>
-                        <form
-                           class={headerStyles.intro__form}
-                           aria-label="Load beatmap by URL, BeatSaver ID, hash, or BSR command"
-                           onSubmit={(event) => {
+                  <div class={headerStyles.intro__container}>
+                     <form
+                        class={headerStyles.intro__form}
+                        aria-label="Load beatmap by URL, BeatSaver ID, hash, or BSR command"
+                        onSubmit={(event) => {
+                           event.preventDefault();
+                           fetch();
+                        }}
+                     >
+                        <p
+                           class={headerStyles['track__empty-title']}
+                           id="map-load-heading"
+                           ref={loadHeading}
+                           tabIndex={-1}
+                        >
+                           Beat Saber Map Check
+                        </p>
+                        <div class={headerStyles.intro__fields}>
+                           <label for="input__intro-map">
+                              Map URL, ID, hash, or !bsr
+                              <input
+                                 id="input__intro-map"
+                                 type="text"
+                                 placeholder="https://beatsaver.com/maps/53137 or !bsr 53137"
+                                 value={mapInput()}
+                                 aria-invalid={loadError()?.target === 'map' ? 'true' : undefined}
+                                 aria-describedby={
+                                    loadError()?.target === 'map' ? loadError()!.id : undefined
+                                 }
+                                 readOnly={loading()}
+                                 onInput={(event) => {
+                                    if (app.session().kind === 'error') app.reset();
+                                    setMapInput(event.currentTarget.value);
+                                 }}
+                              />
+                           </label>
+                           <button
+                              class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
+                              id="input__search-button"
+                              type="submit"
+                              aria-disabled={loading() || undefined}
+                           >
+                              Fetch map
+                           </button>
+                        </div>
+                     </form>
+                     <div class={headerStyles.intro__drop}>
+                        <input
+                           class={`visually-hidden ${headerStyles.input__file}`}
+                           id="input__file"
+                           type="file"
+                           accept=".zip,.bsl"
+                           aria-invalid={loadError()?.target === 'file' ? 'true' : undefined}
+                           aria-describedby={
+                              loadError()?.target === 'file' ? loadError()!.id : undefined
+                           }
+                           aria-disabled={loading() || undefined}
+                           onClick={(event) => {
+                              if (loading()) event.preventDefault();
+                           }}
+                           onChange={(event) => {
+                              loadFile(event.currentTarget.files?.[0]);
+                              event.currentTarget.value = '';
+                           }}
+                        />
+                        <label
+                           class={headerStyles['input__file-zone']}
+                           for="input__file"
+                           onDragOver={(event) => event.preventDefault()}
+                           onDrop={(event) => {
                               event.preventDefault();
-                              fetch();
+                              loadFile(event.dataTransfer?.files[0]);
                            }}
                         >
-                           <div class={headerStyles.intro__heading}>
-                              <p
-                                 class={headerStyles['track__empty-title']}
-                                 id="map-load-heading"
-                                 ref={loadHeading}
-                                 tabIndex={-1}
-                              >
-                                 Beat Saber Map Check
-                              </p>
-                           </div>
-                           <div class={headerStyles.intro__fields}>
-                              <label for="input__intro-map">
-                                 Map URL, ID, hash, or !bsr
-                                 <input
-                                    id="input__intro-map"
-                                    type="text"
-                                    placeholder="https://beatsaver.com/maps/53137 or !bsr 53137"
-                                    value={mapInput()}
-                                    aria-invalid={
-                                       loadError()?.target === 'map' ? 'true' : undefined
-                                    }
-                                    aria-describedby={
-                                       loadError()?.target === 'map' ? loadError()!.id : undefined
-                                    }
-                                    readOnly={loading()}
-                                    onInput={(event) => {
-                                       if (app.session().kind === 'error') app.reset();
-                                       setMapInput(event.currentTarget.value);
-                                    }}
-                                 />
-                              </label>
-                              <button
-                                 class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
-                                 id="input__search-button"
-                                 type="submit"
-                                 aria-disabled={loading() || undefined}
-                              >
-                                 Fetch map
-                              </button>
-                           </div>
-                        </form>
-                        <div class={headerStyles.intro__drop}>
-                           <input
-                              class={headerStyles.input__file}
-                              id="input__file"
-                              type="file"
-                              accept=".zip,.bsl"
-                              aria-invalid={loadError()?.target === 'file' ? 'true' : undefined}
-                              aria-describedby={
-                                 loadError()?.target === 'file' ? loadError()!.id : undefined
-                              }
-                              aria-disabled={loading() || undefined}
-                              onClick={(event) => {
-                                 if (loading()) event.preventDefault();
-                              }}
-                              onChange={(event) => {
-                                 loadFile(event.currentTarget.files?.[0]);
-                                 event.currentTarget.value = '';
-                              }}
-                           />
-                           <label
-                              class={headerStyles['input__file-zone']}
-                              for="input__file"
-                              onDragOver={(event) => event.preventDefault()}
-                              onDrop={(event) => {
-                                 event.preventDefault();
-                                 loadFile(event.dataTransfer?.files[0]);
-                              }}
-                           >
-                              <span class={headerStyles['input__file-zone-span']}>
-                                 <Icon name="upload" />
-                                 <strong>Choose ZIP or BSL</strong>
-                                 <small>or drop a beatmap file here</small>
-                              </span>
-                           </label>
-                        </div>
+                           <span class={headerStyles['input__file-zone-span']}>
+                              <Icon name="upload" />
+                              <strong>Choose ZIP or BSL</strong>
+                              <small>or drop a beatmap file here</small>
+                           </span>
+                        </label>
                      </div>
                   </div>
                }
             >
                <div class={headerStyles.track}>
                   <div class={headerStyles.track__heading}>
-                     <div>
-                        <h2>
-                           {metadata()?.info.song.title}
-                           <Show when={songSubtitle()}>
-                              {(subtitle) => (
-                                 <>
-                                    {' '}
-                                    <span class={headerStyles.track__subtitle}>{subtitle()}</span>
-                                 </>
-                              )}
-                           </Show>
-                        </h2>
-                        <p>{metadata()?.info.song.author}</p>
-                     </div>
+                     <h2>
+                        {metadata()?.info.song.title}
+                        <Show when={songSubtitle()}>
+                           {(subtitle) => (
+                              <>
+                                 {' '}
+                                 <span class={headerStyles.track__subtitle}>{subtitle()}</span>
+                              </>
+                           )}
+                        </Show>
+                     </h2>
+                     <p>{metadata()?.info.song.author}</p>
                   </div>
                   <Show when={metadata()}>
                      <div class={headerStyles.track__meta} aria-label="Map metadata">
-                        <span>
-                           <strong>
-                              <Show when={bpm()}>{(value) => round(value().base, 2)}</Show>
-                           </strong>{' '}
-                           BPM
-                        </span>
-                        <span>
-                           <strong>
-                              {metadata()?.duration == null
-                                 ? '-'
-                                 : secToMmssms(metadata()!.duration!)}
-                           </strong>{' '}
-                           length
-                        </span>
-                        <span>
-                           <strong>{difficultyCount()}</strong> difficulties
-                        </span>
-                        <span>
-                           <strong>{characteristicCount()}</strong> characteristics
-                        </span>
+                        <TrackFact value={bpmLabel()} label="BPM" />
+                        <TrackFact value={durationLabel()} label="length" />
+                        <TrackFact value={difficultyCount()} label="difficulties" />
+                        <TrackFact value={characteristicCount()} label="characteristics" />
                      </div>
                   </Show>
                   <Show when={app.session().kind === 'ready'}>

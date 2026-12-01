@@ -118,7 +118,7 @@ export function InformationPanel() {
    return (
       <Show when={map() || sessionMessage()}>
          <section
-            class={`${panelStyles['panel']} ${panelStyles['panel--flex']} ${informationPanelStyles['info__content']}`}
+            class={`${panelStyles['panel']} ${panelStyles['panel-content']} ${panelStyles['panel-grid']} ${informationPanelStyles['info__content']}`}
             aria-labelledby="information-heading"
          >
             <h2 class="visually-hidden" id="information-heading">
@@ -136,7 +136,7 @@ export function InformationPanel() {
                }
             >
                <section
-                  class={informationPanelStyles['info__overview']}
+                  class={`${panelStyles['panel-card']} ${informationPanelStyles['info__overview']}`}
                   aria-label="Map details and contributors"
                >
                   <div class={informationPanelStyles['info__summary']}>
@@ -179,7 +179,7 @@ export function InformationPanel() {
                         aria-labelledby="contributors-heading"
                      >
                         <h3
-                           class={informationPanelStyles['info__section-title']}
+                           class={`${panelStyles['panel-heading']} ${informationPanelStyles['info__section-title']}`}
                            id="contributors-heading"
                         >
                            Contributors
@@ -218,7 +218,7 @@ export function InformationPanel() {
                   </Show>
                </section>
                <div
-                  class={informationPanelStyles['info__table-card']}
+                  class={`${panelStyles['panel-card']} ${informationPanelStyles['info__table-card']}`}
                   aria-busy={information().loading ? 'true' : 'false'}
                >
                   <Show when={information()?.error}>

@@ -198,6 +198,64 @@ it.each([false, true])(
    },
 );
 
+it.each([false, true])(
+   'keeps valid environment and custom events beside malformed entries (legacy: %s)',
+   async (legacy) => {
+      const environments = legacy
+         ? [
+              { _id: 'Glow', _lookupMethod: 'Exact', _track: 'Stage' },
+              { _geometry: { _type: 'Sphere', _material: 'test' } },
+           ]
+         : [
+              { id: 'Glow', lookupMethod: 'Exact', track: 'Stage' },
+              { geometry: { type: 'Sphere', material: 'test' } },
+           ];
+      const event = (beat: unknown, type: unknown, data: unknown) =>
+         legacy ? { _time: beat, _type: type, _data: data } : { b: beat, t: type, d: data };
+      const events = [event(2, 'AnimateTrack', {}), event(4, 'CustomEvent', {})];
+      const malformed = [null, 0, 'scalar', []];
+      const invalidEnvironments = [
+         ...malformed,
+         legacy ? { _id: 42 } : { id: 42 },
+         legacy ? { _geometry: [] } : { geometry: [] },
+      ];
+      const invalidEvents = [
+         ...malformed,
+         event('2', 'WrongBeat', {}),
+         event(2, null, {}),
+         event(2, 'WrongData', []),
+         event(2, 'MissingData', null),
+      ];
+      const withNeighbor = (entries: unknown[], neighbor: unknown, index: number) => [
+         ...entries.slice(0, index),
+         neighbor,
+         ...entries.slice(index),
+      ];
+      for (let invalid = 0; invalid < invalidEvents.length; invalid++) {
+         for (let index = 0; index <= events.length; index++) {
+            const withEnvironments = withNeighbor(
+               environments,
+               invalidEnvironments[invalid % invalidEnvironments.length],
+               index,
+            );
+            const withEvents = withNeighbor(events, invalidEvents[invalid], index);
+            const row = await readRows(legacy, {
+               [legacy ? '_environment' : 'environment']: withEnvironments,
+               [legacy ? '_customEvents' : 'customEvents']: withEvents,
+            });
+            expect(row('environment-enhancement')?.values).toEqual([
+               `Exact [${legacy ? '_track' : 'T'}](Stage) -> Glow`,
+               'Geometry [] -> Sphere',
+            ]);
+            expect(row('custom-events')?.values).toEqual([
+               '2 | 0:01 -- AnimateTrack -> []',
+               '4 | 0:02 -- CustomEvent -> []',
+            ]);
+         }
+      }
+   },
+);
+
 type ColorChannel = readonly [customKey: string, schemeKey: string, label: string];
 
 const whiteChannels = [
@@ -274,26 +332,40 @@ it.each([false, true])(
 
 it.each([false, true])('retains base and boost color inheritance (legacy: %s)', async (legacy) => {
    for (const [environment, boostDefaults] of [
-      ['DefaultEnvironment', [hex(0x20), hex(0x60)]],
+      ['DefaultEnvironment', undefined],
       ['BTSEnvironment', ['#e68affff', '#59ceffff']],
    ] as const) {
-      const lights = { _envColorLeft: color(0x20), _envColorRight: color(0x60) };
-      for (const side of [0, 1]) {
-         const key = side === 0 ? '_envColorLeftBoost' : '_envColorRightBoost';
-         const row = await readRows(
-            legacy,
-            {},
-            { ...lights, [key]: color(0xa0) },
-            {
-               environmentNames: [environment],
-            },
+      const notes = palette(baseChannels.slice(0, 2), 0x10);
+      const lights = baseChannels.slice(2, 4);
+      const boosts = baseChannels.slice(4, 6);
+      const cases = [
+         { notePalette: palette([], 0x10), lightMask: 3 },
+         ...[0, 1, 2, 3].map((lightMask) => ({ notePalette: notes, lightMask })),
+      ];
+      for (const { notePalette, lightMask } of cases) {
+         const authoredLights = Object.fromEntries(
+            lights.flatMap(([key], index) =>
+               lightMask & (1 << index) ? [[key, color(index === 0 ? 0x20 : 0x60)]] : [],
+            ),
          );
-         expectPalette(row('custom-color'), [
-            `${hex(0x20)} -- Left Environment Color`,
-            `${hex(0x60)} -- Right Environment Color`,
-            `${side === 0 ? hex(0xa0) : boostDefaults[0]} -- Left Environment Boost Color`,
-            `${side === 1 ? hex(0xa0) : boostDefaults[1]} -- Right Environment Boost Color`,
-         ]);
+         const base = [hex(lightMask & 1 ? 0x20 : 0x10), hex(lightMask & 2 ? 0x60 : 0x11)];
+         const inheritedBoost = boostDefaults ?? base;
+         for (const [authoredSide, [key]] of boosts.entries()) {
+            const row = await readRows(
+               legacy,
+               {},
+               { ...notePalette.fields, ...authoredLights, [key]: color(0xa0) },
+               { environmentNames: [environment] },
+            );
+            expectPalette(row('custom-color'), [
+               ...notePalette.captions,
+               ...lights.map(([, , label], side) => `${base[side]} -- ${label}`),
+               ...boosts.map(
+                  ([, , label], side) =>
+                     `${side === authoredSide ? hex(0xa0) : inheritedBoost[side]} -- ${label}`,
+               ),
+            ]);
+         }
       }
    }
    for (const side of [0, 1]) {

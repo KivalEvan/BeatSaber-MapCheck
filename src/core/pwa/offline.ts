@@ -5,6 +5,7 @@ interface IWorkerAssets {
    readonly chunks: readonly string[];
 }
 
+const WORKER_ASSET_CACHE = 'map-worker-chunks';
 const WORKER_ASSETS_URL = `${import.meta.env.BASE_URL}offline-worker-assets.json`;
 
 async function currentWorkerAssets(
@@ -63,9 +64,10 @@ export async function isOfflinePrepared(): Promise<boolean> {
    try {
       const urls = await currentWorkerAssets();
       if (!urls) return false;
-      return (await Promise.all(urls.map((url) => caches.match(url, { ignoreVary: true })))).every(
-         Boolean,
+      const matches = await Promise.all(
+         urls.map((url) => caches.match(url, { cacheName: WORKER_ASSET_CACHE, ignoreVary: true })),
       );
+      return matches.every(Boolean);
    } catch {
       return false;
    }
@@ -82,10 +84,10 @@ export async function prepareOfflineAssets(): Promise<void> {
    try {
       const urls = await currentWorkerAssets(controller.signal);
       if (!urls) throw new Error('Offline assets are out of date. Reload and try again.');
-      const cache = await caches.open('map-worker-chunks');
+      const cache = await caches.open(WORKER_ASSET_CACHE);
       await Promise.all(
          urls.map(async (url) => {
-            if (await caches.match(url, { ignoreVary: true })) return;
+            if (await cache.match(url, { ignoreVary: true })) return;
             const response = await fetch(url, { signal: controller.signal });
             if (!response.ok)
                throw new Error('An offline asset could not be downloaded. Try again.');

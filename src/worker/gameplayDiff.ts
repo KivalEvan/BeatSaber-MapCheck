@@ -166,6 +166,26 @@ function compareDetailOrder(
    );
 }
 
+// Each retained beat represents a change, so keeping the ties at the cutoff
+// lets the existing detail ordering choose the exact prefix.
+function detailBeatCutoff(groups: ReadonlyMap<number, unknown>): number {
+   if (groups.size < 2 * CHANGE_DETAIL_LIMIT) return Infinity;
+   const candidates: number[] = [];
+   let cutoff = Infinity;
+   for (const beat of groups.keys()) {
+      // Nonfinite beats can make the detail comparator nontransitive.
+      if (!Number.isFinite(beat)) return Infinity;
+      if (beat > cutoff) continue;
+      candidates.push(beat);
+      if (candidates.length === 2 * CHANGE_DETAIL_LIMIT) {
+         candidates.sort((left, right) => left - right);
+         candidates.length = CHANGE_DETAIL_LIMIT;
+         cutoff = candidates[CHANGE_DETAIL_LIMIT - 1];
+      }
+   }
+   return cutoff;
+}
+
 /**
  * Compares normalized gameplay snapshots. Exact duplicates are consumed as a multiset before
  * unambiguous same-kind, same-beat pairs are classified as modifications. Detail records are
@@ -234,7 +254,15 @@ export function compareGameplaySnapshots(
    const groupCounts = { added: 0, removed: 0, modified: 0 };
    for (const group of groups.values()) groupCounts[group.status]++;
 
-   beforeRemaining.sort((left, right) =>
+   const cutoff = detailBeatCutoff(groups);
+   const beforeDetails = Number.isFinite(cutoff)
+      ? beforeRemaining.filter((entry) => entry.beat <= cutoff)
+      : beforeRemaining;
+   const afterDetails = Number.isFinite(cutoff)
+      ? afterRemaining.filter((entry) => entry.beat <= cutoff)
+      : afterRemaining;
+
+   beforeDetails.sort((left, right) =>
       compareDetailOrder(
          left,
          modificationPairs.has(left) ? 'modified' : 'removed',
@@ -242,17 +270,17 @@ export function compareGameplaySnapshots(
          modificationPairs.has(right) ? 'modified' : 'removed',
       ),
    );
-   afterRemaining.sort((left, right) => compareDetailOrder(left, 'added', right, 'added'));
+   afterDetails.sort((left, right) => compareDetailOrder(left, 'added', right, 'added'));
 
    const changes: IGameplayChange[] = [];
    let beforeIndex = 0;
    let afterIndex = 0;
    const nextAddition = (): IGameplaySnapshotEntry | undefined => {
-      while (modifiedAfter.has(afterRemaining[afterIndex])) afterIndex++;
-      return afterRemaining[afterIndex];
+      while (modifiedAfter.has(afterDetails[afterIndex])) afterIndex++;
+      return afterDetails[afterIndex];
    };
    while (changes.length < CHANGE_DETAIL_LIMIT) {
-      const oldEntry = beforeRemaining[beforeIndex];
+      const oldEntry = beforeDetails[beforeIndex];
       const newEntry = nextAddition();
       const oldStatus = oldEntry && modificationPairs.has(oldEntry) ? 'modified' : 'removed';
       if (

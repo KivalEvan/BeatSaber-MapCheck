@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { File as LocalFile } from 'node:buffer';
 import { createBeatmap, createInfo, createInfoBeatmap } from 'bsmap';
 import {
    serializeDifficulty as serializeV2Difficulty,
@@ -14,6 +15,7 @@ import {
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IAnalysisRequest } from '../../src/checks/analysisService';
+import { insufficientLightDefinition } from '../../src/checks/events/insufficientLight.definition';
 import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerComplete,
@@ -31,6 +33,7 @@ import type {
 } from '../../src/worker/protocol';
 import type { IAnalysisProgress, IAnalysisSnapshot } from '../../src/types/checks/contracts';
 import { fallbackSelection } from '../../src/app/selection';
+import { resolveMapSource } from '../../src/core/load/sourceResolver.ts';
 
 type LoadModule = typeof import('../../src/beatmap/loading/index');
 
@@ -370,6 +373,154 @@ describe('map worker lifecycle', () => {
       },
    );
 
+   it.each([2, 3] as const)('loads v%i maps through the worker with Data check off', async (version) => {
+      harness = await createWorkerHarness();
+      const chart = createBeatmap({
+         version,
+         difficulty: { colorNotes: [{ time: 2, posX: 0.5, posY: 1, color: 0, direction: 1 }] },
+      });
+      const archive = () => chartArchive(version, 'DefaultEnvironment', chart);
+      const strict = loadRequest('legacy-strict', 'legacy-strict', archive());
+      strict.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataCheck: true } };
+      harness.dispatch(strict);
+      const error = await harness.waitFor(
+         (message): message is IMapWorkerError =>
+            responseFor('legacy-strict')(message) && message.type === 'error',
+      );
+      expect(error.error).toMatchObject({ code: 'beatmap-schema' });
+      const loaded = await preparedChart(harness, 'legacy-relaxed', archive());
+      expect(loaded.info.filename).toBe('Easy.dat');
+   });
+
+   it.each([10, 11])('feeds %i embedded or split light events to the same check', async (count) => {
+      harness = await createWorkerHarness();
+      for (const version of [3, 4] as const) {
+         const chart = createBeatmap({
+            version,
+            lightshow: {
+               basicEvents: Array.from({ length: count }, (_, index) => ({
+                  time: 1 + index / 4,
+                  type: 0,
+                  value: 1,
+                  floatValue: 1,
+               })),
+               colorBoostEvents: [
+                  { time: 2, toggle: true },
+                  { time: 3, toggle: false },
+               ],
+            },
+         });
+         const id = 'lighting-history-' + version;
+         const map = await preparedChart(
+            harness,
+            id,
+            chartArchive(version, 'DefaultEnvironment', chart),
+         );
+         expect(map.stats.basicEvents[0]?.total).toBe(count);
+         expect(map.stats.basicEvents[5]?.total).toBe(2);
+         const checkId = 'check-' + id;
+         harness.dispatch({
+            ...analysisRequest(checkId, id),
+            scope: 'selected',
+            run: { loadId: id, runId: 'run-' + id, scope: 'selected' },
+            selection: { characteristic: 'Standard', difficulty: 'Easy' },
+            parameters: { insufficientLight: insufficientLightDefinition.defaults },
+         });
+         const result = await harness.waitFor(
+            (message): message is IAnalysisWorkerComplete | IAnalysisWorkerError =>
+               (isMessageOfType<IAnalysisWorkerComplete>('complete')(message) ||
+                  isMessageOfType<IAnalysisWorkerError>('error')(message)) &&
+               message.requestId === checkId,
+         );
+         if (result.type === 'error') throw new Error(result.error.message);
+         expect(result.snapshot.failures).toEqual([]);
+         expect(
+            result.snapshot.difficulties.map(({ results }) => results.map(({ code }) => code)),
+         ).toEqual([count === 10 ? ['insufficient-light'] : []]);
+      }
+   });
+
+   it.each([2, 3] as const)(
+      'keeps the v%i legacy difficulty when mixed v4 timing fails in lenient mode',
+      async (legacyVersion) => {
+         harness = await createWorkerHarness();
+         const info = createInfo({
+            song: { title: 'Mixed timing history' },
+            audio: { bpm: 120, filename: 'Song.ogg', audioDataFilename: 'Timing.dat' },
+            difficulties: [
+               createInfoBeatmap({
+                  characteristic: 'Standard',
+                  difficulty: 'Expert',
+                  filename: 'Modern.dat',
+                  lightshowFilename: 'Modern.lightshow.dat',
+                  njs: 10,
+               }),
+               createInfoBeatmap({
+                  characteristic: 'Standard',
+                  difficulty: 'Easy',
+                  filename: 'Legacy.dat',
+                  njs: 10,
+               }),
+            ],
+         });
+         const legacy = createBeatmap({
+            version: legacyVersion,
+            difficulty: { colorNotes: [{ time: 2, color: 0, direction: 1 }] },
+         });
+         const modern = createBeatmap({ version: 4 });
+         const encode = (value: unknown) => strToU8(JSON.stringify(value));
+         const baseFiles = {
+            'Info.dat': encode(serializeV4Info(info)),
+            'Legacy.dat': encode(
+               legacyVersion === 2 ? serializeV2Difficulty(legacy) : serializeV3Difficulty(legacy),
+            ),
+            'Modern.dat': encode(serializeV4Difficulty(modern)),
+            'Modern.lightshow.dat': encode(serializeV4Lightshow(modern)),
+         };
+         const valid = {
+            songFrequency: 44100,
+            songSampleCount: 441000,
+            bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
+         };
+         for (const [timing, sidecar] of [
+            ['valid', encode(valid)],
+            ['missing', null],
+            ['malformed JSON', strToU8('{')],
+            ['invalid shape', encode({})],
+         ] as const) {
+            const files = sidecar ? { ...baseFiles, 'Timing.dat': sidecar } : baseFiles;
+            for (const dataError of [false, true]) {
+               const id = [legacyVersion, timing, dataError].join(' ');
+               const request = loadRequest(id, id, zipSync(files).slice().buffer as ArrayBuffer);
+               request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError } };
+               harness.dispatch(request);
+               const response = await harness.waitFor(
+                  (message): message is IMapWorkerPrepared | IMapWorkerError =>
+                     responseFor(id)(message) &&
+                     (message.type === 'prepared' || message.type === 'error'),
+               );
+               if (timing !== 'valid' && dataError) {
+                  expect(response.type).toBe('error');
+                  if (response.type === 'error')
+                     expect(response.error.message).toMatch(/BPM audio timing/i);
+                  continue;
+               }
+               if (response.type === 'error') throw new Error(id + ': ' + response.error.message);
+               expect(response.data.info.song.title).toBe('Mixed timing history');
+               const expected = timing === 'valid' ? ['Expert', 'Easy'] : ['Easy'];
+               expect(response.data.info.difficulties.map(({ difficulty }) => difficulty)).toEqual(
+                  expected,
+               );
+               expect(response.data.beatmaps.map(({ info }) => info.difficulty)).toEqual(expected);
+               expect(
+                  response.data.beatmaps.find(({ info }) => info.difficulty === 'Easy')
+                     ?.statsValues['stats__table-nc-red'],
+               ).toBe('1');
+            }
+         }
+      },
+   );
+
    it.each([2, 3, 4] as const)(
       'counts boost transitions in the prepared v%i map',
       async (version) => {
@@ -644,7 +795,9 @@ describe('map worker lifecycle', () => {
          const source = unzipSync(new Uint8Array(archiveFor('Nested', [7, 8, 9])));
          for (const [filename, seconds] of [
             ['Info.dat', 3],
-            ['info.json', 5],
+            ['info.dat', 4],
+            ['Info.json', 5],
+            ['info.json', 6],
          ] as const) {
             const timing = (duration: number) =>
                strToU8(
@@ -667,8 +820,9 @@ describe('map worker lifecycle', () => {
                [folder + 'Nested.ogg']: source['Nested.ogg'],
                [folder + 'BPMInfo.dat']: timing(seconds),
             };
-            // A same-name root resource must not shadow a file declared by nested Info.
             const decoys = {
+               'LookalikeInfo.dat': source['Info.dat'],
+               'Summer/Deep/Info.dat': source['Info.dat'],
                'Easy.dat': strToU8('{"version":"3.0.0"}'),
                'Nested.ogg': Uint8Array.of(1),
                'BPMInfo.dat': timing(7),
@@ -677,10 +831,19 @@ describe('map worker lifecycle', () => {
                const archive = zipSync(
                   decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
                );
-               const requestId = `${filename}-${decoysFirst}`;
-               harness.dispatch(
-                  loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
+               const archiveBytes = archive.slice().buffer as ArrayBuffer;
+               const extension = decoysFirst ? 'bsl' : 'zip';
+               // jsdom's File does not expose arrayBuffer, so use Node's Web API File.
+               const file = new LocalFile([archiveBytes], `map.${extension}`) as unknown as File;
+               const { archive: uploaded } = await resolveMapSource(
+                  { kind: 'file', file },
+                  new AbortController().signal,
+                  () => {
+                     throw new Error('A local file must not report network progress.');
+                  },
                );
+               const requestId = `${filename}-${extension}`;
+               harness.dispatch(loadRequest(requestId, requestId, uploaded));
                const response = await harness.waitFor(
                   (message): message is MapWorkerResponse =>
                      responseFor(requestId)(message) &&
@@ -875,69 +1038,131 @@ describe('map worker lifecycle', () => {
       },
    );
 
-   it('selects loaded difficulties after a lenient partial load while retaining original Info for checks', async () => {
-      const snapshot: IAnalysisSnapshot = {
-         loadId: 'partial-load',
-         runId: 'run-partial-analysis',
-         scope: 'general',
-         general: [],
-         difficulties: [],
-         failures: [],
-      };
-      const analysisRequests: IAnalysisRequest[] = [];
-      vi.doMock('../../src/checks/analysisService.ts', () => ({
-         analyzeChecks: (request: IAnalysisRequest) => {
-            analysisRequests.push(request);
-            return Promise.resolve(snapshot);
-         },
-      }));
-      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-      const files = unzipSync(new Uint8Array(archiveFor('Partial')));
-      const info = JSON.parse(strFromU8(files['Info.dat']));
-      const difficulties = info._difficultyBeatmapSets[0]._difficultyBeatmaps;
-      difficulties.unshift({
-         ...difficulties[0],
-         _difficulty: 'Normal',
-         _difficultyRank: 3,
-         _beatmapFilename: 'Missing.dat',
-      });
-      files['Info.dat'] = strToU8(JSON.stringify(info));
-      const archive = zipSync(files);
-      const request = loadRequest(
-         'partial-request',
-         'partial-load',
-         archive.buffer.slice(
-            archive.byteOffset,
-            archive.byteOffset + archive.byteLength,
-         ) as ArrayBuffer,
-      );
-      request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError: false } };
-      harness = await createWorkerHarness();
-      harness.dispatch(request);
+   it.each([false, true])(
+      'keeps first usable selections and original Info after a partial load (alternate first: %s)',
+      async (alternateFirst) => {
+         const snapshot: IAnalysisSnapshot = {
+            loadId: 'partial-load',
+            runId: 'run-partial-analysis',
+            scope: 'general',
+            general: [],
+            difficulties: [],
+            failures: [],
+         };
+         const analysisRequests: IAnalysisRequest[] = [];
+         vi.doMock('../../src/checks/analysisService.ts', () => ({
+            analyzeChecks: (request: IAnalysisRequest) => {
+               analysisRequests.push(request);
+               return Promise.resolve(snapshot);
+            },
+         }));
+         vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+         vi.spyOn(console, 'error').mockImplementation(() => {});
+         const files = unzipSync(new Uint8Array(archiveFor('Partial')));
+         const info = JSON.parse(strFromU8(files['Info.dat']));
+         const [standard] = info._difficultyBeatmapSets;
+         const [easy] = standard._difficultyBeatmaps;
+         const alternate = { ...easy, _beatmapFilename: 'Alternate.dat' };
+         const usable = alternateFirst ? [alternate, easy] : [easy, alternate];
+         standard._difficultyBeatmaps = [
+            { ...easy, _beatmapFilename: 'MissingEasy.dat' },
+            {
+               ...easy,
+               _difficulty: 'Normal',
+               _difficultyRank: 3,
+               _beatmapFilename: 'MissingNormal.dat',
+            },
+            ...usable,
+         ];
+         const lawless = {
+            _beatmapCharacteristicName: 'Lawless',
+            _difficultyBeatmaps: [
+               { ...easy, _difficulty: 'Expert', _difficultyRank: 7, _beatmapFilename: 'Lawless.dat' },
+               { ...easy, _beatmapFilename: 'Lawless.dat' },
+            ],
+         };
+         info._difficultyBeatmapSets = alternateFirst ? [standard, lawless] : [lawless, standard];
+         files['Alternate.dat'] = files['Easy.dat'];
+         files['Lawless.dat'] = files['Easy.dat'];
+         files['Info.dat'] = strToU8(JSON.stringify(info));
+         const archive = zipSync(files);
+         const request = loadRequest(
+            'partial-request',
+            'partial-load',
+            archive.buffer.slice(
+               archive.byteOffset,
+               archive.byteOffset + archive.byteLength,
+            ) as ArrayBuffer,
+         );
+         request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError: false } };
+         harness = await createWorkerHarness();
+         harness.dispatch(request);
 
-      const prepared = await harness.waitFor(preparedFor('partial-request'));
-      expect(prepared.data.beatmaps.map((beatmap) => beatmap.info.difficulty)).toEqual(['Easy']);
-      expect(prepared.data.info.difficulties.map((difficulty) => difficulty.difficulty)).toEqual([
-         'Easy',
-      ]);
-      expect(
-         fallbackSelection(prepared.data.info, { characteristic: null, difficulty: null }),
-      ).toEqual({ characteristic: 'Standard', difficulty: 'Easy' });
+         const prepared = await harness.waitFor(preparedFor('partial-request'));
+         const keys = (difficulties: typeof prepared.data.info.difficulties) =>
+            difficulties.map(({ characteristic, difficulty, filename }) => [
+               characteristic,
+               difficulty,
+               filename,
+            ]);
+         const expectedStandard = [['Standard', 'Easy', usable[0]._beatmapFilename]];
+         const expectedLawless = [
+            ['Lawless', 'Expert', 'Lawless.dat'],
+            ['Lawless', 'Easy', 'Lawless.dat'],
+         ];
+         const expected = alternateFirst
+            ? [...expectedStandard, ...expectedLawless]
+            : [...expectedLawless, ...expectedStandard];
+         expect(keys(prepared.data.beatmaps.map(({ info }) => info))).toEqual(expected);
+         expect(keys(prepared.data.info.difficulties)).toEqual(expected);
 
-      harness.dispatch(analysisRequest('partial-analysis', 'partial-load'));
-      await harness.waitFor(
-         (message): message is IAnalysisWorkerComplete =>
-            isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
-            message.requestId === 'partial-analysis',
-      );
-      expect(analysisRequests).toHaveLength(1);
-      expect(
-         analysisRequests[0].contexts[0].info.difficulties.map(
-            (difficulty) => difficulty.difficulty,
-         ),
-      ).toEqual(['Normal', 'Easy']);
-   });
+         for (const [requested, selection] of [
+            [
+               { characteristic: null, difficulty: null },
+               { characteristic: 'Standard', difficulty: 'Easy' },
+            ],
+            [
+               { characteristic: 'Standard', difficulty: 'Normal' },
+               { characteristic: 'Standard', difficulty: 'Easy' },
+            ],
+            [
+               { characteristic: 'Lawless', difficulty: 'Normal' },
+               { characteristic: 'Lawless', difficulty: 'Expert' },
+            ],
+            [
+               { characteristic: 'Lawless', difficulty: 'Easy' },
+               { characteristic: 'Lawless', difficulty: 'Easy' },
+            ],
+         ] as const) {
+            expect(fallbackSelection(prepared.data.info, requested)).toEqual(selection);
+            expect(
+               prepared.data.info.difficulties.filter(
+                  ({ characteristic, difficulty }) =>
+                     characteristic === selection.characteristic &&
+                     difficulty === selection.difficulty,
+               ),
+            ).toHaveLength(1);
+         }
+
+         harness.dispatch(analysisRequest('partial-analysis', 'partial-load'));
+         await harness.waitFor(
+            (message): message is IAnalysisWorkerComplete =>
+               isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
+               message.requestId === 'partial-analysis',
+         );
+         expect(analysisRequests).toHaveLength(1);
+         const originalStandard = [
+            ['Standard', 'Easy', 'MissingEasy.dat'],
+            ['Standard', 'Normal', 'MissingNormal.dat'],
+            ['Standard', 'Easy', usable[0]._beatmapFilename],
+            ['Standard', 'Easy', usable[1]._beatmapFilename],
+         ];
+         const original = alternateFirst
+            ? [...originalStandard, ...expectedLawless]
+            : [...expectedLawless, ...originalStandard];
+         expect(keys(analysisRequests[0].contexts[0].info.difficulties)).toEqual(original);
+      },
+   );
 
    it('suppresses every stale response when an older load finishes after a newer load', async () => {
       const oldLoad = delayLoad('Old');

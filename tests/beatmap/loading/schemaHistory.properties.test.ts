@@ -1,5 +1,9 @@
 import { createBeatmap, createInfo, createInfoBeatmap } from 'bsmap';
-import { serializeInfo as serializeV2Info } from 'bsmap/schema/v2';
+import {
+   serializeDifficulty as serializeV2Difficulty,
+   serializeInfo as serializeV2Info,
+} from 'bsmap/schema/v2';
+import { serializeDifficulty as serializeV3Difficulty } from 'bsmap/schema/v3';
 import {
    serializeDifficulty,
    serializeInfo as serializeV4Info,
@@ -94,6 +98,26 @@ it.each(['Info.dat', 'Difficulty.dat', 'Lightshow.dat'] as const)(
       }
    },
 );
+
+it.each([2, 3] as const)('honors disabled validation for v%i gameplay', async (version) => {
+   const serialize = version === 2 ? serializeV2Difficulty : serializeV3Difficulty;
+   for (const posX of [-0.5, 0.5, 2.25]) {
+      const chart = createBeatmap({
+         version,
+         difficulty: { colorNotes: [{ time: 2, posX, posY: 1, color: 0, direction: 1 }] },
+      });
+      const source = archive({
+         'Info.dat': serializeV2Info(info),
+         'Difficulty.dat': serialize(chart),
+      });
+      const config = { ...strict, dataCheck: false };
+      const parsed = await extractInfo(source, '', config);
+      const [loaded] = await Promise.all(extractBeatmaps(parsed, source, '', config, audioInfo));
+      expect(loaded?.data.difficulty.colorNotes.map((note) => note.posX)).toEqual([posX]);
+      const [checked] = extractBeatmaps(parsed, source, '', strict, audioInfo);
+      await expect(checked).rejects.toThrow(/_lineIndex|colorNotes/);
+   }
+});
 
 it.each(['2.4.0', '2.5.0', '2.6.0'])(
    'accepts optional waypoint and event keyword data in v%s archives',
@@ -196,5 +220,72 @@ it.each(['3.0.0', '3.1.0', '3.2.0', '3.3.0'])(
             tailLengthMultiplier,
          ]),
       ).toEqual(expected.map((value) => [value, value]));
+   },
+);
+
+it.each([undefined, '2.0.0', '2.4.0', '2.5.0', '2.6.0'] as const)(
+   'normalizes omitted legacy fields and validates explicit types in %s',
+   async (_version) => {
+      const values = [undefined, 0, 2] as const;
+      const hasFloatValues = _version === '2.5.0' || _version === '2.6.0';
+      const difficulty = {
+         _version,
+         _notes: values.map((_lineIndex, index) => ({
+            _time: 2 + index,
+            _lineIndex,
+            _lineLayer: 1,
+            _type: 0,
+            _cutDirection: 1,
+         })),
+         _obstacles: values.map((_width, index) => ({
+            _time: 6 + index,
+            _lineIndex: 1,
+            _type: 0,
+            _duration: 1,
+            _width,
+         })),
+         _events: values.map((_floatValue, index) => ({
+            _time: 10 + index,
+            _type: 0,
+            _value: 1,
+            _floatValue: hasFloatValues ? _floatValue : undefined,
+         })),
+      };
+      const makeArchive = (data: typeof difficulty) =>
+         archive({ 'Info.dat': serializeV2Info(info), 'Difficulty.dat': data });
+      const source = makeArchive(difficulty);
+      const parsed = await extractInfo(source, '', strict);
+      const load = (source: ReturnType<typeof archive>, parse: typeof strict) =>
+         extractBeatmaps(parsed, source, '', parse, audioInfo)[0];
+      const beatmap = await load(source, strict);
+      expect(beatmap?.rawVersion).toBe(2);
+      expect(beatmap?.schemaVersion).toBe(_version ?? 'Unknown');
+      expect(beatmap?.data.difficulty.colorNotes.map(({ posX }) => posX)).toEqual([0, 0, 2]);
+      expect(beatmap?.data.difficulty.obstacles.map(({ width }) => width)).toEqual([0, 0, 2]);
+      expect(beatmap?.data.lightshow.basicEvents.map(({ floatValue }) => floatValue)).toEqual(
+         hasFloatValues ? [0, 0, 2] : [1, 1, 1],
+      );
+
+      const malformed = [
+         ['_notes', '_lineIndex', { ...difficulty._notes[0], _lineIndex: '2' }],
+         ['_obstacles', '_duration', { ...difficulty._obstacles[0], _duration: '1' }],
+         ['_events', '_value', { ...difficulty._events[0], _value: '1' }],
+      ] as const;
+      for (const [field, key, item] of malformed) {
+         const invalid = makeArchive({
+            ...difficulty,
+            [field]: [item, ...difficulty[field].slice(1)],
+         });
+         await expect(load(invalid, strict)).rejects.toThrow(key);
+         const nullish = makeArchive({
+            ...difficulty,
+            [field]: [{ ...item, [key]: null }, ...difficulty[field].slice(1)],
+         });
+         await expect(load(nullish, strict)).rejects.toThrow(key);
+         const tolerated = await load(nullish, { ...strict, dataError: false });
+         expect(tolerated?.data.difficulty.colorNotes[2].posX).toBe(2);
+         expect(tolerated?.data.difficulty.obstacles[2].width).toBe(2);
+         expect(tolerated?.data.lightshow.basicEvents[2].value).toBe(1);
+      }
    },
 );

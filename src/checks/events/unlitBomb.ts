@@ -5,6 +5,7 @@ import {
    isOffEventValue,
    isOnEventValue,
    isV2Environment,
+   type wrapper,
 } from 'bsmap';
 import { BasicTrackDefinitions } from 'bsmap/environment';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
@@ -22,6 +23,16 @@ interface ILightTimeline {
    state: LightState;
    localPointer: number;
    readonly transitions: [time: number, lit: boolean][];
+}
+
+type LightColor = wrapper.IWrapBasicEvent['customData']['color' | '_color'];
+
+function isDimColor(color: LightColor): boolean {
+   if (!color) return false;
+   return (
+      (typeof color[3] === 'number' && color[3] < 0.25) ||
+      Math.max(color[0], color[1], color[2]) < 0.25
+   );
 }
 
 function orderedLightEvents<T extends { type: number }>(
@@ -92,22 +103,8 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
          if (
             ((event.floatValue ?? 1) < 0.25 ||
                isOffEventValue(event.value) ||
-               (event.customData._color &&
-                  ((typeof event.customData._color[3] === 'number' &&
-                     event.customData._color[3] < 0.25) ||
-                     Math.max(
-                        event.customData._color[0],
-                        event.customData._color[1],
-                        event.customData._color[2],
-                     ) < 0.25)) ||
-               (event.customData.color &&
-                  ((typeof event.customData.color[3] === 'number' &&
-                     event.customData.color[3] < 0.25) ||
-                     Math.max(
-                        event.customData.color[0],
-                        event.customData.color[1],
-                        event.customData.color[2],
-                     ) < 0.25))) &&
+               isDimColor(event.customData._color) ||
+               isDimColor(event.customData.color)) &&
             timeline.state !== LightState.OFF
          ) {
             let darkAt = time + reactTime;
@@ -121,6 +118,10 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
          }
       }
 
+      // A single dark transition can never light a bomb.
+      for (const [type, { transitions }] of timelines) {
+         if (transitions.length === 1 && !transitions[0][1]) timelines.delete(type);
+      }
       const locations: ILocationRef[] = [];
       for (let index = 0; index < bombs.length; index++) {
          if (signal.aborted) return [];

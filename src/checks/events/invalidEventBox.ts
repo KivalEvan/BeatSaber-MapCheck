@@ -1,6 +1,6 @@
-import { EnvironmentName, EnvironmentV3Name, IndexFilterType, wrapper } from 'bsmap';
+import { EnvironmentV3Name, IndexFilterType } from 'bsmap';
 import { GroupTrackDefinitions } from 'bsmap/environment';
-import {
+import type {
    ICheckExecutor,
    ICheckResult,
    IGroupLocationRef,
@@ -11,54 +11,6 @@ import {
    type IInvalidEventBoxParams,
 } from './invalidEventBox.definition';
 
-type EventBoxGroupSource =
-   'lightColorEventBoxGroup' | 'lightRotationEventBoxGroup' | 'lightTranslationEventBoxGroup';
-
-function toLocation(
-   source: EventBoxGroupSource,
-   index: number,
-   group: wrapper.IWrapEventBoxGroup,
-): ILocationRef {
-   return { source, index, beat: group.time };
-}
-
-function processEventBoxGroups(
-   groups: readonly wrapper.IWrapEventBoxGroup[],
-   source: EventBoxGroupSource,
-   definitions: (typeof GroupTrackDefinitions)[EnvironmentV3Name],
-   eventListEBG: readonly number[],
-   invalidIds: ILocationRef[],
-   invalidFilters: IGroupLocationRef[],
-   signal: AbortSignal,
-): boolean {
-   for (let index = 0; index < groups.length; index++) {
-      if (signal.aborted) return false;
-
-      const group = groups[index];
-      const definition = definitions[group.id];
-      if (!eventListEBG.includes(group.id) || !definition) {
-         invalidIds.push(toLocation(source, index, group));
-         continue;
-      }
-      for (let boxIndex = 0; boxIndex < group.boxes.length; boxIndex++) {
-         const box = group.boxes[boxIndex];
-         const filter = box.filter;
-         if (
-            filter.type === IndexFilterType.STEP_AND_OFFSET &&
-            (filter.p0 < 0 || filter.p0 >= definition.count)
-         ) {
-            invalidFilters.push({
-               group: toLocation(source, index, group),
-               groupId: group.id,
-               boxIndex,
-               item: { source: 'eventBox', index: boxIndex, beat: group.time },
-            });
-         }
-      }
-   }
-   return true;
-}
-
 export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
    id: invalidEventBoxDefinition.id,
    run(context, _params, signal): ICheckResult[] {
@@ -66,47 +18,47 @@ export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
          throw new Error('Invalid Event Box requires a difficulty beatmap.');
       }
 
-      const environment: EnvironmentName = context.beatmap.environment;
-      if (!GroupTrackDefinitions[environment as EnvironmentV3Name]) return [];
+      const { environment } = context.beatmap;
+      const definitions = GroupTrackDefinitions[environment as EnvironmentV3Name];
+      if (!definitions) return [];
 
-      const definitions = GroupTrackDefinitions[environment as EnvironmentV3Name]!;
-      const eventListEBG = Object.keys(definitions).map(Number);
       const lightshow = context.beatmap.data.lightshow;
-      const colorGroups = lightshow.lightColorEventBoxGroups;
-      const rotationGroups = lightshow.lightRotationEventBoxGroups;
-      const translationGroups = lightshow.lightTranslationEventBoxGroups;
+
       const invalidIds: ILocationRef[] = [];
       const invalidFilters: IGroupLocationRef[] = [];
-      if (
-         !processEventBoxGroups(
-            colorGroups,
-            'lightColorEventBoxGroup',
-            definitions,
-            eventListEBG,
-            invalidIds,
-            invalidFilters,
-            signal,
-         ) ||
-         !processEventBoxGroups(
-            rotationGroups,
-            'lightRotationEventBoxGroup',
-            definitions,
-            eventListEBG,
-            invalidIds,
-            invalidFilters,
-            signal,
-         ) ||
-         !processEventBoxGroups(
-            translationGroups,
-            'lightTranslationEventBoxGroup',
-            definitions,
-            eventListEBG,
-            invalidIds,
-            invalidFilters,
-            signal,
-         )
-      )
-         return [];
+      const groupsBySource = [
+         ['lightColorEventBoxGroup', lightshow.lightColorEventBoxGroups],
+         ['lightRotationEventBoxGroup', lightshow.lightRotationEventBoxGroups],
+         ['lightTranslationEventBoxGroup', lightshow.lightTranslationEventBoxGroups],
+      ] as const;
+      for (const [source, groups] of groupsBySource) {
+         for (let index = 0; index < groups.length; index++) {
+            if (signal.aborted) return [];
+
+            const group = groups[index];
+            const { id } = group;
+            const definition = definitions[id];
+            if (!Number.isInteger(id) || !Object.hasOwn(definitions, id) || !definition) {
+               invalidIds.push({ source, index, beat: group.time });
+               continue;
+            }
+
+            for (let boxIndex = 0; boxIndex < group.boxes.length; boxIndex++) {
+               const filter = group.boxes[boxIndex].filter;
+               if (
+                  filter.type === IndexFilterType.STEP_AND_OFFSET &&
+                  (filter.p0 < 0 || filter.p0 >= definition.count)
+               ) {
+                  invalidFilters.push({
+                     group: { source, index, beat: group.time },
+                     groupId: id,
+                     boxIndex,
+                     item: { source: 'eventBox', index: boxIndex, beat: group.time },
+                  });
+               }
+            }
+         }
+      }
 
       const results: ICheckResult[] = [];
       if (invalidIds.length) {

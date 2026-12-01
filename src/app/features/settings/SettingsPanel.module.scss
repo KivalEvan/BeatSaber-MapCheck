@@ -1,26 +1,9 @@
 @use '../../../styles/formControls' as form;
 
 .settings {
-   &__content {
-      display: grid;
-      width: 100%;
-      max-width: 92rem;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: start;
-      gap: 1rem;
-      margin: 0 auto;
-      padding: 1.25rem clamp(1rem, 4vw, 3.5rem) 2rem;
-      color: var(--shell-text);
-   }
-
    &__section {
       width: 100%;
-      min-width: 0;
       margin: 0;
-      padding: 1.2rem;
-      border: 1px solid var(--shell-border);
-      border-radius: 0.2rem;
-      background: var(--shell-surface);
    }
 
    &__column {
@@ -35,12 +18,17 @@
       margin: -1.2rem -1.2rem 0.7rem;
       padding: 0.9rem 1.2rem;
       border-bottom: 1px solid var(--shell-border-soft);
-      font-family: var(--font-display);
       font-size: var(--type-section-title);
-      font-style: italic;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+   }
+
+   &__check > span,
+   &__field > label {
+      min-width: 0;
+      font-family: var(--font-sans-serif);
+      font-size: var(--type-label);
+      font-style: normal;
+      font-weight: 700;
+      letter-spacing: 0;
    }
 
    &__check {
@@ -53,13 +41,7 @@
       cursor: pointer;
 
       > span {
-         min-width: 0;
          overflow-wrap: anywhere;
-         font-family: var(--font-sans-serif);
-         font-size: var(--type-label);
-         font-style: normal;
-         font-weight: 700;
-         letter-spacing: 0;
       }
 
       > input {
@@ -69,51 +51,17 @@
          opacity: 0;
       }
 
-      > i {
-         position: relative;
-         display: block;
-         width: 2.65rem;
-         height: 1.4rem;
-         flex: 0 0 auto;
-         border: 1px solid var(--shell-border);
-         border-bottom-color: var(--shell-accent);
-         border-radius: 0.12rem;
-         background: var(--shell-surface-raised);
-         clip-path: polygon(0.24rem 0, 100% 0, calc(100% - 0.24rem) 100%, 0 100%);
+      > input[type='checkbox'] + i {
+         @include form.switch;
          transition:
             background 0.125s ease,
             border-color 0.125s ease,
             box-shadow 0.125s ease;
       }
 
-      > i::after {
-         position: absolute;
-         top: 0.22rem;
-         left: 50%;
-         width: 0.14rem;
-         height: 0.84rem;
-         background: var(--shell-text-muted);
-         content: '';
-         transform: translateX(-50%) skew(-10deg);
-         transition: background 0.125s ease;
-      }
-
-      > input:checked + i {
-         border-color: var(--shell-accent-hover);
-         background: var(--shell-accent);
-         box-shadow: 0 0 0.65rem var(--shell-accent-soft);
-      }
-
-      > input:checked + i::after {
-         background: var(--shell-on-accent);
-      }
-
-      > input[type='checkbox'] + i {
-         @include form.switch;
-      }
-
       > input[type='checkbox']:checked + i {
          @include form.switch-checked;
+         box-shadow: 0 0 0.65rem var(--shell-accent-soft);
       }
 
       &:has(> input[type='radio']) {
@@ -175,13 +123,7 @@
       border-bottom: 1px solid var(--shell-border-soft);
 
       > label {
-         min-width: 0;
          color: var(--shell-text);
-         font-family: var(--font-sans-serif);
-         font-size: var(--type-label);
-         font-style: normal;
-         font-weight: 700;
-         letter-spacing: 0;
       }
 
       > input:not([type='checkbox']):not([type='radio']),
@@ -272,11 +214,6 @@
    }
 
    @media (max-width: 760px) {
-      &__content {
-         grid-template-columns: minmax(0, 1fr);
-         padding: 1rem 1rem 2rem;
-      }
-
       &__offline-option {
          align-items: stretch;
       }
@@ -297,7 +234,6 @@
          > input:not([type='checkbox']):not([type='radio']),
          > select {
             width: 100%;
-            min-height: 2.75rem;
          }
       }
 

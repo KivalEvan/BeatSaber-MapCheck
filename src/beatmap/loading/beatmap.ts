@@ -1,11 +1,11 @@
 import { IBeatmapContainer, IChainLink } from '../container';
 import { IObjectContainer, ObjectContainerType } from '../container';
 import type { IBeatmapAudio } from '../container';
+import { eventBoxSources } from '../eventBoxGroups.ts';
 import type { IMapParseOptions } from '../../worker/protocol';
 import {
    ColorScheme,
    colorFrom,
-   createBeatmap,
    deepEqual,
    degToRad,
    EnvironmentName,
@@ -26,7 +26,6 @@ import {
    NoteDirection,
    NoteJumpSpeed,
    radToDeg,
-   resolveGridPosition,
    resolveNoteAngle,
    sortNoteFn,
    sortObjectFn,
@@ -63,42 +62,26 @@ type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
 type SerializedLightshow = InferBeatmapSerial<'lightshow'>;
 type SerializedBpmChange = NonNullable<Parameters<typeof TimeProcessor.create>[1]>[number];
 
-type ParsedLightshow = { readonly json: SerializedLightshow };
-
-function cloneParsedLightshow(parsedLightshow: ParsedLightshow): ParsedLightshow {
-   // bsmap wrappers keep raw serialized leaves by reference (e.g. event box easing
-   // arrays), so each distinct resource must load from its own object graph; exact
-   // aliases share one prepared resource and never reach this clone.
-   return { json: cloneJson(parsedLightshow.json) };
-}
-
 function cloneJson<T>(value: T): T {
-   if (Array.isArray(value)) {
-      const result = new Array(value.length);
-      for (let i = 0; i < value.length; i++) result[i] = cloneJson(value[i]);
-      return result as T;
-   }
-   if (value !== null && typeof value === 'object') {
-      const result: Record<string, unknown> = {};
-      for (const key of Object.keys(value)) {
-         const cloned = cloneJson((value as T & Record<string, unknown>)[key]);
-         // '__proto__' is the only key whose assignment mutates the clone
-         // prototype instead of creating an own data property; keep JSON.parse
-         // semantics by defining it explicitly.
-         if (key === '__proto__') {
-            Object.defineProperty(result, key, {
-               value: cloned,
-               writable: true,
-               enumerable: true,
-               configurable: true,
-            });
-         } else {
-            result[key] = cloned;
+   if (value === null || typeof value !== 'object') return value;
+   type JsonRecord = Record<string, unknown>;
+   // Spread copies own properties, including __proto__, as ordinary data.
+   const copy = (source: object) =>
+      (Array.isArray(source) ? source.slice() : { ...source }) as JsonRecord;
+   const root = copy(value);
+   const pending = [root];
+   while (pending.length) {
+      const target = pending.pop()!;
+      for (const key of Object.keys(target)) {
+         const item = target[key];
+         if (item !== null && typeof item === 'object') {
+            const child = copy(item);
+            target[key] = child;
+            pending.push(child);
          }
       }
-      return result as T;
    }
-   return value;
+   return root as T;
 }
 
 type DifficultyPreparationResult =
@@ -200,12 +183,26 @@ function tag(name: string) {
    return ['load', name];
 }
 
+function reportLightshowError(
+   logger: ReturnType<typeof getLogger>,
+   infoDiff: wrapper.IWrapInfoBeatmap,
+   options: IMapParseOptions,
+   error: unknown,
+): undefined {
+   if (options.dataError) throw error;
+   logger?.tError(
+      tag('extractLightshow'),
+      `Could not load ${infoDiff.lightshowFilename} lightshow file; ${error}`,
+   );
+   return undefined;
+}
+
 function extractLightshowJson(
    zip: IMapArchive,
    infoDiff: wrapper.IWrapInfoBeatmap,
    path: string,
    parseOptions: IMapParseOptions,
-): ParsedLightshow | null {
+): SerializedLightshow | undefined {
    const logger = getLogger();
    const file = zip.file(path + infoDiff.lightshowFilename);
    if (!file) {
@@ -219,15 +216,10 @@ function extractLightshowJson(
       `Loading ${infoDiff.characteristic} ${infoDiff.difficulty} lightshow`,
    );
    try {
-      return { json: JSON.parse(file!.text()) as SerializedLightshow };
-   } catch (err) {
-      if (parseOptions.dataError) throw err;
-      logger?.tError(
-         tag('extractLightshow'),
-         `Could not load ${infoDiff.lightshowFilename} lightshow file; ${err}`,
-      );
+      return JSON.parse(file!.text()) as SerializedLightshow;
+   } catch (error) {
+      return reportLightshowError(logger, infoDiff, parseOptions, error);
    }
-   return null;
 }
 
 // The loader returns plain wrapper records. Apply the bsmap class sort rules
@@ -244,12 +236,8 @@ function sortLoadedBeatmap({ difficulty, lightshow }: wrapper.IWrapBeatmap): voi
    lightshow.waypoints.sort(sortObjectFn);
    lightshow.basicEvents.sort(sortObjectFn);
    lightshow.colorBoostEvents.sort(sortObjectFn);
-   for (const groups of [
-      lightshow.lightColorEventBoxGroups,
-      lightshow.lightRotationEventBoxGroups,
-      lightshow.lightTranslationEventBoxGroups,
-      lightshow.fxEventBoxGroups,
-   ]) {
+   for (const [, field] of eventBoxSources) {
+      const groups = lightshow[field];
       groups.sort(sortObjectFn);
       for (const group of groups) {
          for (const box of group.boxes) box.events.sort(sortObjectFn);
@@ -258,24 +246,27 @@ function sortLoadedBeatmap({ difficulty, lightshow }: wrapper.IWrapBeatmap): voi
 }
 
 function loadParsedLightshow(
-   parsedLightshow: ParsedLightshow,
+   json: SerializedLightshow,
    infoDiff: wrapper.IWrapInfoBeatmap,
    parseOptions: IMapParseOptions,
-): wrapper.IWrapBeatmap | null {
+): wrapper.IWrapBeatmap | undefined {
    const logger = getLogger();
    try {
-      return loadLightshow(parsedLightshow.json, {
+      return loadLightshow(json, {
          customDataOwnership: 'transfer',
-         schemaCheck: checkedSchemaOptions('lightshow', parsedLightshow.json, parseOptions),
+         schemaCheck: checkedSchemaOptions('lightshow', json, parseOptions),
       });
-   } catch (err) {
-      if (parseOptions.dataError) throw err;
-      logger?.tError(
-         tag('extractLightshow'),
-         `Could not load ${infoDiff.lightshowFilename} lightshow file; ${err}`,
-      );
+   } catch (error) {
+      return reportLightshowError(logger, infoDiff, parseOptions, error);
    }
-   return null;
+}
+
+function getCached<K, V>(cache: Map<K, V>, key: K, create: () => NoInfer<V>): V {
+   const existing = cache.get(key);
+   if (existing !== undefined) return existing;
+   const value = create();
+   cache.set(key, value);
+   return value;
 }
 
 export function extractBeatmaps(
@@ -285,7 +276,7 @@ export function extractBeatmaps(
    parseOptions: IMapParseOptions = DEFAULT_MAP_PARSE_OPTIONS,
    audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>,
 ): Promise<IBeatmapContainer | null>[] {
-   const loadedLightshowJson = new Map<string, Promise<ParsedLightshow | null>>();
+   const loadedLightshowJson = new Map<string, Promise<SerializedLightshow | undefined>>();
    const loadedDifficultyJson = new Map<
       string,
       Promise<{ json: SerializedDifficulty } | { parseError: unknown }>
@@ -317,16 +308,8 @@ export function extractBeatmaps(
          tag('extractBeatmaps'),
          `Loading ${infoDiff.characteristic} ${infoDiff.difficulty}`,
       );
-      let loadedByLightshow = preparedResources.get(difficultyPath);
-      if (!loadedByLightshow) {
-         loadedByLightshow = new Map();
-         preparedResources.set(difficultyPath, loadedByLightshow);
-      }
-      let preparations = loadedByLightshow.get(lightshowPath);
-      if (!preparations) {
-         preparations = [];
-         loadedByLightshow.set(lightshowPath, preparations);
-      }
+      const loadedByLightshow = getCached(preparedResources, difficultyPath, () => new Map());
+      const preparations = getCached(loadedByLightshow, lightshowPath, () => []);
       // BPM, audio data and parse options are common to this extraction. Paths
       // identify serialized inputs; the resolved entry inputs identify preparation.
       const inputs = resolvePreparationInputs(info, infoDiff);
@@ -334,18 +317,15 @@ export function extractBeatmaps(
       const canonical = loadedDifficulty === undefined;
       if (!loadedDifficulty) {
          loadedDifficulty = Promise.resolve().then(async () => {
-            let parsedDifficulty = loadedDifficultyJson.get(difficultyPath);
-            if (!parsedDifficulty) {
-               parsedDifficulty = Promise.resolve().then(() => {
+            const parsed = await getCached(loadedDifficultyJson, difficultyPath, () =>
+               Promise.resolve().then(() => {
                   try {
                      return { json: parseDifficultyJson(difficultyFile.text()) };
                   } catch (parseError) {
                      return { parseError };
                   }
-               });
-               loadedDifficultyJson.set(difficultyPath, parsedDifficulty);
-            }
-            const parsed = await parsedDifficulty;
+               }),
+            );
             if ('parseError' in parsed) return parsed;
             const jsonDifficulty = parsed.json;
             const explicitSchemaVersion = serializedSchemaVersion(jsonDifficulty);
@@ -374,26 +354,19 @@ export function extractBeatmaps(
                customDataOwnership: 'transfer',
                schemaCheck: checkedSchemaOptions('difficulty', jsonDifficulty, parseOptions),
             });
-            let lightshow = jsonDifficultyVer === 4 ? createBeatmap() : data;
             if (jsonDifficultyVer === 4) {
-               let parsedLightshow = loadedLightshowJson.get(lightshowPath);
-               if (!parsedLightshow) {
-                  parsedLightshow = Promise.resolve().then(() =>
+               const json = await getCached(loadedLightshowJson, lightshowPath, () =>
+                  Promise.resolve().then(() =>
                      extractLightshowJson(zip, infoDiff, path, parseOptions),
-                  );
-                  loadedLightshowJson.set(lightshowPath, parsedLightshow);
-               }
-               const res = await parsedLightshow;
-               if (res) {
-                  const loaded = loadParsedLightshow(
-                     cloneParsedLightshow(res),
-                     infoDiff,
-                     parseOptions,
-                  );
-                  if (loaded) lightshow = loaded;
+                  ),
+               );
+               if (json !== undefined) {
+                  // Wrappers keep some serialized leaves by reference. Distinct preparations
+                  // each receive their own graph while exact aliases share the prepared result.
+                  const loaded = loadParsedLightshow(cloneJson(json), infoDiff, parseOptions);
+                  if (loaded) data.lightshow = loaded.lightshow;
                }
             }
-            data.lightshow = lightshow.lightshow;
             if (parseOptions.sorting) sortLoadedBeatmap(data);
 
             const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
@@ -479,7 +452,7 @@ export function createBeatmapContainer({
       );
       const withRate = (summary: typeof swingAnalysis.total) => ({
          ...summary,
-         perSecond: summary.total / duration,
+         perSecond: duration > 0 ? summary.total / duration : 0,
       });
       swingAnalysis = {
          ...swingAnalysis,
@@ -725,12 +698,7 @@ function prepareObject<T extends object, K extends keyof PrecalculatedByKind>(
    data: IPrecalculatedDraft,
 ) {
    // Callers supply a fresh draft; attach it without allocating and copying a second one.
-   Object.defineProperty(object, 'precalculated', {
-      value: data,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-   });
+   resetPrecalculated(object, data);
    finishPrecalculated(object, kind);
    return object;
 }
@@ -738,38 +706,31 @@ function prepareObject<T extends object, K extends keyof PrecalculatedByKind>(
 function applySnappedAngles(
    swingAnalysis: swing.ISwingAnalysis<PreparedColorNote | PreparedChain>,
 ) {
-   for (const cont of swingAnalysis.container) {
-      if (cont.data.length !== 2) {
-         continue;
-      }
-
+   for (const { data: notes } of swingAnalysis.container) {
+      if (notes.length !== 2) continue;
+      const [first, second] = notes;
+      if (!nearEqual(first.time, second.time)) continue;
+      const firstDirection = resolveNoteAngle(first.direction);
+      const secondDirection = resolveNoteAngle(second.direction);
       if (
-         nearEqual(cont.data[0].time, cont.data[1].time) &&
-         (cont.data[0].direction !== NoteDirection.ANY &&
-         cont.data[1].direction !== NoteDirection.ANY
-            ? resolveNoteAngle(cont.data[0].direction) ===
-                 resolveNoteAngle(cont.data[1].direction) &&
-              isNoteSwingableRaw(cont.data[0], cont.data[1], 30)
-            : true)
-      ) {
-         const [pX, pY] = precalculated(cont.data[0])[PrecalculateKey.POSITION];
-         const [qX, qY] = precalculated(cont.data[1])[PrecalculateKey.POSITION];
-         const direction =
-            resolveNoteAngle(cont.data[0].direction) || resolveNoteAngle(cont.data[1].direction);
-         const angle1 = (Math.atan2(pY - qY, pX - qX) * 180) / Math.PI + 90;
-         const angle2 = (Math.atan2(qY - pY, qX - pX) * 180) / Math.PI + 90;
+         first.direction !== NoteDirection.ANY &&
+         second.direction !== NoteDirection.ANY &&
+         (firstDirection !== secondDirection || !isNoteSwingableRaw(first, second, 30))
+      )
+         continue;
 
-         precalculated(cont.data[0])[PrecalculateKey.ANGLE] = precalculated(cont.data[1])[
-            PrecalculateKey.ANGLE
-         ] =
-            lowestDifferenceMod(direction, angle1, 360) >
-            lowestDifferenceMod(direction, angle2, 360)
-               ? angle2
-               : angle1;
-         precalculated(cont.data[0])[PrecalculateKey.SNAPPED] = precalculated(cont.data[1])[
-            PrecalculateKey.SNAPPED
-         ] = true;
-      }
+      const firstData = precalculated(first);
+      const secondData = precalculated(second);
+      const [pX, pY] = firstData[PrecalculateKey.POSITION];
+      const [qX, qY] = secondData[PrecalculateKey.POSITION];
+      const direction = firstDirection || secondDirection;
+      const angle1 = (Math.atan2(pY - qY, pX - qX) * 180) / Math.PI + 90;
+      const angle2 = (Math.atan2(qY - pY, qX - pX) * 180) / Math.PI + 90;
+      firstData[PrecalculateKey.ANGLE] = secondData[PrecalculateKey.ANGLE] =
+         lowestDifferenceMod(direction, angle1, 360) > lowestDifferenceMod(direction, angle2, 360)
+            ? angle2
+            : angle1;
+      firstData[PrecalculateKey.SNAPPED] = secondData[PrecalculateKey.SNAPPED] = true;
    }
 }
 
@@ -779,51 +740,49 @@ function decodeMappingCoordinate(position: number): number {
    return position;
 }
 
+function gridPosition(
+   x: number,
+   y: number,
+   mapping: boolean | undefined,
+   noodlePosition: unknown,
+): Vector2 {
+   if (isVector2(noodlePosition)) return noodlePosition;
+   return mapping ? [decodeMappingCoordinate(x), decodeMappingCoordinate(y)] : [x, y];
+}
+
 function applyPosition(
    data: IPrecalculatedDraft,
    object: wrapper.IWrapGridObject & Partial<wrapper.IWrapBaseSlider>,
    mod?: { [key in ModRequirements]?: boolean },
    version?: number,
 ) {
-   data[PrecalculateKey.POSITION] = resolveGridPosition(object);
-   if (mod?.['Mapping Extensions']) {
-      data[PrecalculateKey.POSITION] = [
-         decodeMappingCoordinate(object.posX),
-         decodeMappingCoordinate(object.posY),
-      ];
-   }
-   if (mod?.['Noodle Extensions']) {
-      switch (version) {
-         case 2:
-            if (isVector2(object.customData._position)) {
-               data[PrecalculateKey.POSITION] = object.customData._position;
-            }
-            break;
-         case 3:
-            if (isVector2(object.customData.coordinates)) {
-               data[PrecalculateKey.POSITION] = object.customData.coordinates;
-            }
-            break;
-      }
-   }
+   const mapping = mod?.['Mapping Extensions'];
+   const noodle = mod?.['Noodle Extensions'];
+   const positionKey = version === 2 ? '_position' : version === 3 ? 'coordinates' : undefined;
+   data[PrecalculateKey.POSITION] = gridPosition(
+      object.posX,
+      object.posY,
+      mapping,
+      noodle && positionKey ? object.customData[positionKey] : undefined,
+   );
    if (typeof object.tailPosX === 'number' && typeof object.tailPosY === 'number') {
-      data[PrecalculateKey.TAIL_POSITION] = [object.tailPosX, object.tailPosY];
-      if (mod?.['Mapping Extensions']) {
-         data[PrecalculateKey.TAIL_POSITION] = [
-            decodeMappingCoordinate(object.tailPosX),
-            decodeMappingCoordinate(object.tailPosY),
-         ];
-      }
-      if (mod?.['Noodle Extensions']) {
-         switch (version) {
-            case 3:
-               if (isVector2(object.customData.tailCoordinates)) {
-                  data[PrecalculateKey.TAIL_POSITION] = object.customData.tailCoordinates;
-               }
-               break;
-         }
-      }
+      data[PrecalculateKey.TAIL_POSITION] = gridPosition(
+         object.tailPosX,
+         object.tailPosY,
+         mapping,
+         noodle && version === 3 ? object.customData.tailCoordinates : undefined,
+      );
    }
+}
+
+function cutAngle(direction: number, mapping: boolean | undefined, headOffset?: number): number {
+   if (mapping && direction >= 1000 && direction <= 1360) return 1360 - direction;
+   // Only the head recognizes the second Mapping Extensions angle range.
+   if (mapping && headOffset !== undefined && direction >= 2000 && direction <= 2360)
+      return 2360 - direction;
+   let angle = resolveNoteAngle(direction);
+   if (headOffset !== undefined) angle += -headOffset;
+   return direction === NoteDirection.ANY ? angle + 180 : angle;
 }
 
 function applyAngle(
@@ -832,39 +791,14 @@ function applyAngle(
    mod?: { [key in ModRequirements]?: boolean },
    version?: number,
 ) {
-   data[PrecalculateKey.ANGLE] = resolveNoteAngle(object.direction) + -(object.angleOffset || 0);
+   const mapping = mod?.['Mapping Extensions'];
+   data[PrecalculateKey.ANGLE] = cutAngle(object.direction, mapping, object.angleOffset || 0);
    data[PrecalculateKey.SNAPPED] = false;
-   if (object.direction === NoteDirection.ANY) {
-      data[PrecalculateKey.ANGLE] += 180;
-   }
-   if (mod?.['Mapping Extensions']) {
-      data[PrecalculateKey.ANGLE] =
-         object.direction >= 1000 && object.direction <= 1360
-            ? 1360 - object.direction
-            : object.direction >= 2000 && object.direction <= 2360
-              ? 2360 - object.direction
-              : data[PrecalculateKey.ANGLE];
-   }
-   if (mod?.['Noodle Extensions']) {
-      switch (version) {
-         case 2:
-            if (object.customData._cutDirection) {
-               data[PrecalculateKey.ANGLE] = object.customData._cutDirection;
-            }
-            break;
-      }
+   if (mod?.['Noodle Extensions'] && version === 2 && object.customData._cutDirection) {
+      data[PrecalculateKey.ANGLE] = object.customData._cutDirection;
    }
    if (typeof object.tailDirection === 'number') {
-      data[PrecalculateKey.TAIL_ANGLE] = resolveNoteAngle(object.tailDirection);
-      if (object.tailDirection === NoteDirection.ANY) {
-         data[PrecalculateKey.TAIL_ANGLE] += 180;
-      }
-      if (mod?.['Mapping Extensions']) {
-         data[PrecalculateKey.TAIL_ANGLE] =
-            object.tailDirection >= 1000 && object.tailDirection <= 1360
-               ? 1360 - object.tailDirection
-               : data[PrecalculateKey.TAIL_ANGLE];
-      }
+      data[PrecalculateKey.TAIL_ANGLE] = cutAngle(object.tailDirection, mapping);
    }
 }
 
@@ -891,16 +825,9 @@ function applyTimeFn(timeProcessor: TimeProcessor) {
 }
 
 function colorForNote({ colorLeft, colorRight }: PreparationInputs, version?: number) {
+   const key = version === 2 ? '_color' : version === 3 ? 'color' : undefined;
    return function (object: wrapper.IWrapBaseNote) {
-      let color = null;
-      switch (version) {
-         case 2:
-            color = object.customData._color;
-            break;
-         case 3:
-            color = object.customData.color;
-            break;
-      }
+      const color = key ? object.customData[key] : undefined;
       return color == null
          ? object.color === NoteColor.RED
             ? colorLeft
@@ -979,13 +906,13 @@ export function createChainLinks(chain: PreparedChain, timeProcessor: TimeProces
          chain: chain,
          customData: {},
       };
-      const data = resetPrecalculated(link);
-      data[PrecalculateKey.SECOND_TIME] = timeProcessor.toRealTime(linkTime);
-      data[PrecalculateKey.BEAT_TIME] = timeProcessor.adjustTime(linkTime);
-      data[PrecalculateKey.POSITION] = pos;
-      data[PrecalculateKey.ANGLE] = mod(radToDeg(Math.atan2(tangent[1], tangent[0])), 360);
-      finishPrecalculated(link, 'link');
-      result.push(link);
+      const data: IPrecalculatedDraft = {
+         [PrecalculateKey.SECOND_TIME]: timeProcessor.toRealTime(linkTime),
+         [PrecalculateKey.BEAT_TIME]: timeProcessor.adjustTime(linkTime),
+         [PrecalculateKey.POSITION]: pos,
+         [PrecalculateKey.ANGLE]: mod(radToDeg(Math.atan2(tangent[1], tangent[0])), 360),
+      };
+      result.push(prepareObject(link, 'link', data));
    }
    precalculated(chain)[PrecalculateKey.CHAIN_LINKS] = result;
    return result;

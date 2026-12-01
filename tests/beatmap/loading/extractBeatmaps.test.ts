@@ -371,7 +371,11 @@ describe('extractBeatmaps shared resources', () => {
       const raw = JSON.parse(difficultyJson(4));
       raw.colorNotes.push({ b: 5, i: 1 });
       raw.colorNotesData[0].x = 1000;
-      raw.colorNotesData[0].customData = { retained: ['original'] };
+      raw.colorNotesData[0].customData = {
+         retained: ['original'],
+         __mc_color: 'authored color metadata',
+         __mc_st: -123,
+      };
       raw.colorNotesData.push({ c: 1, x: 1, y: 0, d: 1 });
       const entries = {
          'Shared.dat': JSON.stringify(raw),
@@ -412,9 +416,22 @@ describe('extractBeatmaps shared resources', () => {
          canonical.data.difficulty.colorNotes[0].customData,
       );
       expect(alias.data.lightshow).not.toBe(canonical.data.lightshow);
-      expect(boxEasingLeaves(alias.data.lightshow.lightColorEventBoxGroups[0].boxes[0])).not.toBe(
-         boxEasingLeaves(canonical.data.lightshow.lightColorEventBoxGroups[0].boxes[0]),
-      );
+      const leaves = (map: typeof canonical) =>
+         boxEasingLeaves(map.data.lightshow.lightColorEventBoxGroups[0].boxes[0]);
+      expect(leaves(alias)).not.toBe(leaves(canonical));
+      expect(leaves(alias)).toEqual(leaves(standalone!));
+      leaves(alias)[0].probe = 'changed alias';
+      expect(leaves(canonical)[0].probe).toBeUndefined();
+      expect(leaves(repeated)[0].probe).toBeUndefined();
+
+      const canonicalNote = canonical.data.difficulty.colorNotes[0];
+      const seconds = precalculated(canonicalNote)[PrecalculateKey.SECOND_TIME];
+      precalculated(alias.data.difficulty.colorNotes[0])[PrecalculateKey.SECOND_TIME] = -456;
+      expect(precalculated(canonicalNote)[PrecalculateKey.SECOND_TIME]).toBe(seconds);
+      expect(
+         precalculated(repeated.data.difficulty.colorNotes[0])[PrecalculateKey.SECOND_TIME],
+      ).toBe(seconds);
+      expect(canonicalNote.customData).toEqual(raw.colorNotesData[0].customData);
       expect(countFor(textCalls, 'Shared.dat')).toBe(1);
       expect(countFor(textCalls, 'Shared.lightshow.dat')).toBe(1);
       expect(

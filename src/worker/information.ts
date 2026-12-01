@@ -58,18 +58,12 @@ interface IInformationBookmark {
    readonly color: unknown;
 }
 
-interface IInformationEnvironment {
-   readonly id: unknown;
-   readonly geometry: unknown;
-   readonly lookupMethod: unknown;
-   readonly track: string | undefined;
-   readonly source: object;
+function isRecord(value: unknown): value is Record<string, unknown> {
+   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface IInformationCustomEvent {
-   readonly time: number;
-   readonly type: string;
-   readonly data: object;
+function recordList(value: unknown): Record<string, unknown>[] {
+   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 const strings = (input: unknown): string[] =>
@@ -282,28 +276,53 @@ function createSelectedInformationRows(
       (change) =>
          `${round(change.newTime, request.rounding)} | ${secToMmss(time.toRealTime(change.time))} -- ${change.BPM}`,
    );
-   const events: readonly IInformationCustomEvent[] = difficulty.customEvents
-      ? difficulty.customEvents.map((event) => ({ time: event.b, type: event.t, data: event.d }))
-      : (difficulty._customEvents ?? []).map((event) => ({
-           time: event._time,
-           type: event._type,
-           data: event._data,
-        }));
-   const environments: readonly IInformationEnvironment[] = difficulty.environment
-      ? difficulty.environment.map((environment) => ({
-           id: environment.id,
-           geometry: environment.geometry,
-           lookupMethod: environment.lookupMethod,
-           track: environment.track,
-           source: environment,
-        }))
-      : (difficulty._environment ?? []).map((environment) => ({
-           id: environment._id,
-           geometry: environment._geometry,
-           lookupMethod: environment._lookupMethod,
-           track: environment._track,
-           source: environment,
-        }));
+   const eventValues: string[] = [];
+   const modernEvents = Array.isArray(difficulty.customEvents);
+   for (const entry of recordList(
+      modernEvents ? difficulty.customEvents : difficulty._customEvents,
+   )) {
+      const beat = modernEvents ? entry.b : entry._time;
+      const type = modernEvents ? entry.t : entry._type;
+      const data = modernEvents ? entry.d : entry._data;
+      if (
+         typeof beat !== 'number' ||
+         !Number.isFinite(beat) ||
+         typeof type !== 'string' ||
+         !isRecord(data)
+      )
+         continue;
+      const fields = abbreviateFields(data, renamer.NEDataAbbreviation, eventFields);
+      const value = 'track' in data ? data.track : '_track' in data ? data._track : null;
+      const track = typeof value === 'string' ? value : strings(value).join(', ');
+      eventValues.push(`${formatBeat(beat)} -- ${type} -> [${fields}]${track ? `(${track})` : ''}`);
+   }
+   const environmentValues: string[] = [];
+   const modernEnvironments = Array.isArray(difficulty.environment);
+   for (const entry of recordList(
+      modernEnvironments ? difficulty.environment : difficulty._environment,
+   )) {
+      const id = modernEnvironments ? entry.id : entry._id;
+      const geometry = modernEnvironments ? entry.geometry : entry._geometry;
+      const lookupMethod = modernEnvironments ? entry.lookupMethod : entry._lookupMethod;
+      const track = modernEnvironments ? entry.track : entry._track;
+      const suffix = typeof track === 'string' && track ? `(${track})` : '';
+      if (!isRecord(geometry) && (typeof id !== 'string' || !id)) continue;
+      const fields = abbreviateFields(
+         entry,
+         renamer.ChromaEnvironmentAbbreviation,
+         environmentFields,
+      );
+      if (isRecord(geometry)) {
+         const type = geometry.type ?? geometry._type;
+         environmentValues.push(
+            `Geometry [${fields}]${suffix} -> ${typeof type === 'string' ? type : 'Unknown'}`,
+         );
+      } else {
+         environmentValues.push(
+            `${typeof lookupMethod === 'string' ? lookupMethod : 'Unknown'} [${fields}]${suffix} -> ${id}`,
+         );
+      }
+   }
    const legacyPoints = difficulty._pointDefinitions;
    const modernPoints = difficulty.pointDefinitions;
    const colorScheme = prepared.info.colorSchemes[selected.info.colorSchemeId];
@@ -400,21 +419,7 @@ function createSelectedInformationRows(
          },
       ),
       informationRow('bpm-changes', 'BPM Changes', changes, paginated),
-      informationRow(
-         'environment-enhancement',
-         'Environment',
-         environments.map((environment, index) => {
-            const fields = abbreviateFields(
-               environment.source,
-               renamer.ChromaEnvironmentAbbreviation,
-               environmentFields,
-            );
-            return environment.id || environment.geometry
-               ? `${environment.geometry ? 'Geometry' : environment.lookupMethod} [${fields}]${environment.track ? `(${environment.track})` : ''} -> ${environment.geometry && typeof environment.geometry === 'object' ? ('type' in environment.geometry ? environment.geometry.type : '_type' in environment.geometry ? environment.geometry._type : 'Unknown') : environment.id}`
-               : `Error parsing environment[${index}]`;
-         }),
-         paginated,
-      ),
+      informationRow('environment-enhancement', 'Environment', environmentValues, paginated),
       informationRow(
          'point-definitions',
          'Point Definitions',
@@ -431,22 +436,7 @@ function createSelectedInformationRows(
               : [],
          paginated,
       ),
-      informationRow(
-         'custom-events',
-         'Custom Events',
-         events.map((event) => {
-            const at = formatBeat(event.time);
-            const fields = abbreviateFields(event.data, renamer.NEDataAbbreviation, eventFields);
-            const track =
-               'track' in event.data
-                  ? event.data.track
-                  : '_track' in event.data
-                    ? event.data._track
-                    : null;
-            return `${at} -- ${event.type} -> [${fields}]${track ? `(${track})` : ''}`;
-         }),
-         paginated,
-      ),
+      informationRow('custom-events', 'Custom Events', eventValues, paginated),
    ];
 }
 

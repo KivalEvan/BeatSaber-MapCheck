@@ -1,3 +1,4 @@
+import { isJsonValue, isNonNegativeInteger } from '../utils/json.ts';
 import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../beatmap/loading/schemaError.ts';
 import type {
    IMapWorkerRequest,
@@ -85,18 +86,6 @@ function hasWorkerErrorFields(error: unknown): error is IWorkerMessageShape {
    );
 }
 
-function isJsonValue(value: unknown): boolean {
-   if (
-      value === null ||
-      typeof value === 'boolean' ||
-      typeof value === 'string' ||
-      (typeof value === 'number' && Number.isFinite(value))
-   )
-      return true;
-   if (Array.isArray(value)) return value.every(isJsonValue);
-   return isMessageObject(value) && Object.values(value).every(isJsonValue);
-}
-
 function isGameplaySelection(value: unknown): boolean {
    return (
       isMessageObject(value) &&
@@ -106,10 +95,6 @@ function isGameplaySelection(value: unknown): boolean {
 }
 
 const gameplayKinds = ['note', 'bomb', 'obstacle', 'arc', 'chain', 'njs'];
-
-function isNonNegativeInteger(value: unknown): value is number {
-   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
 
 function isGameplayObject(value: unknown): boolean {
    return (
@@ -303,133 +288,44 @@ function isAnalysisWorkerResponse(value: unknown): value is AnalysisWorkerRespon
 const defaultWorkerFactory: MapWorkerFactory = () =>
    new Worker(new URL('./map.worker.ts', import.meta.url), { type: 'module' });
 
-interface IWorkerRequestContext<T> {
-   settle(callback: () => void): void;
-   resolve(value: T | PromiseLike<T>): void;
-   reject(reason?: unknown): void;
+type WorkerRequest = IMapWorkerRequest | IAnalysisWorkerRequest;
+type WorkerCommand = WorkerRequest['type'];
+type WorkerResponse = MapWorkerResponse | AnalysisWorkerResponse;
+type ResponseFor<Command extends WorkerCommand> = Command extends 'analyze'
+   ? AnalysisWorkerResponse
+   : MapWorkerResponse;
+type WorkerResponseOf<Response extends WorkerResponse, Type extends Response['type']> = Extract<
+   Response,
+   { type: Type }
+>;
+
+function isResponseFor<Command extends WorkerCommand>(
+   response: IWorkerMessageShape,
+   command: Command,
+): response is IWorkerMessageShape & ResponseFor<Command> {
+   return command === 'analyze' ? isAnalysisWorkerResponse(response) : isWorkerResponse(response);
 }
 
-interface IWorkerRequestOptions<T> {
-   readonly onStart?: (cancel: (reason?: unknown) => void) => void;
-   readonly worker: IWorkerLike;
-   readonly requestId: string;
-   readonly signal?: AbortSignal;
-   readonly errorMessage: string;
-   readonly messageErrorMessage: string;
-   readonly postMessage: () => void;
-   readonly onMessage: (response: IWorkerMessageShape, context: IWorkerRequestContext<T>) => void;
-   readonly onAbort?: (context: IWorkerRequestContext<T>) => void;
-   readonly onTimeout?: (context: IWorkerRequestContext<T>) => void;
-   readonly onCleanup?: () => void;
-   readonly onFailure?: (reason: unknown) => void;
-   readonly onWorkerError?: (reason: unknown) => void;
-   readonly timeoutMs?: number;
-}
-
-type MapCommand = IMapWorkerRequest['type'];
-type MapResponseType = MapWorkerResponse['type'];
-type MapResponse<Type extends MapResponseType> = Extract<MapWorkerResponse, { type: Type }>;
-
-function matchesMapResponseType<Type extends MapResponseType>(
-   response: MapWorkerResponse,
+function matchesResponseType<Response extends WorkerResponse, Type extends Response['type']>(
+   response: Response,
    type: Type,
-): response is MapResponse<Type> {
+): response is WorkerResponseOf<Response, Type> {
    return response.type === type;
 }
 
-interface IMapRequestOptions<Result> extends Pick<
-   IWorkerRequestOptions<Result>,
-   'signal' | 'onFailure' | 'onCleanup' | 'timeoutMs'
-> {
-   readonly transfer?: Transferable[];
-   readonly onUpdate?: (response: MapWorkerResponse) => void;
-}
-
-const mapRequestLabels = {
+const requestLabels = {
    load: ['Worker', 'worker'],
    preload: ['Worker preload', 'preload worker'],
    information: ['Information worker', 'information worker'],
    gameplaySnapshot: ['Gameplay snapshot worker', 'gameplay snapshot worker'],
    compareGameplay: ['Gameplay comparison worker', 'gameplay comparison worker'],
-} as const satisfies Record<MapCommand, readonly [worker: string, response: string]>;
+   analyze: ['Analysis worker', 'analysis worker'],
+} as const satisfies Record<WorkerCommand, readonly [worker: string, response: string]>;
 
-function createWorkerRequest<T>(options: IWorkerRequestOptions<T>): Promise<T> {
-   return new Promise<T>((resolve, rejectPromise) => {
-      const reject = (reason?: unknown): void => {
-         options.onFailure?.(reason);
-         rejectPromise(reason);
-      };
-      let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const cleanup = (): void => {
-         if (timeout !== undefined) {
-            clearTimeout(timeout);
-            timeout = undefined;
-         }
-         options.signal?.removeEventListener('abort', onAbort);
-         options.worker.removeEventListener('message', onMessage);
-         options.worker.removeEventListener('error', onError);
-         options.worker.removeEventListener('messageerror', onMessageError);
-         options.onCleanup?.();
-      };
-      const settle = (callback: () => void): void => {
-         if (settled) return;
-         settled = true;
-         cleanup();
-         callback();
-      };
-      const context: IWorkerRequestContext<T> = { settle, resolve, reject };
-      const onAbort = (): void => {
-         if (settled) return;
-         if (options.onAbort) return options.onAbort(context);
-         settle(() => reject(createAbortError()));
-      };
-      const onTimeout = (): void => {
-         if (settled) return;
-         if (options.onTimeout) return options.onTimeout(context);
-         settle(() => reject(createWorkerTimeoutError()));
-      };
-      const onMessage = (event: Event): void => {
-         const response = (event as MessageEvent<unknown>).data;
-         if (
-            settled ||
-            !isMessageObject(response) ||
-            !('requestId' in response) ||
-            response.requestId !== options.requestId
-         )
-            return;
-         try {
-            options.onMessage(response, context);
-         } catch (error) {
-            settle(() => reject(error));
-         }
-      };
-      const onError = (event: Event): void => {
-         const error = createWorkerEventError(event, options.errorMessage);
-         settle(() => {
-            options.onWorkerError?.(error);
-            reject(error);
-         });
-      };
-      const onMessageError = (): void =>
-         settle(() => reject(new Error(options.messageErrorMessage)));
-
-      const cancel = (reason: unknown = createAbortError()) => settle(() => rejectPromise(reason));
-      options.onStart?.(cancel);
-      options.worker.addEventListener('message', onMessage);
-      options.worker.addEventListener('error', onError);
-      options.worker.addEventListener('messageerror', onMessageError);
-      if (options.signal) {
-         options.signal.addEventListener('abort', onAbort, { once: true });
-         if (options.signal.aborted) return onAbort();
-      }
-      if (options.timeoutMs !== undefined) timeout = setTimeout(onTimeout, options.timeoutMs);
-      try {
-         options.postMessage();
-      } catch (error) {
-         settle(() => reject(error));
-      }
-   });
+interface IWorkerRequestOptions<Response extends WorkerResponse> {
+   readonly signal?: AbortSignal;
+   readonly transfer?: Transferable[];
+   readonly onUpdate?: (response: Response) => void;
 }
 
 export class MapWorkerClient {
@@ -458,59 +354,123 @@ export class MapWorkerClient {
       for (const cancel of operations ?? []) cancel(reason);
    }
 
-   private request<T>(options: IWorkerRequestOptions<T>): Promise<T> {
-      let cancel: (reason?: unknown) => void;
-      return createWorkerRequest({
-         ...options,
-         onWorkerError: (reason) => this.terminateWorker(options.worker, reason),
-         onStart: (operationCancel) => {
-            cancel = operationCancel;
-            let operations = this.operations.get(options.worker);
-            if (!operations) this.operations.set(options.worker, (operations = new Set()));
-            operations.add(cancel);
-         },
-         onCleanup: () => {
-            const operations = this.operations.get(options.worker);
-            operations?.delete(cancel);
-            if (operations?.size === 0) this.operations.delete(options.worker);
-            options.onCleanup?.();
-         },
-      });
-   }
-
    private ensureWorker(): IWorkerLike {
       this.worker ??= this.createWorker();
       return this.worker;
    }
 
-   private requestMap<Command extends MapCommand, Response extends MapResponseType, Result>(
+   private request<
+      Command extends WorkerCommand,
+      Type extends ResponseFor<Command>['type'],
+      Result,
+   >(
       worker: IWorkerLike,
-      type: Command,
-      payload: Omit<Extract<IMapWorkerRequest, { type: Command }>, 'type' | 'requestId'>,
-      expected: Response,
-      read: (response: MapResponse<Response>) => Result,
-      { transfer, onUpdate, ...options }: IMapRequestOptions<Result> = {},
+      command: Command,
+      payload: Omit<Extract<WorkerRequest, { type: Command }>, 'type' | 'requestId'>,
+      expected: Type,
+      read: (response: WorkerResponseOf<ResponseFor<Command>, Type>) => Result,
+      { signal, transfer, onUpdate }: IWorkerRequestOptions<ResponseFor<Command>> = {},
    ): Promise<Result> {
       const requestId = `${Date.now()}-${++requestSequence}`;
-      const message = { type, requestId, ...payload } as IMapWorkerRequest;
-      const [workerLabel, responseLabel] = mapRequestLabels[type];
-      const decodeSubject = type === 'preload' ? 'response' : 'message';
-      return this.request<Result>({
-         ...options,
-         worker,
-         requestId,
-         errorMessage: `${workerLabel} error`,
-         messageErrorMessage: `${workerLabel} ${decodeSubject} could not be decoded.`,
-         postMessage: () => {
+      const message = { type: command, requestId, ...payload } as WorkerRequest;
+      const [workerLabel, responseLabel] = requestLabels[command];
+
+      return new Promise<Result>((resolve, rejectPromise) => {
+         let settled = false;
+         let timeout: ReturnType<typeof setTimeout> | undefined;
+         const settle = (finish: () => void): void => {
+            if (settled) return;
+            settled = true;
+            if (timeout !== undefined) clearTimeout(timeout);
+            signal?.removeEventListener('abort', onAbort);
+            worker.removeEventListener('message', onMessage);
+            worker.removeEventListener('error', onError);
+            worker.removeEventListener('messageerror', onMessageError);
+            const operations = this.operations.get(worker);
+            operations?.delete(cancel);
+            if (operations?.size === 0) this.operations.delete(worker);
+            if (command === 'preload' && this.warmupOperation?.worker === worker)
+               this.warmupOperation = null;
+            finish();
+         };
+         const cancel = (reason: unknown = createAbortError()) =>
+            settle(() => rejectPromise(reason));
+         const reject = (reason: unknown): void => {
+            if (command === 'load' && this.worker === worker) this.terminateWorker(worker, reason);
+            rejectPromise(reason);
+         };
+         const fail = (reason: unknown): void => settle(() => reject(reason));
+         const onAbort = (): void => {
+            if (settled) return;
+            try {
+               if (command === 'analyze') worker.postMessage({ type: 'cancelAnalysis', requestId });
+            } finally {
+               fail(createAbortError());
+            }
+         };
+         const onTimeout = (): void => {
+            if (settled) return;
+            const error = createWorkerTimeoutError();
+            settle(() => {
+               if (command === 'analyze') this.terminateWorker(worker, error);
+               reject(error);
+            });
+         };
+         const onMessage = (event: Event): void => {
+            const response = (event as MessageEvent<unknown>).data;
+            if (
+               settled ||
+               !isMessageObject(response) ||
+               !('requestId' in response) ||
+               response.requestId !== requestId
+            )
+               return;
+            try {
+               if (!isResponseFor(response, command))
+                  throw new Error(`Invalid ${responseLabel} response.`);
+               const reply: ResponseFor<Command> = response;
+               if (reply.type === 'error') {
+                  if (command === 'analyze')
+                     return settle(() => reject(createWorkerError(reply.error)));
+                  throw createWorkerError(reply.error);
+               }
+               if (matchesResponseType<ResponseFor<Command>, Type>(reply, expected))
+                  settle(() => resolve(read(reply)));
+               else onUpdate?.(reply);
+            } catch (error) {
+               fail(error);
+            }
+         };
+         const onError = (event: Event): void => {
+            const error = createWorkerEventError(event, `${workerLabel} error`);
+            settle(() => {
+               this.terminateWorker(worker, error);
+               reject(error);
+            });
+         };
+         const onMessageError = (): void => {
+            const subject = command === 'preload' ? 'response' : 'message';
+            fail(new Error(`${workerLabel} ${subject} could not be decoded.`));
+         };
+
+         let operations = this.operations.get(worker);
+         if (!operations) this.operations.set(worker, (operations = new Set()));
+         operations.add(cancel);
+         worker.addEventListener('message', onMessage);
+         worker.addEventListener('error', onError);
+         worker.addEventListener('messageerror', onMessageError);
+         if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+            if (signal.aborted) return onAbort();
+         }
+         if (command !== 'information' && command !== 'preload')
+            timeout = setTimeout(onTimeout, WORKER_REQUEST_TIMEOUT_MS);
+         try {
             if (transfer) worker.postMessage(message, transfer);
             else worker.postMessage(message);
-         },
-         onMessage: (response, { settle, resolve }) => {
-            if (!isWorkerResponse(response)) throw new Error(`Invalid ${responseLabel} response.`);
-            if (response.type === 'error') throw createWorkerError(response.error);
-            if (matchesMapResponseType(response, expected)) settle(() => resolve(read(response)));
-            else onUpdate?.(response);
-         },
+         } catch (error) {
+            fail(error);
+         }
       });
    }
 
@@ -519,20 +479,9 @@ export class MapWorkerClient {
       if (this.warmedWorker === worker) return;
       if (this.warmupOperation?.worker === worker) return this.warmupOperation.promise;
 
-      const promise = this.requestMap(
-         worker,
-         'preload',
-         {},
-         'preloaded',
-         () => {
-            this.warmedWorker = worker;
-         },
-         {
-            onCleanup: () => {
-               if (this.warmupOperation?.worker === worker) this.warmupOperation = null;
-            },
-         },
-      );
+      const promise = this.request(worker, 'preload', {}, 'preloaded', () => {
+         this.warmedWorker = worker;
+      });
       this.warmupOperation = { worker, promise };
       return promise;
    }
@@ -548,7 +497,7 @@ export class MapWorkerClient {
       const worker = this.ensureWorker();
       void this.warmup().catch(() => {});
       let audioReceived = false;
-      return this.requestMap(
+      return this.request(
          worker,
          'load',
          { loadId, archive, options },
@@ -557,10 +506,6 @@ export class MapWorkerClient {
          {
             signal,
             transfer: [archive],
-            timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
-            onFailure: (reason) => {
-               if (this.worker === worker) this.terminateWorker(worker, reason);
-            },
             onUpdate: (response) => {
                if (response.type === 'progress') return callbacks.onProgress?.(response);
                if (response.type === 'audio') {
@@ -578,7 +523,7 @@ export class MapWorkerClient {
    information(request: IInformationRequest, signal: AbortSignal): Promise<IInformationData> {
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      return this.requestMap(
+      return this.request(
          worker,
          'information',
          request,
@@ -594,51 +539,29 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const message: IAnalysisWorkerRequest = {
-         type: 'analyze',
-         requestId,
-         parameters: request.parameters,
-         scope: request.scope,
-         selection: request.selection,
-         run: request.run,
-         audioDuration: request.audioDuration,
-         load: request.load,
-         facts: request.facts,
-         batchSize: request.batchSize,
-         progressMode: request.onProgress ? request.progressMode : 'none',
-      };
-      return this.request<IAnalysisSnapshot>({
+      return this.request(
          worker,
-         requestId,
-         signal,
-         errorMessage: 'Analysis worker error',
-         messageErrorMessage: 'Analysis worker message could not be decoded.',
-         timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
-         postMessage: () => worker.postMessage(message),
-         onAbort: ({ settle, reject }) => {
-            try {
-               worker.postMessage({ type: 'cancelAnalysis', requestId });
-            } finally {
-               settle(() => reject(createAbortError()));
-            }
+         'analyze',
+         {
+            parameters: request.parameters,
+            scope: request.scope,
+            selection: request.selection,
+            run: request.run,
+            audioDuration: request.audioDuration,
+            load: request.load,
+            facts: request.facts,
+            batchSize: request.batchSize,
+            progressMode: request.onProgress ? request.progressMode : 'none',
          },
-         onTimeout: ({ settle, reject }) => {
-            const error = createWorkerTimeoutError();
-            settle(() => {
-               this.terminateWorker(worker, error);
-               reject(error);
-            });
+         'complete',
+         (response) => response.snapshot,
+         {
+            signal,
+            onUpdate: (response) => {
+               if (response.type === 'progress') request.onProgress?.(response.progress);
+            },
          },
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isAnalysisWorkerResponse(response))
-               return settle(() => reject(new Error('Invalid analysis worker response.')));
-            if (response.type === 'progress') return request.onProgress?.(response.progress);
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            settle(() => resolve(response.snapshot));
-         },
-      });
+      );
    }
 
    /**
@@ -652,13 +575,13 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      return this.requestMap(
+      return this.request(
          worker,
          'gameplaySnapshot',
          request,
          'gameplaySnapshot',
          (response) => response.snapshot,
-         { signal, timeoutMs: WORKER_REQUEST_TIMEOUT_MS },
+         { signal },
       );
    }
 
@@ -670,13 +593,13 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      return this.requestMap(
+      return this.request(
          worker,
          'compareGameplay',
          request,
          'gameplayDiff',
          (response) => response.diff,
-         { signal, timeoutMs: WORKER_REQUEST_TIMEOUT_MS },
+         { signal },
       );
    }
 }

@@ -3,9 +3,8 @@ import statsPanelStyles from './StatsPanel.module.scss';
 import {
    DistributionCell,
    DistributionShare,
-   Selectors,
+   DistributionTable,
    StatsColumnHeadings,
-   StatsHeading,
    StatsRow,
    StatsTable,
    StatsValueRow,
@@ -13,11 +12,15 @@ import {
 } from './StatsTableRows.tsx';
 import { useStatsModel } from './statsModel.ts';
 
+const noteFilters = { note: true, arc: true, chain: true, red: true, blue: true };
+
 const noteMetrics = [
    { label: 'Red/Blue Ratio', id: 'ratio' },
    { label: 'Max Score', id: 'maxscore' },
    { label: 'Effective BPM', id: 'ebpm' },
    { label: 'Effective BPM (swing)', id: 'ebpm-swing' },
+   { label: 'Min Slider Speed', id: 'minspeed', sliderSpeed: true },
+   { label: 'Max Slider Speed', id: 'maxspeed', sliderSpeed: true },
 ];
 
 const extensions = [
@@ -43,20 +46,10 @@ export function StatsNotesColumn() {
    const hasExtension = (key: 'chroma' | 'noodle' | 'mapping') =>
       model().current?.beatmap?.statsExtensions[key] ?? false;
    const [placement, setPlacement] = createSignal<Record<string, boolean>>({
-      note: true,
-      arc: true,
-      chain: true,
+      ...noteFilters,
       bomb: true,
-      red: true,
-      blue: true,
    });
-   const [angle, setAngle] = createSignal<Record<string, boolean>>({
-      note: true,
-      arc: true,
-      chain: true,
-      red: true,
-      blue: true,
-   });
+   const [angle, setAngle] = createSignal<Record<string, boolean>>(noteFilters);
    const filtered = (options: Record<string, boolean>) =>
       (model().current?.beatmap?.noteDistributions ?? []).filter(
          ({ type, color }) => options[type] && (color === undefined || options[color]),
@@ -142,21 +135,10 @@ export function StatsNotesColumn() {
                         label={field.label}
                         labelSpan={2}
                         id={`stats__table-ni-${field.id}`}
+                        class={field.sliderSpeed ? (hasSliderSpeed() ? '' : 'hidden') : undefined}
                      />
                   )}
                </For>
-               <StatsValueRow
-                  label="Min Slider Speed"
-                  labelSpan={2}
-                  id="stats__table-ni-minspeed"
-                  class={hasSliderSpeed() ? '' : 'hidden'}
-               />
-               <StatsValueRow
-                  label="Max Slider Speed"
-                  labelSpan={2}
-                  id="stats__table-ni-maxspeed"
-                  class={hasSliderSpeed() ? '' : 'hidden'}
-               />
             </tbody>
          </StatsTable>
          <StatsTable caption="Note Count">
@@ -199,97 +181,65 @@ export function StatsNotesColumn() {
                </For>
             </tbody>
          </StatsTable>
-         <div
-            class={`${statsPanelStyles.stats__card} ${statsPanelStyles['stats__card--distribution']}`}
+         <DistributionTable
+            kind="placement"
+            enabled={placement}
+            setEnabled={setPlacement}
+            summary={<>{placementData().total} filtered objects</>}
          >
-            <h3 class={statsPanelStyles['stats__card-title']}>Note Placement</h3>
-            <Selectors
-               prefix="placement"
-               controls="stats__table-placement"
-               types={['Note', 'Arc', 'Chain', 'Bomb']}
-               colors={['Red', 'Blue']}
-               enabled={placement}
-               setEnabled={(key, value) =>
-                  setPlacement((current) => ({ ...current, [key]: value }))
-               }
-            />
-            <p class={statsPanelStyles['stats__distribution-summary']} role="status">
-               {placementData().total} filtered objects
-            </p>
-            <table
-               class={`${statsPanelStyles.stats__table} ${statsPanelStyles['stats__distribution']} ${statsPanelStyles['stats__distribution--placement']}`}
-            >
-               <caption class="visually-hidden">Filtered note placement by row and lane</caption>
-               <thead>
-                  <StatsColumnHeadings labels={['Row', 'L1', 'L2', 'L3', 'L4', 'Share']} />
-               </thead>
-               <tbody id="stats__table-placement">
-                  <For each={placementData().rows}>
-                     {(row) => (
-                        <tr>
-                           <StatsHeading>{row.label}</StatsHeading>
-                           <For each={row.cells}>
-                              {(cell, index) => (
-                                 <DistributionCell
-                                    cell={cell}
-                                    label={`${row.label} row, lane ${index() + 1}`}
-                                 />
-                              )}
-                           </For>
-                           <DistributionShare percentage={row.percentage} />
-                        </tr>
-                     )}
+            <thead>
+               <StatsColumnHeadings labels={['Row', 'L1', 'L2', 'L3', 'L4', 'Share']} />
+            </thead>
+            <tbody id="stats__table-placement">
+               <For each={placementData().rows}>
+                  {(row) => (
+                     <StatsRow label={row.label}>
+                        <For each={row.cells}>
+                           {(cell, index) => (
+                              <DistributionCell
+                                 cell={cell}
+                                 label={`${row.label} row, lane ${index() + 1}`}
+                              />
+                           )}
+                        </For>
+                        <DistributionShare percentage={row.percentage} />
+                     </StatsRow>
+                  )}
+               </For>
+            </tbody>
+            <tfoot>
+               <StatsRow label="Lane">
+                  <For each={placementData().lanes}>
+                     {(percentage) => <DistributionShare percentage={percentage} />}
                   </For>
-               </tbody>
-               <tfoot>
-                  <tr>
-                     <StatsHeading>Lane</StatsHeading>
-                     <For each={placementData().lanes}>
-                        {(percentage) => <DistributionShare percentage={percentage} />}
-                     </For>
-                     <DistributionShare percentage={placementData().total ? 100 : 0} />
-                  </tr>
-               </tfoot>
-            </table>
-         </div>
-         <div
-            class={`${statsPanelStyles.stats__card} ${statsPanelStyles['stats__card--distribution']}`}
+                  <DistributionShare percentage={placementData().total ? 100 : 0} />
+               </StatsRow>
+            </tfoot>
+         </DistributionTable>
+         <DistributionTable
+            kind="angle"
+            enabled={angle}
+            setEnabled={setAngle}
+            summary={<>{angleData().total} filtered objects</>}
          >
-            <h3 class={statsPanelStyles['stats__card-title']}>Note Angle</h3>
-            <Selectors
-               prefix="angle"
-               controls="stats__table-angle"
-               types={['Note', 'Arc', 'Chain']}
-               colors={['Red', 'Blue']}
-               enabled={angle}
-               setEnabled={(key, value) => setAngle((current) => ({ ...current, [key]: value }))}
-            />
-            <p class={statsPanelStyles['stats__distribution-summary']} role="status">
-               {angleData().total} filtered objects
-            </p>
-            <table
-               class={`${statsPanelStyles.stats__table} ${statsPanelStyles['stats__distribution']} ${statsPanelStyles['stats__distribution--angle']}`}
-            >
-               <caption class="visually-hidden">Filtered note angle distribution</caption>
-               <tbody id="stats__table-angle">
-                  <For each={angleData().rows}>
-                     {(row) => (
-                        <tr>
-                           <For each={row}>
-                              {(cell) => (
-                                 <DistributionCell
-                                    label={cell.label}
-                                    cell={cell}
-                                    symbol={cell.symbol}
-                                 />
-                              )}
-                           </For>
-                        </tr>
-                     )}
-                  </For>
-               </tbody>
-            </table>
-         </div>
+            <tbody id="stats__table-angle">
+               <For each={angleData().rows}>
+                  {(row) => (
+                     <tr>
+                        <For each={row}>
+                           {(cell) => (
+                              <DistributionCell
+                                 label={cell.label}
+                                 cell={cell}
+                                 symbol={cell.symbol}
+                              />
+                           )}
+                        </For>
+                     </tr>
+                  )}
+               </For>
+            </tbody>
+         </DistributionTable>
          <StatsTable caption="Obstacles">
             <tbody>
                <StatsValueRow label="Total" labelSpan={2} id="stats__table-obstacles-total" />

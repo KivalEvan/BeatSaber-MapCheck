@@ -1,25 +1,4 @@
 .info {
-   &__content {
-      display: grid;
-      width: 100%;
-      max-width: 92rem;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: start;
-      gap: 1rem;
-      margin: 0 auto;
-      padding: 1.25rem clamp(1rem, 4vw, 3.5rem) 2rem;
-      color: var(--shell-text);
-   }
-
-   &__overview,
-   &__table-card {
-      min-width: 0;
-      padding: 1.2rem;
-      border: 1px solid var(--shell-border);
-      border-radius: 0.2rem;
-      background: var(--shell-surface);
-   }
-
    &__summary,
    &__contributors-list {
       display: grid;
@@ -44,8 +23,7 @@
       }
    }
 
-   &__label,
-   &__summary-field .info__label {
+   &__label {
       display: block;
       margin-bottom: 0;
       color: var(--shell-text-muted);
@@ -88,12 +66,7 @@
       margin-bottom: 0.8rem;
       padding-bottom: 0.65rem;
       border-bottom: 1px solid var(--shell-border-soft);
-      font-family: var(--font-display);
       font-size: var(--type-section-title);
-      font-style: italic;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
    }
 
    &__contributors-list {
@@ -270,11 +243,6 @@
    }
 
    @media (max-width: 760px) {
-      &__content {
-         grid-template-columns: minmax(0, 1fr);
-         padding: 1rem 1rem 2rem;
-      }
-
       &__overview,
       &__table-card {
          grid-column: 1;
@@ -286,9 +254,9 @@
 
       &__table-header {
          min-width: 8rem;
-         padding-inline: 0.5rem;
       }
 
+      &__table-header,
       &__table-element {
          padding-inline: 0.5rem;
       }
@@ -297,7 +265,7 @@
    @media (max-width: 480px) {
       &__overview,
       &__table-card {
-         padding: 1rem;
+         --panel-card-padding: 1rem;
       }
 
       &__table,

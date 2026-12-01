@@ -16,6 +16,7 @@ async function setup(initialTab = 'info') {
    const { render } = await import('solid-js/web');
    const [activeMainTab, setActive] = createSignal(initialTab);
    const [sessionId, setSession] = createSignal<string | null>('map-a');
+   const [loadError, setLoadError] = createSignal(false);
    const [media, setMedia] = createStore({ duration: 120 });
    const [selection, setSelection] = createStore({
       characteristic: 'Standard',
@@ -40,13 +41,15 @@ async function setup(initialTab = 'info') {
          settings,
          requestInformation,
          session: () =>
-            sessionId() === null
-               ? { kind: 'idle' }
-               : {
-                    kind: 'ready',
-                    id: sessionId(),
-                    map: { media, metadata: { duration: 100, contributors: [] } },
-                 },
+            loadError()
+               ? { kind: 'error' }
+               : sessionId() === null
+                 ? { kind: 'idle' }
+                 : {
+                      kind: 'ready',
+                      id: sessionId(),
+                      map: { media, metadata: { duration: 100, contributors: [] } },
+                   },
       }),
    }));
    const { InformationPanel } =
@@ -58,6 +61,7 @@ async function setup(initialTab = 'info') {
       host,
       setActive,
       setSession,
+      setLoadError,
       setMedia,
       setSelection,
       setSettings,
@@ -169,5 +173,61 @@ it.each(['map-b', null])(
       h.setSession('map-c');
       h.setActive('info');
       expect(h.requestInformation).toHaveBeenCalledTimes(2);
+   },
+);
+
+it.each([true, false])(
+   'clears author rows through reset, failure and replacement (visible at reset: %s)',
+   async (visible) => {
+      const h = await setup();
+      const authors = (name: string): IInformationData => ({
+         ...data(name),
+         rows: ['Mappers', 'Lighters'].map((label) => ({
+            id: `info__${label.toLowerCase()}`,
+            label,
+            paginate: true,
+            values: [`${name} ${label} A`, `${name} ${label} B`],
+         })),
+      });
+      const readAuthors = () =>
+         [...h.host.querySelectorAll('tr')]
+            .filter((row) => /^(Mappers|Lighters)/.test(row.querySelector('th')?.textContent ?? ''))
+            .flatMap((row) =>
+               [...(row.querySelector('td')?.lastElementChild?.children ?? [])].map(
+                  (item) => item.textContent,
+               ),
+            );
+      h.pending[0].resolve(authors('Amber'));
+      await Promise.resolve();
+      expect(readAuthors()).toEqual([
+         'Amber Mappers A',
+         'Amber Mappers B',
+         'Amber Lighters A',
+         'Amber Lighters B',
+      ]);
+
+      h.setSettings('rounding', 2);
+      if (!visible) h.setActive('stats');
+      h.setSession(null);
+      expect(readAuthors()).toEqual([]);
+      expect(h.pending[1].signal.aborted).toBe(true);
+
+      h.setLoadError(true);
+      h.setActive('info');
+      expect(readAuthors()).toEqual([]);
+      expect(h.host.textContent).toContain('Load a map to view information.');
+      h.setSession('map-b');
+      h.setLoadError(false);
+      expect(readAuthors()).toEqual([]);
+      h.pending[2].resolve(authors('Ocean'));
+      await Promise.resolve();
+      h.pending[1].resolve(authors('Amber'));
+      await Promise.resolve();
+      expect(readAuthors()).toEqual([
+         'Ocean Mappers A',
+         'Ocean Mappers B',
+         'Ocean Lighters A',
+         'Ocean Lighters B',
+      ]);
    },
 );

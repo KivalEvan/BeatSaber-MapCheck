@@ -202,10 +202,10 @@
    list-style: none;
 }
 
-@container checks-panel (max-width: 28rem) {
+@mixin narrow-controls($gap) {
    .checks__control {
       grid-template-columns: minmax(0, 1fr);
-      gap: 0.65rem;
+      gap: $gap;
    }
 
    .checks__control-fields {
@@ -235,6 +235,10 @@
          width: 100%;
       }
    }
+}
+
+@container checks-panel (max-width: 28rem) {
+   @include narrow-controls(0.65rem);
 }
 
 @media (max-width: 760px) {
@@ -247,36 +251,5 @@
 }
 
 @media (max-width: 480px) {
-   .checks__control {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.45rem;
-   }
-
-   .checks__control-fields {
-      width: 100%;
-      text-align: left;
-   }
-
-   .checks__control-part {
-      justify-content: flex-start;
-
-      > div:not(.checks__tempo-pair) {
-         justify-content: flex-start;
-      }
-   }
-
-   .checks__tempo-pair {
-      width: 100%;
-      grid-template-columns: minmax(0, 1fr) 4.25rem;
-      justify-content: stretch;
-   }
-
-   .checks__control-part--radio {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-
-      input[type='radio'] + label {
-         width: 100%;
-      }
-   }
+   @include narrow-controls(0.45rem);
 }

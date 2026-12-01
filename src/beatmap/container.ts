@@ -1,6 +1,7 @@
 import type { EnvironmentName, NoteJumpSpeed, TimeProcessor, wrapper } from 'bsmap';
 import type * as stats from 'bsmap/extensions/stats';
 import type * as swing from 'bsmap/extensions/swing';
+import type { EventBoxCollection } from './eventBoxGroups';
 import type {
    Prepared,
    PreparedArc,
@@ -24,30 +25,17 @@ export interface IObjectContainerBase {
    readonly data: wrapper.IWrapBaseObject;
 }
 
-export interface IObjectContainerArc extends IObjectContainerBase {
-   readonly type: ObjectContainerType.ARC;
-   readonly data: PreparedArc;
+interface TypedObjectContainer<Type extends ObjectContainerType, Data extends wrapper.IWrapBaseObject>
+   extends IObjectContainerBase {
+   readonly type: Type;
+   readonly data: Data;
 }
 
-export interface IObjectContainerBomb extends IObjectContainerBase {
-   readonly type: ObjectContainerType.BOMB;
-   readonly data: PreparedBombNote;
-}
-
-export interface IObjectContainerColor extends IObjectContainerBase {
-   readonly type: ObjectContainerType.COLOR;
-   readonly data: PreparedColorNote;
-}
-
-export interface IObjectContainerChain extends IObjectContainerBase {
-   readonly type: ObjectContainerType.CHAIN;
-   readonly data: PreparedChain;
-}
-
-export interface IObjectContainerLink extends IObjectContainerBase {
-   readonly type: ObjectContainerType.LINK;
-   readonly data: IChainLink;
-}
+export type IObjectContainerArc = TypedObjectContainer<ObjectContainerType.ARC, PreparedArc>;
+export type IObjectContainerBomb = TypedObjectContainer<ObjectContainerType.BOMB, PreparedBombNote>;
+export type IObjectContainerColor = TypedObjectContainer<ObjectContainerType.COLOR, PreparedColorNote>;
+export type IObjectContainerChain = TypedObjectContainer<ObjectContainerType.CHAIN, PreparedChain>;
+export type IObjectContainerLink = TypedObjectContainer<ObjectContainerType.LINK, IChainLink>;
 
 export type IObjectContainer =
    | IObjectContainerColor
@@ -75,33 +63,16 @@ interface IBeatmapContainerBase {
    readonly score: number;
    readonly stats: {
       readonly basicEvents: stats.ICountEvent;
-      readonly lightColorEventBoxGroups: stats.ICountEventBoxGroup;
-      readonly lightRotationEventBoxGroups: stats.ICountEventBoxGroup;
-      readonly lightTranslationEventBoxGroups: stats.ICountEventBoxGroup;
-      readonly fxEventBoxGroups: stats.ICountEventBoxGroup;
       readonly notes: stats.ICountNote;
       readonly bombs: stats.ICountStatsNote;
       readonly arcs: stats.ICountNote;
       readonly chains: stats.ICountNote;
       readonly obstacles: stats.IObstacleCount;
-   };
+   } & Readonly<Record<EventBoxCollection, stats.ICountEventBoxGroup>>;
 }
 
-interface IBeatmapContainerV1 extends IBeatmapContainerBase {
-   readonly rawVersion: 1;
-}
+type BeatmapVersion = 1 | 2 | 3 | 4;
 
-interface IBeatmapContainerV2 extends IBeatmapContainerBase {
-   readonly rawVersion: 2;
-}
-
-interface IBeatmapContainerV3 extends IBeatmapContainerBase {
-   readonly rawVersion: 3;
-}
-
-interface IBeatmapContainerV4 extends IBeatmapContainerBase {
-   readonly rawVersion: 4;
-}
-
-export type IBeatmapContainer =
-   IBeatmapContainerV1 | IBeatmapContainerV2 | IBeatmapContainerV3 | IBeatmapContainerV4;
+export type IBeatmapContainer = {
+   [Version in BeatmapVersion]: IBeatmapContainerBase & { readonly rawVersion: Version };
+}[BeatmapVersion];

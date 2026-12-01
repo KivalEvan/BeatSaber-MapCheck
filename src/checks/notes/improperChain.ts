@@ -1,17 +1,33 @@
 import { ICheckArgs } from '../../types';
-import { IChainLink, IObjectContainer, ObjectContainerType } from '../../beatmap/container';
+import { ObjectContainerType } from '../../beatmap/container';
 import { NoteDirection, lowestDifferenceMod, vectorDistance } from 'bsmap';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
-import { PrecalculateKey, precalculated, type PreparedChain } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
+import {
+   PrecalculateKey,
+   precalculated,
+   type PreparedChain,
+   type PreparedColorNote,
+} from '../../beatmap/precalculate';
+import { NoteResult, appendTimedNoteResult, createNoteExecutor } from './transitionalNoteResults';
 import { improperChainDefinition, type IImproperChainParams } from './improperChain.definition';
 
-function chainTailPoint(chain: PreparedChain) {
-   return {
-      precalculated: {
-         [PrecalculateKey.POSITION]: precalculated(chain)[PrecalculateKey.TAIL_POSITION],
-      },
-   };
+function matchesChainHead(note: PreparedColorNote, chain: PreparedChain): boolean {
+   const dot = note.direction === NoteDirection.ANY;
+   if (!dot && chain.direction !== note.direction) return false;
+   if (!dot && chain.sliceCount === 1) return true;
+   const noteData = precalculated(note);
+   const chainData = precalculated(chain);
+   const tail = chainData[PrecalculateKey.TAIL_POSITION];
+   if (!(vectorDistance(noteData[PrecalculateKey.POSITION], tail) > 0.1 && chain.sliceCount > 1))
+      return false;
+
+   return dot
+      ? lowestDifferenceMod(
+           noteData[PrecalculateKey.ANGLE],
+           chainData[PrecalculateKey.ANGLE],
+           360,
+        ) < 5
+      : isNotePointing(note, { precalculated: { [PrecalculateKey.POSITION]: tail } }, 60);
 }
 
 function chainImproper(args: ICheckArgs, signal: AbortSignal) {
@@ -21,63 +37,29 @@ function chainImproper(args: ICheckArgs, signal: AbortSignal) {
       )
       .sort((a, b) => a.data.time - b.data.time);
 
-   const result: IObjectContainer[] = [];
-   for (let i = 0, potential = true, len = noteContainer.length; i < len; i++) {
+   const result: PreparedChain[] = [];
+   chains: for (let i = 0, len = noteContainer.length; i < len; i++) {
       if (signal.aborted) return [];
       const chain = noteContainer[i];
-      if (chain.type === ObjectContainerType.CHAIN) {
-         potential = true;
-         for (let j = i; j < len; j++) {
-            if (signal.aborted) return [];
-            const other = noteContainer[j];
-            if (other.type === ObjectContainerType.COLOR) {
-               if (
-                  chain.data.posX === other.data.posX &&
-                  chain.data.posY === other.data.posY &&
-                  other.data.time <= chain.data.time + 0.001 &&
-                  chain.data.color === other.data.color &&
-                  ((other.data.direction !== NoteDirection.ANY &&
-                     chain.data.direction === other.data.direction &&
-                     (chain.data.sliceCount === 1 ||
-                        (vectorDistance(
-                           precalculated(other.data)[PrecalculateKey.POSITION],
-                           precalculated(chain.data)[PrecalculateKey.TAIL_POSITION],
-                        ) > 0.1 &&
-                           chain.data.sliceCount > 1 &&
-                           isNotePointing(other.data, chainTailPoint(chain.data), 60)))) ||
-                     (other.data.direction === NoteDirection.ANY &&
-                        vectorDistance(
-                           precalculated(other.data)[PrecalculateKey.POSITION],
-                           precalculated(chain.data)[PrecalculateKey.TAIL_POSITION],
-                        ) > 0.1 &&
-                        chain.data.sliceCount > 1 &&
-                        lowestDifferenceMod(
-                           precalculated(other.data)[PrecalculateKey.ANGLE],
-                           precalculated(chain.data)[PrecalculateKey.ANGLE],
-                           360,
-                        ) < 5))
-               ) {
-                  potential = false;
-                  break;
-               }
-            }
-            if (other.type === ObjectContainerType.BOMB) {
-               if (
-                  chain.data.posX === other.data.posX &&
-                  chain.data.posY === other.data.posY &&
-                  other.data.time <= chain.data.time + 0.001
-               ) {
-                  break;
-               }
-            }
-            if (other.data.time > chain.data.time + 0.001) {
-               break;
-            }
+      if (chain.type !== ObjectContainerType.CHAIN) continue;
+      const data = chain.data;
+      const latestHeadTime = data.time + 0.001;
+      for (let j = i; j < len; j++) {
+         if (signal.aborted) return [];
+         const other = noteContainer[j];
+         if (
+            (other.type === ObjectContainerType.COLOR || other.type === ObjectContainerType.BOMB) &&
+            data.posX === other.data.posX &&
+            data.posY === other.data.posY &&
+            other.data.time <= latestHeadTime
+         ) {
+            if (other.type === ObjectContainerType.BOMB) break;
+            if (data.color === other.data.color && matchesChainHead(other.data, data))
+               continue chains;
          }
-         if (potential) {
-            result.push(chain);
-         }
+         if (other.data.time > latestHeadTime) break;
       }
+      result.push(data);
    }
    return result;
 }
@@ -90,7 +72,7 @@ function chainUnrankable(args: ICheckArgs, signal: AbortSignal) {
       .sort((a, b) => a.data.time - b.data.time);
 
    let count = 0;
-   const result = [];
+   const result: PreparedChain[] = [];
    for (let i = 0; i < noteContainer.length; i++) {
       if (signal.aborted) return [];
       const object = noteContainer[i];
@@ -102,13 +84,10 @@ function chainUnrankable(args: ICheckArgs, signal: AbortSignal) {
          if (
             count <= 16 ||
             object.data.sliceCount < 1 ||
-            precalculated(object.data)[PrecalculateKey.CHAIN_LINKS].some(
-               (l: IChainLink) =>
-                  precalculated(l)[PrecalculateKey.POSITION][0] < 0 - 0.5 ||
-                  precalculated(l)[PrecalculateKey.POSITION][1] < 0 - 0.5 ||
-                  precalculated(l)[PrecalculateKey.POSITION][0] > 3 + 0.5 ||
-                  precalculated(l)[PrecalculateKey.POSITION][1] > 2 + 0.5,
-            ) ||
+            precalculated(object.data)[PrecalculateKey.CHAIN_LINKS].some((link) => {
+               const [x, y] = precalculated(link)[PrecalculateKey.POSITION];
+               return x < -0.5 || y < -0.5 || x > 3.5 || y > 2.5;
+            }) ||
             (object.data.tailTime - object.data.time) /
                noteDistance(
                   precalculated(object.data)[PrecalculateKey.CHAIN_LINKS].at(-1)!,
@@ -116,7 +95,7 @@ function chainUnrankable(args: ICheckArgs, signal: AbortSignal) {
                ) >
                0.1
          ) {
-            result.push(object);
+            result.push(object.data);
          }
       }
    }
@@ -133,26 +112,8 @@ export function runLegacy(
    const unrankable = params.Unrankable ? chainUnrankable(args, signal) : [];
 
    const results: NoteResult[] = [];
-   if (improper.length) {
-      results.push(
-         timedNoteResult(
-            'error',
-            'improper-chain',
-            'Improper chain',
-            improper.map((n) => n.data),
-         ),
-      );
-   }
-   if (unrankable.length) {
-      results.push(
-         timedNoteResult(
-            'rank',
-            'unrankable-chain',
-            'Unrankable chain',
-            unrankable.map((n) => n.data),
-         ),
-      );
-   }
+   appendTimedNoteResult(results, 'error', 'improper-chain', 'Improper chain', improper);
+   appendTimedNoteResult(results, 'rank', 'unrankable-chain', 'Unrankable chain', unrankable);
    return results;
 }
 export const improperChainExecutor = createNoteExecutor(improperChainDefinition, runLegacy);

@@ -65,3 +65,62 @@ it.each([0, 1] as const)(
       }
    },
 );
+
+it.each([0, 1] as const)(
+   'keeps the same reset window when the tested parity swing is followed by another (saber %s)',
+   (color) => {
+      const infoBeatmap = createInfoBeatmap({
+         characteristic: 'Standard',
+         difficulty: 'Expert',
+         njs: 10,
+      });
+      const lane = 1 + color;
+      for (const bpm of [60, 120, 240]) {
+         const info = createInfo({ audio: { bpm } });
+         for (const [d, opposing, resetRow] of [
+            [NoteDirection.DOWN, NoteDirection.UP, 0],
+            [NoteDirection.UP, NoteDirection.DOWN, 2],
+         ] as const) {
+            for (const [b, bombLane, y, expected] of [
+               [7, lane, resetRow, []],
+               [8, lane, resetRow, []],
+               [8.0005, lane, resetRow, []],
+               [8.002, lane, resetRow, [{ source: 'colorNote', index: 1, beat: 8 }]],
+               [8, 3 - lane, resetRow, [{ source: 'colorNote', index: 1, beat: 8 }]],
+               [8, lane, 1, [{ source: 'colorNote', index: 1, beat: 8 }]],
+            ] as const) {
+               const colorNotes: v3.IColorNote[] = [
+                  { b: 4, x: lane, y: 1, c: color, d },
+                  { b: 8, x: lane, y: 1, c: color, d },
+                  { b: 12, x: lane, y: 1, c: color, d: opposing },
+               ];
+               const jsonDifficulty: v3.IDifficulty = {
+                  version: '3.0.0',
+                  colorNotes,
+                  bombNotes: [{ b, x: bombLane, y }],
+               };
+               const beatmap = createBeatmapContainer({
+                  info,
+                  infoBeatmap,
+                  jsonDifficulty,
+                  version: 3,
+                  beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
+               });
+               const locations = runCheck('parity', {
+                  beatmap,
+                  info,
+                  audioDuration: null,
+                  mapDuration: null,
+               })
+                  .filter(({ code }) => code === 'parity-error')
+                  .flatMap(({ locations }) => locations ?? [])
+                  .filter(({ beat }) => beat === 8);
+               expect(
+                  locations,
+                  `${bpm} BPM, direction ${d}, bomb (${bombLane}, ${y}) at ${b}`,
+               ).toEqual(expected);
+            }
+         }
+      }
+   },
+);

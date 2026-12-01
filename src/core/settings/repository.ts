@@ -1,6 +1,7 @@
 import { EXPECTED_CHECK_IDS } from '../../types/checks/order.ts';
 import type { ISettingsProps } from '../../types/settings.ts';
 import type { IJsonObject, JsonValue } from '../../types/checks/contracts.ts';
+import { isJsonObject, isNonNegativeInteger } from '../../utils/json.ts';
 import type { ICheckParameterInput } from './checkPresets.ts';
 
 export const SETTINGS_STORAGE_KEY = 'map-check:settings:v1';
@@ -41,9 +42,7 @@ const MAIN_TABS = new Set<ISettingsProps['lastVisitedTab']>([
    'settings',
 ]);
 const SHOW_TABS = new Set<ISettingsProps['show']>(['lastVisited', ...MAIN_TABS]);
-const LEGACY_CHECK_ID_MAP: Readonly<Record<string, string>> = Object.freeze(
-   Object.fromEntries(EXPECTED_CHECK_IDS.map((id) => [id, id])),
-);
+const CHECK_IDS = new Set<string>(EXPECTED_CHECK_IDS);
 
 export interface IStorageLike {
    getItem(key: string): string | null;
@@ -60,27 +59,6 @@ function cloneSettings(settings: Readonly<ISettingsProps>): ISettingsProps {
    return JSON.parse(JSON.stringify(settings)) as ISettingsProps;
 }
 
-function isJsonObject(value: unknown): value is IJsonObject {
-   return (
-      typeof value === 'object' &&
-      value !== null &&
-      !Array.isArray(value) &&
-      Object.values(value).every(isJsonValue)
-   );
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
-   if (
-      value === null ||
-      typeof value === 'boolean' ||
-      typeof value === 'string' ||
-      (typeof value === 'number' && Number.isFinite(value))
-   )
-      return true;
-   if (Array.isArray(value)) return value.every(isJsonValue);
-   return isJsonObject(value);
-}
-
 function parse(value: string | null): unknown {
    if (!value) return null;
    try {
@@ -88,10 +66,6 @@ function parse(value: string | null): unknown {
    } catch {
       return null;
    }
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
 function isPositiveInteger(value: unknown): value is number {
@@ -113,7 +87,6 @@ function validateSettings(value: unknown): ISettingsProps | null {
       typeof value.sorting !== 'boolean' ||
       !isOption(value.beatNumbering, BEAT_NUMBERING) ||
       !isPositiveInteger(value.infoRowCount) ||
-      !isNonNegativeInteger(value.rounding) ||
       typeof value.dataCheck !== 'boolean' ||
       (value.dataError !== undefined && typeof value.dataError !== 'boolean') ||
       (value.archiveSafetyChecks !== undefined && typeof value.archiveSafetyChecks !== 'boolean') ||
@@ -138,7 +111,7 @@ function validateSettings(value: unknown): ISettingsProps | null {
       sorting: value.sorting,
       beatNumbering: value.beatNumbering,
       infoRowCount: value.infoRowCount,
-      rounding: value.rounding,
+      rounding: isNonNegativeInteger(value.rounding) ? value.rounding : DEFAULT_SETTINGS.rounding,
       dataCheck: value.dataCheck,
       dataError: value.dataError ?? DEFAULT_SETTINGS.dataError,
       archiveSafetyChecks: value.archiveSafetyChecks ?? DEFAULT_SETTINGS.archiveSafetyChecks,
@@ -155,12 +128,11 @@ function validateChecks(value: unknown, strict = false): ICheckParameterInput | 
    if (!isJsonObject(value)) return null;
    const entries: [string, IJsonObject][] = [];
    for (const [id, params] of Object.entries(value)) {
-      const checkId = LEGACY_CHECK_ID_MAP[id];
-      if (checkId === undefined || !isJsonObject(params)) {
+      if (!CHECK_IDS.has(id) || !isJsonObject(params)) {
          if (strict) return null;
          continue;
       }
-      entries.push([checkId, isJsonObject(params.params) ? params.params : params]);
+      entries.push([id, isJsonObject(params.params) ? params.params : params]);
    }
    return Object.fromEntries(entries);
 }

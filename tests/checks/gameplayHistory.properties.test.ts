@@ -8,6 +8,7 @@ import {
 } from 'bsmap';
 import { expect, it } from 'vitest';
 import { createBeatmapContainer } from '../../src/beatmap/loading';
+import { buildStatsValues } from '../../src/worker/stats';
 import { runCheck, type ICheckTestInput } from '../loader';
 
 const infoBeatmap = createInfoBeatmap({
@@ -300,3 +301,57 @@ it.each([60, 120, 240])('uses the latest interactive object for Outro at %s BPM'
       );
    }
 });
+
+it.each([60, 120, 240])(
+   'starts measured swing time at the first interactive object at %s BPM',
+   (bpm) => {
+      const at = (seconds: number) => (seconds * bpm) / 60;
+      const wall = { b: at(2), d: at(0.5), y: 0, h: 5 };
+      const arc = {
+         b: at(2),
+         tb: at(3),
+         x: 0,
+         y: 1,
+         tx: 2,
+         ty: 1,
+         c: 0 as const,
+         d: NoteDirection.RIGHT,
+         tc: NoteDirection.RIGHT,
+         m: 0 as const,
+         mu: 1,
+         tmu: 1,
+      };
+      const starts: [Partial<v3.IDifficulty>, number][] = [
+         [{ bombNotes: [{ b: at(2), x: 1, y: 1 }] }, 2],
+         [{ sliders: [arc] }, 10],
+         [{ obstacles: [{ ...wall, x: -1, w: 1 }] }, 10],
+         [{ obstacles: [{ ...wall, x: -1, w: 3 }] }, 2],
+         [{ obstacles: [{ ...wall, x: 3, w: 1 }] }, 10],
+         [{ obstacles: [{ ...wall, x: 1, w: 1 }] }, 2],
+      ];
+      for (const [objects, first] of starts) {
+         const { info, beatmap } = prepare(
+            {
+               version: '3.0.0',
+               colorNotes: [
+                  { b: at(10), c: 0, x: 1, y: 1, d: NoteDirection.DOWN },
+                  { b: at(20), c: 0, x: 1, y: 1, d: NoteDirection.UP },
+               ],
+               ...objects,
+            },
+            bpm,
+         );
+         const stats = buildStatsValues(
+            { info, beatmaps: [beatmap], nested: false, contributors: [], audioInfo: null },
+            beatmap,
+            37,
+         );
+         expect(beatmap.swingAnalysis.total.total).toBe(2);
+         expect(beatmap.swingAnalysis.total.perSecond, JSON.stringify(objects)).toBeCloseTo(
+            2 / (20 - first),
+            12,
+         );
+         expect(stats['stats__table-sps-avg-total']).toBe(first === 2 ? '0.11' : '0.2');
+      }
+   },
+);

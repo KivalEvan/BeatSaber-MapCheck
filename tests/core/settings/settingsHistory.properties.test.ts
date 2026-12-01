@@ -25,6 +25,7 @@ it.each([true, false])(
          ['lastVisitedTab', 'stats'],
          ['dataError', false],
          ['archiveSafetyChecks', true],
+         ['rounding', 7],
       ] as const;
       for (let present = 0; present < 1 << optional.length; present++) {
          const storage = settingsStorage();
@@ -32,7 +33,7 @@ it.each([true, false])(
             ...DEFAULT_SETTINGS,
             version: 6,
             theme: 'Light',
-            rounding: present,
+            rounding: DEFAULT_SETTINGS.rounding,
             load: { audio: false, imageCover: true, imageContributor: false },
             sorting: false,
             checks: { persistent: false, preset: 'Beginner' },
@@ -111,3 +112,36 @@ it('tries legacy settings when required fields in the current record are invalid
       expect(storage.getItem('settings')).toBeNull();
    }
 });
+
+it.each([true, false])(
+   'defaults invalid precision without discarding preferences (legacy: %s)',
+   (legacy) => {
+      for (const rounding of [null, '6', [], -1, 4.5]) {
+         const storage = settingsStorage();
+         const value = { ...DEFAULT_SETTINGS, rounding, theme: 'Light', sorting: false };
+         storage.put(
+            legacy ? 'settings' : SETTINGS_STORAGE_KEY,
+            legacy ? value : { version: 1, value },
+         );
+         const repository = new SettingsRepository(storage);
+         const settings = { ...value, rounding: DEFAULT_SETTINGS.rounding };
+         expect(repository.load().settings).toEqual(settings);
+         expect(repository.load().settings).toEqual(settings);
+      }
+   },
+);
+
+it.each(['__proto__', 'constructor', 'toString'])(
+   'ignores inherited names as check identifiers (%s)',
+   (id) => {
+      const storage = settingsStorage();
+      const selected = { hotStart: { enabled: false, time: 3 } };
+      const other = { hotStart: { enabled: true, time: 2 }, [id]: { enabled: true, time: 1 } };
+      storage.put(CUSTOM_CHECKS_STORAGE_KEY, { version: 1, value: other });
+      storage.put('checks', selected);
+      const repository = new SettingsRepository(storage);
+      expect(repository.load().customChecks).toEqual(selected);
+      repository.saveCustomChecks(other);
+      expect(repository.load().customChecks).toEqual({ hotStart: other.hotStart });
+   },
+);

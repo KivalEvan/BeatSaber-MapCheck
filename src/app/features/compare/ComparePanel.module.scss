@@ -6,12 +6,6 @@
 }
 
 .compare {
-   width: 100%;
-   max-width: 92rem;
-   margin: 0 auto;
-   padding: 1.25rem clamp(1rem, 4vw, 3.5rem) 2rem;
-   color: var(--shell-text);
-
    h2,
    h3 {
       font-family: var(--font-display);
@@ -275,11 +269,13 @@
    }
    &__property,
    &__map-label {
-      display: block;
-      margin-top: 0.25rem;
       color: var(--shell-text-muted);
       font-size: var(--type-caption);
       font-weight: 400;
+   }
+   &__map-label {
+      display: block;
+      margin-top: 0.25rem;
    }
    &__property {
       display: inline;

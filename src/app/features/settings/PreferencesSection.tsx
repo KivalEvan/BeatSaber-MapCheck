@@ -1,11 +1,21 @@
-import panelStyles from '../../components/Panel.module.scss';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import inputStyles from '../../components/Input.module.scss';
-import { For } from 'solid-js';
+import { For, type ParentProps } from 'solid-js';
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { useApp } from '../../context.tsx';
-import { SettingsCheck } from './SettingsControls.tsx';
+import { SettingsCheck, SettingsSection } from './SettingsControls.tsx';
 import settingsPanelStyles from './SettingsPanel.module.scss';
+
+function PreferenceField(props: ParentProps<{ id: string; label: string }>) {
+   return (
+      <div class={settingsPanelStyles['settings__field']}>
+         <label for={props.id}>
+            <span>{props.label}</span>
+         </label>
+         {props.children}
+      </div>
+   );
+}
 
 export function PreferencesSection() {
    const app = useApp();
@@ -30,15 +40,8 @@ export function PreferencesSection() {
       }
    };
    return (
-      <section
-         class={`${panelStyles['panel']} ${panelStyles['panel--small']} ${panelStyles['panel--offset-half']} ${settingsPanelStyles['settings__section']}`}
-         aria-labelledby="preferences-heading"
-      >
-         <h3 id="preferences-heading">Preferences</h3>
-         <div class={settingsPanelStyles['settings__field']}>
-            <label for="settings__theme">
-               <span>Theme</span>
-            </label>
+      <SettingsSection id="preferences-heading" heading="Preferences">
+         <PreferenceField id="settings__theme" label="Theme">
             <select
                id="settings__theme"
                value={app.settings.theme}
@@ -53,11 +56,8 @@ export function PreferencesSection() {
                <option value="Light">Light</option>
                <option value="Monochrome">Monochrome</option>
             </select>
-         </div>
-         <div class={settingsPanelStyles['settings__field']}>
-            <label for="settings__info-height">
-               <span>Info row count</span>
-            </label>
+         </PreferenceField>
+         <PreferenceField id="settings__info-height" label="Info row count">
             <input
                class={inputStyles['input--small']}
                id="settings__info-height"
@@ -67,11 +67,8 @@ export function PreferencesSection() {
                value={app.settings.infoRowCount}
                onChange={(event) => setNumber('infoRowCount', event.currentTarget)}
             />
-         </div>
-         <div class={settingsPanelStyles['settings__field']}>
-            <label for="settings__beat-numbering">
-               <span>Beat numbering</span>
-            </label>
+         </PreferenceField>
+         <PreferenceField id="settings__beat-numbering" label="Beat numbering">
             <select
                id="settings__beat-numbering"
                value={app.settings.beatNumbering}
@@ -87,11 +84,8 @@ export function PreferencesSection() {
                <option value="realtime">RT (MMSS)</option>
                <option value="realtimems">RT (MMSSms)</option>
             </select>
-         </div>
-         <div class={settingsPanelStyles['settings__field']}>
-            <label for="settings__rounding">
-               <span>Rounding</span>
-            </label>
+         </PreferenceField>
+         <PreferenceField id="settings__rounding" label="Rounding">
             <input
                class={inputStyles['input--small']}
                id="settings__rounding"
@@ -101,7 +95,7 @@ export function PreferencesSection() {
                value={app.settings.rounding}
                onChange={(event) => setNumber('rounding', event.currentTarget)}
             />
-         </div>
+         </PreferenceField>
          <div
             class={`${settingsPanelStyles['settings__field']} ${settingsPanelStyles['settings__field--check']}`}
          >
@@ -118,10 +112,7 @@ export function PreferencesSection() {
                }
             />
          </div>
-         <div class={settingsPanelStyles['settings__field']}>
-            <label for="settings__checks-preset">
-               <span>Checks preset</span>
-            </label>
+         <PreferenceField id="settings__checks-preset" label="Checks preset">
             <select
                id="settings__checks-preset"
                value={app.settings.checks.preset}
@@ -136,7 +127,7 @@ export function PreferencesSection() {
                   {(preset) => <option value={preset}>{preset}</option>}
                </For>
             </select>
-         </div>
+         </PreferenceField>
          <div class={settingsPanelStyles['settings__actions']}>
             <input
                class={`${buttonsStyles['action-button']} ${settingsPanelStyles['settings__action']}`}
@@ -146,6 +137,6 @@ export function PreferencesSection() {
                onClick={clear}
             />
          </div>
-      </section>
+      </SettingsSection>
    );
 }

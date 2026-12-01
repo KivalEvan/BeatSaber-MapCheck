@@ -8,7 +8,7 @@ import settingsPanelStyles from './SettingsPanel.module.scss';
 export function SettingsPanel() {
    return (
       <section
-         class={`${panelStyles['panel']} ${panelStyles['panel--flex']} ${settingsPanelStyles['settings__content']}`}
+         class={`${panelStyles['panel']} ${panelStyles['panel-content']} ${panelStyles['panel-grid']}`}
          aria-labelledby="settings-heading"
       >
          <h2 class="visually-hidden" id="settings-heading">

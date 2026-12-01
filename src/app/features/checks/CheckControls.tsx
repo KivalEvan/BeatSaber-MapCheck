@@ -1,6 +1,6 @@
+import { round } from 'bsmap';
 import { For, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
-import type { IBeatmapDto } from '../../../worker/protocol.ts';
 import { toBeatTime, toRealTime } from '../../../beatmap/timeProcessor.ts';
 import type {
    ICheckDefinition,
@@ -14,27 +14,8 @@ import { selectedBeatmap } from './selectedBeatmap.ts';
 import checkControlsStyles from './CheckControls.module.scss';
 import inputStyles from '../../components/Input.module.scss';
 
-function round(value: number, decimals: number): number {
-   const factor = 10 ** decimals;
-   return Math.round(value * factor) / factor;
-}
-
-function readParam(app: ReturnType<typeof useApp>, checkId: string, key: string): JsonValue {
-   return app.checkParameters()[checkId]?.[key] ?? null;
-}
-
-function tempoToBeat(checkId: string, seconds: number, beatmap: IBeatmapDto): number {
-   const timeProcessor = beatmap.timeProcessor;
-   if (checkId === 'slowSlider' || checkId === 'speedPause')
-      return 1 / toBeatTime(timeProcessor, seconds, false);
-   return toBeatTime(timeProcessor, seconds, false);
-}
-
-function tempoToSeconds(checkId: string, beats: number, beatmap: IBeatmapDto): number {
-   const timeProcessor = beatmap.timeProcessor;
-   return checkId === 'slowSlider' || checkId === 'speedPause'
-      ? toRealTime(timeProcessor, 1 / beats, false)
-      : toRealTime(timeProcessor, beats, false);
+export function controlPartClass(type: ControlSpec['type']): string {
+   return `${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${type}`] ?? ''}`;
 }
 
 export function CheckControl({
@@ -45,11 +26,10 @@ export function CheckControl({
    control: ControlSpec;
 }) {
    const app = useApp();
-   const id = (suffix: string = control.type) =>
-      `checks__control-${definition.id}-${control.type}-${suffix}`;
-   const setValue = (key: string, value: JsonValue) =>
-      app.updateCheckParameter(definition.id, key, value);
-   const value = () => readParam(app, definition.id, 'key' in control ? control.key : '');
+   const key = 'key' in control ? control.key : '';
+   const id = (suffix: string) => `checks__control-${definition.id}-${control.type}-${suffix}`;
+   const setValue = (next: JsonValue) => app.updateCheckParameter(definition.id, key, next);
+   const value = () => app.checkParameters()[definition.id]?.[key] ?? null;
    const accessibleName = (label: string, key: string, unit?: string) =>
       `${definition.title}: ${label.trim().replace(/:$/, '') || key}${unit ? ` (${unit})` : ''}`;
    const labelClass = (label: string) =>
@@ -67,7 +47,6 @@ export function CheckControl({
       disabled?: () => boolean;
    }) => {
       const inputId = id(field.suffix);
-      const key = 'key' in control ? control.key : '';
       return (
          <>
             <label
@@ -110,7 +89,7 @@ export function CheckControl({
                         : undefined
                   }
                   checked={value() === true}
-                  onChange={(event) => setValue(control.key, event.currentTarget.checked)}
+                  onChange={(event) => setValue(event.currentTarget.checked)}
                />
                <label
                   class={control.key === 'enabled' ? 'visually-hidden' : labelClass(control.label)}
@@ -148,7 +127,7 @@ export function CheckControl({
                         control.clampMin && control.min !== undefined
                            ? Math.max(rounded, control.min)
                            : rounded;
-                     setValue(control.key, next);
+                     setValue(next);
                   },
                })}
             </>
@@ -175,7 +154,7 @@ export function CheckControl({
                                 .map((item) => Number.parseInt(item, 10))
                                 .filter((item) => Number.isInteger(item) && item > 0)
                            : event.currentTarget.value;
-                     setValue(control.key, next);
+                     setValue(next);
                   }}
                />
                <label class={labelClass(control.label)} for={id(control.key)}>
@@ -198,7 +177,7 @@ export function CheckControl({
                      const option = control.options.find(
                         (candidate) => String(candidate.value) === event.currentTarget.value,
                      );
-                     if (option) setValue(control.key, option.value);
+                     if (option) setValue(option.value);
                   }}
                >
                   <For each={control.options}>
@@ -225,7 +204,7 @@ export function CheckControl({
                               aria-label={accessibleName(option.label, control.key)}
                               value={String(option.value)}
                               checked={value() === option.value}
-                              onChange={() => setValue(control.key, option.value)}
+                              onChange={() => setValue(option.value)}
                            />
                            <label for={optionId}>{option.label}</label>
                         </>
@@ -236,19 +215,22 @@ export function CheckControl({
          );
       case 'tempo': {
          const beatmap = () => selectedBeatmap(app);
+         const reciprocal = definition.id === 'slowSlider' || definition.id === 'speedPause';
          const seconds = () => value() as number;
          const beatValue = () => {
             const current = beatmap();
-            return current ? round(tempoToBeat(definition.id, seconds(), current), 2) : 0;
+            if (!current) return 0;
+            const beats = toBeatTime(current.timeProcessor, seconds(), false);
+            return round(reciprocal ? 1 / beats : beats, 2);
          };
          const updateSeconds = (next: number) => {
             if (!Number.isFinite(next)) return;
             const secondsValue = (control.absolute === false ? next : Math.abs(next)) / 1000;
-            setValue(control.key, secondsValue);
+            setValue(secondsValue);
             if (control.maximumKey) {
-               const maximum = readParam(app, definition.id, control.maximumKey);
+               const maximum = app.checkParameters()[definition.id]?.[control.maximumKey];
                if (typeof maximum === 'number' && secondsValue > maximum)
-                  setValue(control.maximumKey, secondsValue);
+                  app.updateCheckParameter(definition.id, control.maximumKey, secondsValue);
             }
          };
          return (
@@ -271,8 +253,13 @@ export function CheckControl({
                   change: (input) => {
                      const current = beatmap();
                      const beats = Math.abs(Number.parseFloat(input.value));
-                     if (current && Number.isFinite(beats) && beats > 0)
-                        updateSeconds(tempoToSeconds(definition.id, beats, current) * 1000);
+                     if (!current || !Number.isFinite(beats) || beats <= 0) return;
+                     const next = toRealTime(
+                        current.timeProcessor,
+                        reciprocal ? 1 / beats : beats,
+                        false,
+                     );
+                     updateSeconds(next * 1000);
                   },
                })}
             </div>
@@ -283,10 +270,7 @@ export function CheckControl({
          const parts = (
             <For each={control.controls}>
                {(child) => (
-                  <Dynamic
-                     component={list ? 'li' : 'div'}
-                     class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${child.type}`] ?? ''}`}
-                  >
+                  <Dynamic component={list ? 'li' : 'div'} class={controlPartClass(child.type)}>
                      <CheckControl definition={definition} control={child} />
                   </Dynamic>
                )}

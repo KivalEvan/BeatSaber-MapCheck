@@ -30,6 +30,7 @@ import type { IGameplayDiff, IGameplayDiffRequest } from '../types/gameplayDiff.
 import type {
    IAppLoadState,
    IAnalysisAvailability,
+   IAnalysisRunRunning,
    AnalysisRun,
    CheckCategory,
    MainTab,
@@ -66,11 +67,7 @@ const AppContext = createContext<IAppContextValue>();
 
 function isAbortError(error: unknown): boolean {
    return (
-      (error instanceof DOMException && error.name === 'AbortError') ||
-      (typeof error === 'object' &&
-         error !== null &&
-         'name' in error &&
-         error.name === 'AbortError')
+      typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
    );
 }
 
@@ -128,29 +125,11 @@ export function AppProvider(props: ParentProps) {
          effectiveBPM: adjusted,
       });
    };
-   const isCurrentAnalysis = (
-      loadId: string,
-      runId: string,
-      signal: AbortSignal,
-      phase: 'loading' | 'ready',
-   ): boolean => {
-      const currentSession = session();
-      const currentAnalysis = analysis();
-      return (
-         !signal.aborted &&
-         currentSession.kind === phase &&
-         currentSession.id === loadId &&
-         currentAnalysis.kind === 'running' &&
-         currentAnalysis.loadId === loadId &&
-         currentAnalysis.runId === runId
-      );
-   };
    const runMapAnalysis = async (
       scope: 'initial' | 'selected' | 'general',
       map: ILoadedMap,
       loadId: string,
       signal: AbortSignal,
-      phase: 'loading' | 'ready',
       reportProgress?: IInitialAnalysisContext['reportProgress'],
       requestedSelection?: ISelectionState,
       isFresh: () => boolean = () => true,
@@ -175,40 +154,31 @@ export function AppProvider(props: ParentProps) {
             ...(map.media.cover === undefined ? {} : { decoded: map.media.cover }),
          },
       };
-      const currentSession = session();
-      if (signal.aborted || currentSession.kind !== phase || currentSession.id !== loadId) return;
-      const previous = analysis();
-      const restorePrevious = (): void => {
-         const current = analysis();
-         if (
-            current.kind === 'running' &&
-            current.loadId === loadId &&
-            current.runId === runId &&
-            current.previous &&
-            current.previousAvailability
-         ) {
-            setAnalysis({
-               kind: 'ready',
-               loadId,
-               runId: current.previous.runId,
-               results: current.previous,
-               availability: current.previousAvailability,
-            });
-            return;
-         }
-         setAnalysis(previous);
+      const phase = scope === 'initial' ? 'loading' : 'ready';
+      const isCurrentLoad = () => {
+         const current = session();
+         return !signal.aborted && current.kind === phase && current.id === loadId;
       };
-      setAnalysis({
+      if (!isCurrentLoad()) return;
+      const previous = analysis();
+      const ready = previous.kind === 'ready' && previous.loadId === loadId ? previous : null;
+      const running: IAnalysisRunRunning = {
          kind: 'running',
          loadId,
          runId,
          scope,
-         previous:
-            previous.kind === 'ready' && previous.loadId === loadId ? previous.results : null,
-         previousAvailability:
-            previous.kind === 'ready' && previous.loadId === loadId ? previous.availability : null,
-      });
-      if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
+         previous: ready?.results ?? null,
+         previousAvailability: ready?.availability ?? null,
+      };
+      const isCurrent = () => isCurrentLoad() && analysis() === running;
+      const canPublish = () => {
+         if (!isCurrent()) return false;
+         if (isFresh()) return true;
+         setAnalysis(ready ? { ...ready, runId: ready.results.runId } : previous);
+         return false;
+      };
+      setAnalysis(running);
+      if (!isCurrent()) return;
       const persistentChecks = settings.checks.persistent;
       const usesStartupPreset = scope === 'initial' && startupPreset !== null;
       const preset = usesStartupPreset
@@ -226,13 +196,13 @@ export function AppProvider(props: ParentProps) {
            : { ...selection };
       const beatmap = selectedBeatmap(map, selectionSnapshot);
       try {
-         if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
+         if (!isCurrent()) return;
          const parameterSnapshot = createParameterSnapshot(
             definitions,
             storedParameters ?? resolvePresetInput(preset, persistedCustomChecks),
          );
          const uiParameterSnapshot = adjustEffectiveBPMSnapshot(parameterSnapshot, beatmap);
-         if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
+         if (!isCurrent()) return;
          if (scope === 'initial') {
             if (beatmap) adjustedReadySelection = selectionKey(loadId, selectionSnapshot);
             setCheckParameters(uiParameterSnapshot);
@@ -262,7 +232,7 @@ export function AppProvider(props: ParentProps) {
                progressMode: 'sampled',
                onProgress: reportProgress
                   ? (progress: IAnalysisProgress) => {
-                       if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
+                       if (!isCurrent()) return;
                        reportProgress(
                           progress.total === 0 ? 1 : progress.completed / progress.total,
                           `Analysing ${progress.checkId}`,
@@ -272,41 +242,24 @@ export function AppProvider(props: ParentProps) {
             },
             signal,
          );
-         if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
-         if (!isFresh()) {
-            restorePrevious();
-            return;
-         }
+         if (!canPublish()) return;
          const replacementAvailability = availabilityFor(scope, map, selectionSnapshot);
-         const currentBeforeMerge = analysis();
-         const previousResults =
-            currentBeforeMerge.kind === 'running' &&
-            currentBeforeMerge.loadId === loadId &&
-            currentBeforeMerge.runId === runId
-               ? currentBeforeMerge.previous
-               : previous.kind === 'ready' && previous.loadId === loadId
-                 ? previous.results
-                 : null;
-         const previousAvailability =
-            currentBeforeMerge.kind === 'running' &&
-            currentBeforeMerge.loadId === loadId &&
-            currentBeforeMerge.runId === runId
-               ? currentBeforeMerge.previousAvailability
-               : previous.kind === 'ready' && previous.loadId === loadId
-                 ? previous.availability
-                 : null;
          setAnalysis({
             kind: 'ready',
             loadId,
             runId,
             results: mergeAnalysisSnapshot(
-               previousResults,
+               running.previous,
                snapshot,
                scope,
                map,
                selectionSnapshot,
             ),
-            availability: mergeAvailability(previousAvailability, replacementAvailability, scope),
+            availability: mergeAvailability(
+               running.previousAvailability,
+               replacementAvailability,
+               scope,
+            ),
          });
          if (scope === 'initial' || scope === 'general')
             generalResultRevision = generalAnalysisRevision;
@@ -322,11 +275,7 @@ export function AppProvider(props: ParentProps) {
             if (key) difficultyResultRevisions.set(key, difficultyAnalysisRevision);
          }
       } catch (error) {
-         if (isAbortError(error) || !isCurrentAnalysis(loadId, runId, signal, phase)) return;
-         if (!isFresh()) {
-            restorePrevious();
-            return;
-         }
+         if (isAbortError(error) || !canPublish()) return;
          setAnalysis({
             kind: 'error',
             loadId,
@@ -364,7 +313,7 @@ export function AppProvider(props: ParentProps) {
       revisionFor: analysisRevisionFor,
       isCached: taskIsCached,
       run: ({ scope, map, loadId, signal, selection, isFresh }) =>
-         runMapAnalysis(scope, map, loadId, signal, 'ready', undefined, selection, isFresh),
+         runMapAnalysis(scope, map, loadId, signal, undefined, selection, isFresh),
    });
    const invalidateAnalysis = (target: 'difficulty' | 'general' | 'all'): void => {
       if (target === 'difficulty' || target === 'all') difficultyAnalysisRevision++;
@@ -379,14 +328,7 @@ export function AppProvider(props: ParentProps) {
          const rightKey = JSON.stringify([right.info.characteristic, right.info.difficulty]);
          return Number(rightKey === selectedKey) - Number(leftKey === selectedKey);
       });
-      for (const beatmap of beatmaps) {
-         void analysisQueue
-            .enqueue('selected', {
-               characteristic: beatmap.info.characteristic,
-               difficulty: beatmap.info.difficulty,
-            })
-            .catch(() => {});
-      }
+      for (const { info } of beatmaps) void analysisQueue.enqueue('selected', info).catch(() => {});
    };
    const queueGeneralAnalysis = (): void => {
       void analysisQueue.enqueue('general', { ...selection }).catch(() => {});
@@ -400,14 +342,7 @@ export function AppProvider(props: ParentProps) {
       map: ILoadedMap,
       context: IInitialAnalysisContext,
    ): Promise<void> =>
-      runMapAnalysis(
-         'initial',
-         map,
-         context.loadId,
-         context.signal,
-         'loading',
-         context.reportProgress,
-      );
+      runMapAnalysis('initial', map, context.loadId, context.signal, context.reportProgress);
    const coordinator = new LoadCoordinator({
       getSettings: () => ({
          load: {
@@ -502,18 +437,10 @@ export function AppProvider(props: ParentProps) {
          const current = session();
          if (current.kind !== 'ready')
             throw new Error('A loaded map is required before analysing.');
-         if (scope === 'selected') return analysisQueue.enqueue('selected', { ...selection }, true);
-         if (scope === 'general') return analysisQueue.enqueue('general', { ...selection }, true);
+         if (scope !== 'all') return analysisQueue.enqueue(scope, { ...selection }, true);
          await Promise.all(
-            current.map.metadata.beatmaps.map((beatmap) =>
-               analysisQueue.enqueue(
-                  'selected',
-                  {
-                     characteristic: beatmap.info.characteristic,
-                     difficulty: beatmap.info.difficulty,
-                  },
-                  true,
-               ),
+            current.map.metadata.beatmaps.map(({ info }) =>
+               analysisQueue.enqueue('selected', info, true),
             ),
          );
       },

@@ -27,7 +27,7 @@ export const insufficientLightExecutor: ICheckExecutor<IInsufficientLightParams>
 
       const environment = context.beatmap.environment;
       if (sufficientLight(context.beatmap.data.lightshow.basicEvents, environment)) return [];
-      if (isV2Environment(environment)) {
+      if (isV2Environment(environment) || environment === 'GlassDesertEnvironment') {
          return [
             {
                id: 'insufficientLight.insufficient',

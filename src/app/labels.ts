@@ -1,4 +1,9 @@
-export const CHARACTERISTIC_ORDER: Readonly<Record<string, number>> = Object.freeze({
+// Imported maps can use any spelling, including names inherited by ordinary objects.
+function nameTable<T>(entries: Record<string, T>): Readonly<Record<string, T | undefined>> {
+   return Object.freeze(Object.assign(Object.create(null), entries));
+}
+
+export const CHARACTERISTIC_ORDER = nameTable({
    Standard: 0,
    NoArrows: 1,
    OneSaber: 2,
@@ -9,7 +14,7 @@ export const CHARACTERISTIC_ORDER: Readonly<Record<string, number>> = Object.fre
    Lawless: 7,
 });
 
-export const CHARACTERISTIC_LABELS: Readonly<Record<string, string>> = Object.freeze({
+export const CHARACTERISTIC_LABELS = nameTable({
    Standard: 'Standard',
    NoArrows: 'No Arrows',
    OneSaber: 'One Saber',
@@ -20,10 +25,21 @@ export const CHARACTERISTIC_LABELS: Readonly<Record<string, string>> = Object.fr
    Lawless: 'Lawless',
 });
 
-export const DIFFICULTY_LABELS: Readonly<Record<string, string>> = Object.freeze({
+export const DIFFICULTY_LABELS = nameTable({
    Easy: 'Easy',
    Normal: 'Normal',
    Hard: 'Hard',
    Expert: 'Expert',
    ExpertPlus: 'Expert+',
+});
+
+export const CHARACTERISTIC_ICONS = nameTable({
+   Standard: 'standard.png',
+   NoArrows: 'no-arrows.png',
+   OneSaber: 'one-saber.png',
+   Legacy: 'legacy.png',
+   '360Degree': '360.png',
+   '90Degree': '90.png',
+   Lightshow: 'lightshow.png',
+   Lawless: 'lawless.png',
 });

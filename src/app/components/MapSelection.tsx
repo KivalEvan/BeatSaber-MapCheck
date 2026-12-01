@@ -1,31 +1,13 @@
-import { createMemo, For, Show } from 'solid-js';
+import { createMemo, For, Show, type JSX } from 'solid-js';
 import tabsStyles from './Tabs.module.scss';
 import mapSelectionStyles from './MapSelection.module.scss';
 import { useApp } from '../context.tsx';
-import { CHARACTERISTIC_LABELS, CHARACTERISTIC_ORDER, DIFFICULTY_LABELS } from '../labels.ts';
-
-const CHARACTERISTIC_ICONS: Readonly<Record<string, string>> = {
-   Standard: 'standard.png',
-   NoArrows: 'no-arrows.png',
-   OneSaber: 'one-saber.png',
-   Legacy: 'legacy.png',
-   '360Degree': '360.png',
-   '90Degree': '90.png',
-   Lightshow: 'lightshow.png',
-   Lawless: 'lawless.png',
-};
-
-function CharacteristicIcon(props: { readonly name: string }) {
-   const filename = CHARACTERISTIC_ICONS[props.name];
-   if (!filename) return null;
-   return (
-      <img
-         class={mapSelectionStyles.selection__icon}
-         src={`${import.meta.env.BASE_URL}img/characteristics/${filename}`}
-         alt=""
-      />
-   );
-}
+import {
+   CHARACTERISTIC_ICONS,
+   CHARACTERISTIC_LABELS,
+   CHARACTERISTIC_ORDER,
+   DIFFICULTY_LABELS,
+} from '../labels.ts';
 
 interface ISelectionOptionProps {
    readonly checked: boolean;
@@ -39,7 +21,7 @@ interface ISelectionOptionProps {
 
 function SelectionOption(props: ISelectionOptionProps) {
    const lines = createMemo(() => props.label.split('\n'));
-   const hasIcon = () => props.icon !== undefined && CHARACTERISTIC_ICONS[props.icon] !== undefined;
+   const filename = () => (props.icon === undefined ? undefined : CHARACTERISTIC_ICONS[props.icon]);
    return (
       <div class={mapSelectionStyles.selection__option}>
          <input
@@ -52,11 +34,17 @@ function SelectionOption(props: ISelectionOptionProps) {
             onChange={props.onChange}
          />
          <label
-            class={`${tabsStyles.tabs__label} ${mapSelectionStyles.selection__label} unselectable ${hasIcon() ? mapSelectionStyles['selection__label--with-icon'] : ''}`}
+            class={`${tabsStyles.tabs__label} ${mapSelectionStyles.selection__label} unselectable ${filename() ? mapSelectionStyles['selection__label--with-icon'] : ''}`}
             for={props.id}
          >
-            <Show when={props.icon}>
-               <CharacteristicIcon name={props.icon!} />
+            <Show when={filename()}>
+               {(file) => (
+                  <img
+                     class={mapSelectionStyles.selection__icon}
+                     src={`${import.meta.env.BASE_URL}img/characteristics/${file()}`}
+                     alt=""
+                  />
+               )}
             </Show>
             <span class={mapSelectionStyles['selection__label-text']}>
                <For each={lines()}>
@@ -71,6 +59,33 @@ function SelectionOption(props: ISelectionOptionProps) {
             </span>
          </label>
       </div>
+   );
+}
+
+function SelectionGroup<T>(props: {
+   readonly kind: 'characteristic' | 'difficulty';
+   readonly legend: string;
+   readonly options: readonly T[];
+   readonly children: (option: T) => JSX.Element;
+}) {
+   return (
+      <fieldset
+         class={`${mapSelectionStyles.selection__group} ${mapSelectionStyles['selector-row']} ${mapSelectionStyles[props.kind]}`}
+      >
+         <legend class="visually-hidden">{props.legend}</legend>
+         <div class={mapSelectionStyles.selection__body} id={`select-${props.kind}`}>
+            <For
+               each={props.options}
+               fallback={
+                  <div class={mapSelectionStyles.selection__content}>
+                     <span>Not loaded</span>
+                  </div>
+               }
+            >
+               {props.children}
+            </For>
+         </div>
+      </fieldset>
    );
 }
 
@@ -113,80 +128,56 @@ export function MapSelection() {
       >
          <div class={mapSelectionStyles['map-context__inner']}>
             <div class={mapSelectionStyles['selector-stack']}>
-               <fieldset
-                  class={`${mapSelectionStyles.selection__group} ${mapSelectionStyles['selector-row']} ${mapSelectionStyles.characteristic}`}
+               <SelectionGroup
+                  kind="characteristic"
+                  legend="Characteristic"
+                  options={characteristics()}
                >
-                  <legend class="visually-hidden">Characteristic</legend>
-                  <div class={mapSelectionStyles.selection__body} id="select-characteristic">
-                     <Show
-                        when={characteristics().length}
-                        fallback={
-                           <div class={mapSelectionStyles.selection__content}>
-                              <span>Not loaded</span>
-                           </div>
+                  {(characteristic) => (
+                     <SelectionOption
+                        id={`select-${characteristic}`}
+                        name="select-characteristic"
+                        value={characteristic}
+                        label={characteristicLabel(characteristic)}
+                        icon={characteristic}
+                        checked={app.selection.characteristic === characteristic}
+                        onChange={() =>
+                           app.setSelection({
+                              characteristic,
+                              difficulty: app.selection.difficulty,
+                           })
                         }
-                     >
-                        <For each={characteristics()}>
-                           {(characteristic) => (
-                              <SelectionOption
-                                 id={`select-${characteristic}`}
-                                 name="select-characteristic"
-                                 value={characteristic}
-                                 label={characteristicLabel(characteristic)}
-                                 icon={characteristic}
-                                 checked={app.selection.characteristic === characteristic}
-                                 onChange={() =>
-                                    app.setSelection({
-                                       characteristic,
-                                       difficulty: app.selection.difficulty,
-                                    })
-                                 }
-                              />
-                           )}
-                        </For>
-                     </Show>
-                  </div>
-               </fieldset>
-               <fieldset
-                  class={`${mapSelectionStyles.selection__group} ${mapSelectionStyles['selector-row']} ${mapSelectionStyles.difficulty}`}
+                     />
+                  )}
+               </SelectionGroup>
+               <SelectionGroup
+                  kind="difficulty"
+                  legend="Difficulty"
+                  options={selectedDifficulties()}
                >
-                  <legend class="visually-hidden">Difficulty</legend>
-                  <div class={mapSelectionStyles.selection__body} id="select-difficulty">
-                     <Show
-                        when={selectedDifficulties().length}
-                        fallback={
-                           <div class={mapSelectionStyles.selection__content}>
-                              <span>Not loaded</span>
-                           </div>
-                        }
-                     >
-                        <For each={selectedDifficulties()}>
-                           {(difficulty) => {
-                              const defaultLabel =
-                                 DIFFICULTY_LABELS[difficulty.difficulty] ?? difficulty.difficulty;
-                              const label = difficulty.customData._difficultyLabel
-                                 ? `${difficulty.customData._difficultyLabel}\n(${defaultLabel})`
-                                 : defaultLabel;
-                              return (
-                                 <SelectionOption
-                                    id={`select-${difficulty.difficulty}`}
-                                    name="select-difficulty"
-                                    value={difficulty.difficulty}
-                                    label={label}
-                                    checked={app.selection.difficulty === difficulty.difficulty}
-                                    onChange={() =>
-                                       app.setSelection({
-                                          characteristic: app.selection.characteristic,
-                                          difficulty: difficulty.difficulty,
-                                       })
-                                    }
-                                 />
-                              );
-                           }}
-                        </For>
-                     </Show>
-                  </div>
-               </fieldset>
+                  {(difficulty) => {
+                     const defaultLabel =
+                        DIFFICULTY_LABELS[difficulty.difficulty] ?? difficulty.difficulty;
+                     const label = difficulty.customData._difficultyLabel
+                        ? `${difficulty.customData._difficultyLabel}\n(${defaultLabel})`
+                        : defaultLabel;
+                     return (
+                        <SelectionOption
+                           id={`select-${difficulty.difficulty}`}
+                           name="select-difficulty"
+                           value={difficulty.difficulty}
+                           label={label}
+                           checked={app.selection.difficulty === difficulty.difficulty}
+                           onChange={() =>
+                              app.setSelection({
+                                 characteristic: app.selection.characteristic,
+                                 difficulty: difficulty.difficulty,
+                              })
+                           }
+                        />
+                     );
+                  }}
+               </SelectionGroup>
             </div>
          </div>
       </section>

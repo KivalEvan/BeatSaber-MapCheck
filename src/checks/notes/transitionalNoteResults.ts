@@ -34,6 +34,16 @@ export function timedNoteResult(
    return { severity, code, label, kind: 'time', values };
 }
 
+export function appendTimedNoteResult(
+   results: NoteResult[],
+   severity: INoteResultTime['severity'],
+   code: string,
+   label: string,
+   values: readonly object[],
+): void {
+   if (values.length) results.push(timedNoteResult(severity, code, label, values));
+}
+
 export type TransitionalNoteRunner<P> = (
    args: ICheckArgs,
    params: P,

@@ -1,4 +1,4 @@
-import panelStyles from '../../components/Panel.module.scss';
+import { SettingsSection } from './SettingsControls.tsx';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import panelStatusStyles from '../../components/PanelStatus.module.scss';
 import { Show, createSignal, onMount } from 'solid-js';
@@ -51,11 +51,11 @@ export function OfflineSection() {
    };
 
    return (
-      <section
-         class={`${panelStyles['panel']} ${panelStyles['panel--small']} ${panelStyles['panel--offset-half']} ${settingsPanelStyles['settings__section']} ${settingsPanelStyles['settings__offline']}`}
-         aria-labelledby="offline-heading"
+      <SettingsSection
+         id="offline-heading"
+         heading="App and offline use"
+         class={settingsPanelStyles['settings__offline']}
       >
-         <h3 id="offline-heading">App and offline use</h3>
          <div class={settingsPanelStyles['settings__offline-option']}>
             <p>Install Map Check for faster access and offline use.</p>
             <button
@@ -122,6 +122,6 @@ export function OfflineSection() {
                )}
             </Show>
          </div>
-      </section>
+      </SettingsSection>
    );
 }

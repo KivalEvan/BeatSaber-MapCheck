@@ -19,14 +19,12 @@ interface IAnalysisQueueOptions {
 }
 
 interface IQueuedAnalysis {
-   readonly key: string;
    readonly loadId: string;
    readonly scope: AnalysisQueueScope;
    readonly selection: ISelectionState;
    readonly promise: Promise<void>;
    readonly resolve: () => void;
    readonly reject: (error: unknown) => void;
-   startedRevision?: number;
 }
 
 /**
@@ -34,9 +32,8 @@ interface IQueuedAnalysis {
  * Revisions are captured when work starts, so queued work uses the latest analysis parameters.
  */
 export function createAnalysisQueue(options: IAnalysisQueueOptions) {
-   const queued: IQueuedAnalysis[] = [];
-   const pending = new Map<string, IQueuedAnalysis>();
-   let active: IQueuedAnalysis | null = null;
+   const queued = new Map<string, IQueuedAnalysis>();
+   let active: { key: string; revision: number; promise: Promise<void> } | null = null;
    let activeController: AbortController | null = null;
    let drainScheduled = false;
    let draining = false;
@@ -45,9 +42,8 @@ export function createAnalysisQueue(options: IAnalysisQueueOptions) {
       if (draining) return;
       draining = true;
       try {
-         while (queued.length) {
-            const task = queued.shift()!;
-            pending.delete(task.key);
+         for (const [key, task] of queued) {
+            queued.delete(key);
             const current = options.session();
             if (current.kind !== 'ready' || current.id !== task.loadId) {
                task.reject(new DOMException('The operation was aborted.', 'AbortError'));
@@ -55,8 +51,7 @@ export function createAnalysisQueue(options: IAnalysisQueueOptions) {
             }
             const controller = new AbortController();
             const revision = options.revisionFor(task.scope);
-            task.startedRevision = revision;
-            active = task;
+            active = { key, revision, promise: task.promise };
             activeController = controller;
             try {
                await options.run({
@@ -112,8 +107,8 @@ export function createAnalysisQueue(options: IAnalysisQueueOptions) {
          const target = scope === 'general' ? 'general' : difficultyKey(selected)!;
          const key = `${current.id}:${target}`;
          const revision = options.revisionFor(scope);
-         if (active?.key === key && active.startedRevision === revision) return active.promise;
-         const existing = pending.get(key);
+         if (active?.key === key && active.revision === revision) return active.promise;
+         const existing = queued.get(key);
          if (existing) return existing.promise;
          if (!force && options.isCached(scope, selected)) return Promise.resolve();
          let resolve!: () => void;
@@ -122,25 +117,22 @@ export function createAnalysisQueue(options: IAnalysisQueueOptions) {
             resolve = nextResolve;
             reject = nextReject;
          });
-         const task: IQueuedAnalysis = {
-            key,
+         queued.set(key, {
             loadId: current.id,
             scope,
             selection: selected,
             promise,
             resolve,
             reject,
-         };
-         queued.push(task);
-         pending.set(key, task);
+         });
          scheduleDrain();
          return promise;
       },
       /** Rejects queued work with AbortError and aborts active work, which settles after run returns. */
       cancel(): void {
          const error = new DOMException('The operation was aborted.', 'AbortError');
-         for (const task of queued.splice(0)) task.reject(error);
-         pending.clear();
+         for (const task of queued.values()) task.reject(error);
+         queued.clear();
          activeController?.abort();
          activeController = null;
       },

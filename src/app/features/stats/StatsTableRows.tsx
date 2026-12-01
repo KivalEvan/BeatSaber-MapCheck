@@ -1,4 +1,5 @@
-import { For, Show, createMemo, type ParentProps } from 'solid-js';
+import panelStyles from '../../components/Panel.module.scss';
+import { For, Show, createMemo, type JSX, type ParentProps, type Setter } from 'solid-js';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { useStatsModel } from './statsModel.ts';
 
@@ -15,9 +16,13 @@ export function StatsTable(props: ParentProps<IStatsTableProps>) {
            )
          : statsPanelStyles.stats__table;
    return (
-      <div class={statsPanelStyles.stats__card}>
+      <div class={`${panelStyles['panel-card']} ${statsPanelStyles.stats__card}`}>
          <table class={tableClass()}>
-            <caption class={statsPanelStyles['stats__table-caption']}>{props.caption}</caption>
+            <caption
+               class={`${panelStyles['panel-heading']} ${statsPanelStyles['stats__table-caption']}`}
+            >
+               {props.caption}
+            </caption>
             {props.children}
          </table>
       </div>
@@ -130,52 +135,85 @@ export function DistributionShare(props: { percentage: number }) {
    );
 }
 
-interface ISelectorsProps {
-   prefix: 'placement' | 'angle';
-   controls: string;
-   types: string[];
-   colors: string[];
+const noteTypes = ['Note', 'Arc', 'Chain'];
+
+interface IDistributionTableProps {
+   kind: 'placement' | 'angle';
+   summary: JSX.Element;
    enabled: () => Record<string, boolean>;
-   setEnabled: (key: string, value: boolean) => void;
+   setEnabled: Setter<Record<string, boolean>>;
 }
 
-export function Selectors(props: ISelectorsProps) {
-   const distribution = props.prefix === 'placement' ? 'Note placement' : 'Note angle';
-   const options = (items: string[]) =>
-      items.map((item) => {
-         const key = item.toLowerCase();
-         const id = `stats__table-${props.prefix}-${key}`;
-         const optionClass = statsPanelStyles[`stats__selector-option--${key}`] ?? '';
-         return (
-            <label class={`${statsPanelStyles['stats__selector-option']} ${optionClass}`} for={id}>
-               <input
-                  class={statsPanelStyles['stats__table-select']}
-                  id={id}
-                  type="checkbox"
-                  aria-controls={props.controls}
-                  checked={props.enabled()[key]}
-                  onChange={(event) => props.setEnabled(key, event.currentTarget.checked)}
-               />
-               <span>{item}</span>
-            </label>
-         );
-      });
+export function DistributionTable(props: ParentProps<IDistributionTableProps>) {
+   const controls = () => `stats__table-${props.kind}`;
+   const placement = () => props.kind === 'placement';
+   const groups = () => [
+      { name: 'Type', items: placement() ? [...noteTypes, 'Bomb'] : noteTypes },
+      { name: 'Color', items: ['Red', 'Blue'] },
+   ];
    return (
-      <div class={statsPanelStyles['stats__filters']} aria-label="Distribution filters">
-         <fieldset>
-            <legend class="visually-hidden">{distribution}: filter by object type</legend>
-            <span class={statsPanelStyles['stats__selector-label']} aria-hidden="true">
-               Type
-            </span>
-            <div class={statsPanelStyles['stats__selector-options']}>{options(props.types)}</div>
-         </fieldset>
-         <fieldset>
-            <legend class="visually-hidden">{distribution}: filter by object color</legend>
-            <span class={statsPanelStyles['stats__selector-label']} aria-hidden="true">
-               Color
-            </span>
-            <div class={statsPanelStyles['stats__selector-options']}>{options(props.colors)}</div>
-         </fieldset>
+      <div
+         class={`${panelStyles['panel-card']} ${statsPanelStyles.stats__card} ${statsPanelStyles['stats__card--distribution']}`}
+      >
+         <h3 class={`${panelStyles['panel-heading']} ${statsPanelStyles['stats__card-title']}`}>
+            {placement() ? 'Note Placement' : 'Note Angle'}
+         </h3>
+         <div class={statsPanelStyles['stats__filters']} aria-label="Distribution filters">
+            <For each={groups()}>
+               {(group) => (
+                  <fieldset>
+                     <legend class="visually-hidden">
+                        Note {props.kind}: filter by object {group.name.toLowerCase()}
+                     </legend>
+                     <span class={statsPanelStyles['stats__selector-label']} aria-hidden="true">
+                        {group.name}
+                     </span>
+                     <div class={statsPanelStyles['stats__selector-options']}>
+                        {group.items.map((item) => {
+                           const key = item.toLowerCase();
+                           const id = () => `${controls()}-${key}`;
+                           const optionClass =
+                              statsPanelStyles[`stats__selector-option--${key}`] ?? '';
+                           return (
+                              <label
+                                 class={`${statsPanelStyles['stats__selector-option']} ${optionClass}`}
+                                 for={id()}
+                              >
+                                 <input
+                                    class={statsPanelStyles['stats__table-select']}
+                                    id={id()}
+                                    type="checkbox"
+                                    aria-controls={controls()}
+                                    checked={props.enabled()[key]}
+                                    onChange={(event) =>
+                                       props.setEnabled((current) => ({
+                                          ...current,
+                                          [key]: event.currentTarget.checked,
+                                       }))
+                                    }
+                                 />
+                                 <span>{item}</span>
+                              </label>
+                           );
+                        })}
+                     </div>
+                  </fieldset>
+               )}
+            </For>
+         </div>
+         <p class={statsPanelStyles['stats__distribution-summary']} role="status">
+            {props.summary}
+         </p>
+         <table
+            class={`${statsPanelStyles.stats__table} ${statsPanelStyles['stats__distribution']} ${statsPanelStyles[`stats__distribution--${props.kind}`]}`}
+         >
+            <caption class="visually-hidden">
+               {placement()
+                  ? 'Filtered note placement by row and lane'
+                  : 'Filtered note angle distribution'}
+            </caption>
+            {props.children}
+         </table>
       </div>
    );
 }

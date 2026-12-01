@@ -2,15 +2,7 @@
 
 .stats {
    &__content {
-      display: grid;
-      width: 100%;
-      max-width: 92rem;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      align-items: start;
-      gap: 1rem;
-      margin: 0 auto;
-      padding: 1.25rem clamp(1rem, 4vw, 3.5rem) 2rem;
-      color: var(--shell-text);
+      --panel-columns: 3;
    }
 
    &__content > &__status {
@@ -25,15 +17,8 @@
    }
 
    &__card {
-      --stats-card-padding: 1.2rem;
-
       width: 100%;
-      min-width: 0;
-      padding: var(--stats-card-padding);
-      border: 1px solid var(--shell-border);
       border-top-color: var(--shell-border-soft);
-      border-radius: 0.2rem;
-      background: var(--shell-surface);
 
       &--distribution {
          --stats-signal: var(--shell-accent);
@@ -55,22 +40,15 @@
    }
 
    &__card > &__table {
-      width: calc(100% + var(--stats-card-padding) + var(--stats-card-padding));
+      width: calc(100% + var(--panel-card-padding) + var(--panel-card-padding));
       max-width: none;
-      margin-right: calc(var(--stats-card-padding) * -1);
-      margin-bottom: calc(var(--stats-card-padding) * -1);
-      margin-left: calc(var(--stats-card-padding) * -1);
+      margin: 0 calc(var(--panel-card-padding) * -1) calc(var(--panel-card-padding) * -1);
    }
 
    &__card-title,
    &__table-caption {
       color: var(--shell-text);
-      font-family: var(--font-display);
       font-size: var(--type-card-title);
-      font-style: italic;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
    }
 
    &__card-title {
@@ -85,7 +63,7 @@
       font-variant-numeric: tabular-nums;
 
       &-caption {
-         padding: 0 var(--stats-card-padding) 0.55rem;
+         padding: 0 var(--panel-card-padding) 0.55rem;
          text-align: left;
       }
 
@@ -156,12 +134,11 @@
 
    &__selector-label,
    &__selector-option {
+      color: var(--shell-text-muted);
       font-family: var(--font-sans-serif);
-      font-size: var(--type-label);
       font-style: normal;
       font-weight: 700;
       letter-spacing: 0;
-      text-transform: none;
    }
 
    &__filters {
@@ -186,7 +163,6 @@
 
    &__selector-label {
       margin: 0;
-      color: var(--shell-text-muted);
       font-size: var(--type-body);
       text-transform: uppercase;
    }
@@ -197,7 +173,7 @@
       flex-wrap: wrap;
       gap: 0.2rem;
 
-      &:has(> :nth-child(4)) {
+      &:where(:has(> :nth-child(4))) {
          display: grid;
          grid-template-columns: repeat(2, max-content);
       }
@@ -209,8 +185,9 @@
       align-items: center;
       gap: 0.2rem;
       padding: 0.18rem 0.3rem;
-      color: var(--shell-text-muted);
       cursor: pointer;
+      font-size: var(--type-label);
+      text-transform: none;
 
       span {
          line-height: 1;
@@ -397,7 +374,7 @@
 
    @media (min-width: 761px) and (max-width: 1180px) {
       &__content {
-         grid-template-columns: repeat(2, minmax(0, 1fr));
+         --panel-columns: 2;
       }
 
       &__column--overview {
@@ -414,13 +391,8 @@
    }
 
    @media (max-width: 760px) {
-      &__content {
-         grid-template-columns: minmax(0, 1fr);
-         padding: 1rem 1rem 2rem;
-      }
-
       &__card {
-         --stats-card-padding: 1rem;
+         --panel-card-padding: 1rem;
       }
 
       &__table {
@@ -478,8 +450,7 @@
          gap: 0.3rem;
       }
 
-      &__selector-options,
-      &__selector-options:has(> :nth-child(4)) {
+      &__selector-options {
          display: grid;
          grid-template-columns: repeat(2, minmax(0, 1fr));
          gap: 0.25rem;

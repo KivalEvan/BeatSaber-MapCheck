@@ -49,6 +49,9 @@ export function runLegacy(
       if (status === 'warning') warning.push(swings[color][0]);
       if (status === 'error') error.push(swings[color][0]);
    };
+   // Same-beat bombs follow color notes in the container. The analyzer applies its reset cutoff.
+   const getSwingBombs = (color: number) =>
+      bombs[color].length ? lastBombs[color].concat(bombs[color]) : lastBombs[color];
    for (const item of args.beatmap.noteContainer) {
       if (signal.aborted) return [];
       if (item.type === ObjectContainerType.COLOR && last[item.data.color]) {
@@ -60,14 +63,13 @@ export function runLegacy(
                swings[item.data.color],
             )
          ) {
-            add(
-               item.data.color,
-               checks[item.data.color].check(swings[item.data.color], lastBombs[item.data.color]),
-            );
-            checks[item.data.color].next(swings[item.data.color], lastBombs[item.data.color]);
-            lastBombs[item.data.color] = bombs[item.data.color];
-            bombs[item.data.color] = [];
-            swings[item.data.color] = [];
+            const color = item.data.color;
+            const swingBombs = getSwingBombs(color);
+            add(color, checks[color].check(swings[color], swingBombs));
+            checks[color].next(swings[color], swingBombs);
+            lastBombs[color] = bombs[color];
+            bombs[color] = [];
+            swings[color] = [];
          }
       }
       if (item.type === ObjectContainerType.BOMB) {
@@ -82,8 +84,7 @@ export function runLegacy(
    for (let color = 0; color < 2; color++) {
       if (signal.aborted) return [];
       if (last[color]) {
-         const finalBombs = lastBombs[color].concat(bombs[color]);
-         add(color, checks[color].check(swings[color], finalBombs));
+         add(color, checks[color].check(swings[color], getSwingBombs(color)));
       }
    }
    const output: NoteResult[] = [];

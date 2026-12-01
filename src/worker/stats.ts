@@ -1,16 +1,31 @@
-import {
-   calculateNps,
-   calculateNpsPeak,
-   getLastInteractiveTime,
-   NoteJumpSpeed,
-   round,
-} from 'bsmap';
+import { calculateNps, getLastInteractiveTime, NoteJumpSpeed, round } from 'bsmap';
 import * as renamer from 'bsmap/extensions/renamer';
 import * as swing from 'bsmap/extensions/swing';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
+import { eventBoxSources } from '../beatmap/eventBoxGroups.ts';
 import type { IStatsExtensionsDto, IPreparedMap } from './protocol.ts';
 
 const formatNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format;
+
+function peakNps(beatmap: IBeatmapContainer, beats: number): number {
+   const notes = beatmap.data.difficulty.colorNotes;
+   if (!notes.length) {
+      return 0;
+   }
+   // The legacy peak rate uses one duration from beat zero for each window size.
+   const seconds = beatmap.timeProcessor.toRealTime(beats);
+   let peak = 0;
+   let start = 0;
+   for (let end = 0; end < notes.length; end++) {
+      while (notes[end].time - notes[start].time > beats) {
+         start++;
+      }
+      peak = Math.max(peak, (end - start + 1) / seconds);
+   }
+   return peak;
+}
+
+const eventBoxMeasures = ['group', 'box', 'base'] as const;
 
 export interface IStatsDto {
    readonly statsValues: Record<string, string>;
@@ -66,15 +81,9 @@ export function buildStatsValues(
             2,
          ),
       ),
-      'stats__table-nps-peak-16': String(
-         round(calculateNpsPeak(beatmap.data, 16, beatmap.timeProcessor), 2),
-      ),
-      'stats__table-nps-peak-8': String(
-         round(calculateNpsPeak(beatmap.data, 8, beatmap.timeProcessor), 2),
-      ),
-      'stats__table-nps-peak-4': String(
-         round(calculateNpsPeak(beatmap.data, 4, beatmap.timeProcessor), 2),
-      ),
+      'stats__table-nps-peak-16': String(round(peakNps(beatmap, 16), 2)),
+      'stats__table-nps-peak-8': String(round(peakNps(beatmap, 8), 2)),
+      'stats__table-nps-peak-4': String(round(peakNps(beatmap, 4), 2)),
       'stats__table-sps-avg-total': String(round(sps.total.perSecond, 2)),
       'stats__table-sps-avg-red': String(round(sps.red.perSecond, 2)),
       'stats__table-sps-avg-blue': String(round(sps.blue.perSecond, 2)),
@@ -134,29 +143,22 @@ export function buildStatsValues(
    values['stats__table-settings-hjd'] = String(round(njs.hjd, 3));
    values['stats__table-settings-jd'] = String(round(njs.jd, 3));
    values['stats__table-settings-rt'] = `${round(njs.reactionTime * 1000)}ms`;
-   const eventBoxes = [
-      beatmap.stats.lightColorEventBoxGroups,
-      beatmap.stats.lightRotationEventBoxGroups,
-      beatmap.stats.lightTranslationEventBoxGroups,
-      beatmap.stats.fxEventBoxGroups,
-   ];
-   const boxTotal = (index: number, key: 'groups' | 'boxes' | 'bases') =>
-      Object.values(eventBoxes[index]).reduce((sum, count) => sum + count[key], 0);
-   const allTotal = (key: 'groups' | 'boxes' | 'bases') =>
-      eventBoxes.reduce((sum, _, index) => sum + boxTotal(index, key), 0);
-   for (const [prefix, index] of [
-      ['color', 0],
-      ['rotate', 1],
-      ['translate', 2],
-      ['fx', 3],
-   ] as const) {
-      values[`stats__table-ebg-group-${prefix}`] = String(boxTotal(index, 'groups'));
-      values[`stats__table-ebg-box-${prefix}`] = String(boxTotal(index, 'boxes'));
-      values[`stats__table-ebg-base-${prefix}`] = String(boxTotal(index, 'bases'));
+   const allBoxes = { group: 0, box: 0, base: 0 };
+   for (const [type, field] of eventBoxSources) {
+      const subtotal = { group: 0, box: 0, base: 0 };
+      for (const count of Object.values(beatmap.stats[field])) {
+         subtotal.group += count.groups;
+         subtotal.box += count.boxes;
+         subtotal.base += count.bases;
+      }
+      for (const measure of eventBoxMeasures) {
+         values[`stats__table-ebg-${measure}-${type}`] = String(subtotal[measure]);
+         allBoxes[measure] += subtotal[measure];
+      }
    }
-   values['stats__table-ebg-group-total'] = String(allTotal('groups'));
-   values['stats__table-ebg-box-total'] = String(allTotal('boxes'));
-   values['stats__table-ebg-base-total'] = String(allTotal('bases'));
+   for (const measure of eventBoxMeasures) {
+      values[`stats__table-ebg-${measure}-total`] = String(allBoxes[measure]);
+   }
    return values;
 }
 
@@ -165,34 +167,30 @@ export function buildStatsDto(
    beatmap: IBeatmapContainer,
    duration: number,
 ): IStatsDto {
-   const eventBoxes = [
-      beatmap.stats.lightColorEventBoxGroups,
-      beatmap.stats.lightRotationEventBoxGroups,
-      beatmap.stats.lightTranslationEventBoxGroups,
-      beatmap.stats.fxEventBoxGroups,
-   ];
    const eventNames = Object.fromEntries(
       Object.keys(beatmap.stats.basicEvents).map((id) => [
          id,
          renamer.eventTypeRename(Number(id), beatmap.environment),
       ]),
    );
-   const eventGroupNames = Object.fromEntries(
-      [...new Set(eventBoxes.flatMap((counts) => Object.keys(counts)))].map((id) => [
-         id,
-         renamer.eventGroupRename(Number(id), beatmap.environment),
-      ]),
+   const groupIds = new Set(
+      eventBoxSources.flatMap(([, field]) => Object.keys(beatmap.stats[field])),
    );
+   const eventGroupNames = Object.fromEntries(
+      [...groupIds].map((id) => [id, renamer.eventGroupRename(Number(id), beatmap.environment)]),
+   );
+   const { notes, arcs, chains, bombs } = beatmap.stats;
+   const extensionCounts = [
+      notes.red,
+      notes.blue,
+      arcs.red,
+      arcs.blue,
+      chains.red,
+      chains.blue,
+      bombs,
+   ];
    const extensionCount = (key: 'chroma' | 'noodleExtensions' | 'mappingExtensions') =>
-      [
-         beatmap.stats.notes.red,
-         beatmap.stats.notes.blue,
-         beatmap.stats.arcs.red,
-         beatmap.stats.arcs.blue,
-         beatmap.stats.chains.red,
-         beatmap.stats.chains.blue,
-         beatmap.stats.bombs,
-      ].some((count) => count[key] > 0);
+      extensionCounts.some((count) => count[key] > 0);
    return {
       statsValues: buildStatsValues(prepared, beatmap, duration),
       statsNoteCount: beatmap.data.difficulty.colorNotes.length,
