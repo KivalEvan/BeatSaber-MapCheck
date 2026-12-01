@@ -1,0 +1,17 @@
+.pwa-status {
+   align-items: center;
+   background-color: var(--bg-body);
+   border-bottom: 1px solid var(--c-border-table);
+   display: flex;
+   gap: 0.5rem;
+   justify-content: center;
+   padding: 0.5rem;
+}
+
+@media (max-width: 760px) {
+   .pwa-status {
+      flex-wrap: wrap;
+      padding-inline: 1rem;
+      text-align: center;
+   }
+}

@@ -1,10 +1,8 @@
-import { it } from 'vitest';
-import parity from '../../../src/ts/checks/notes/parity';
-import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { expect, it } from 'vitest';
+import { getInput, runCheck } from '../../loader';
 
-it('parity', () => {
-   const [checkArgs, expectOutput] = getInput('parity');
-   const results = parity.run(checkArgs);
-   getAndCompareTimeResult(0, results, expectOutput);
+it('does not report parity errors for an empty beatmap', () => {
+   const [checkArgs] = getInput('parity');
+   const results = runCheck('parity', checkArgs);
+   expect(results).toEqual([]);
 });

@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import stackedNote from '../../../src/ts/checks/notes/stackedNote';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('stackedNote', () => {
    const [checkArgs, expectOutput] = getInput('stackedNote');
-   const results = stackedNote.run(checkArgs);
+   const results = runCheck('stackedNote', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

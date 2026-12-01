@@ -5,11 +5,14 @@ import {
    LooseAutocomplete,
    readFromInfoSync,
    readInfoFileSync,
+   type wrapper,
 } from 'bsmap';
-import { createBeatmapContainer } from '../src/ts/load';
-import { CheckArgs } from '../src/ts/types';
+import { createBeatmapContainer } from '../src/beatmap/loading';
 import { readdirSync, readFileSync } from 'fs';
-import { cachedKeyedComponents } from '../src/ts/checks/components';
+import { checkDefinitions } from '../src/checks/definitions';
+import { workerCheckRegistry } from '../src/checks/workerRegistry';
+import type { ICheckResult, JsonValue } from '../src/types/checks/contracts';
+import type { IBeatmapContainer } from '../src/beatmap/container';
 
 const cachedInfo = readInfoFileSync('./tests/resources/Test Track/Info.dat');
 const cachedBeatmaps = readFromInfoSync(cachedInfo, {
@@ -40,7 +43,7 @@ for (const file of readdirSync('./tests/resources/Test Track/Bookmarks', {
 }
 
 const map: {
-   [k in LooseAutocomplete<keyof typeof cachedKeyedComponents>]?: [
+   [k in LooseAutocomplete<(typeof checkDefinitions)[number]['id']>]?: [
       CharacteristicName,
       DifficultyName,
    ];
@@ -94,9 +97,16 @@ const map: {
    inlineAngle: ['Lawless', 'Easy'],
 };
 
+export interface ICheckTestInput {
+   readonly audioDuration: number | null;
+   readonly mapDuration: number | null;
+   readonly beatmap: IBeatmapContainer;
+   readonly info: typeof cachedInfo;
+}
+
 export function getInput(
-   checkName: LooseAutocomplete<keyof typeof cachedKeyedComponents>,
-): [input: CheckArgs, expect: number[][]] {
+   checkName: LooseAutocomplete<(typeof checkDefinitions)[number]['id']>,
+): [input: ICheckTestInput, expect: number[][]] {
    const result = cachedBeatmaps.find(
       (b) =>
          b.info.characteristic === map[checkName]![0] && b.info.difficulty === map[checkName]![1],
@@ -107,16 +117,64 @@ export function getInput(
       {
          audioDuration: 32,
          mapDuration: 32,
-         beatmap: createBeatmapContainer(
-            cachedInfo,
-            result.info,
-            result.beatmap,
-            undefined,
-            undefined,
-            result.beatmap.version,
-         ),
+         beatmap: createBeatmapContainer({
+            info: cachedInfo,
+            infoBeatmap: result.info,
+            beatmap: result.beatmap,
+            version: result.beatmap.version,
+         }),
          info: cachedInfo,
       },
-      cachedBookmarks[map[checkName]![0] + map[checkName]![1]],
+      cachedBookmarks[map[checkName]![0] + map[checkName]![1]] ?? [],
    ];
+}
+
+export function mutateInputBeatmap(
+   input: ICheckTestInput,
+   mutate: (beatmap: wrapper.IWrapBeatmap) => void,
+): ICheckTestInput {
+   const beatmap: wrapper.IWrapBeatmap = structuredClone(input.beatmap.data);
+   mutate(beatmap);
+   return {
+      ...input,
+      beatmap: createBeatmapContainer({
+         info: input.info,
+         infoBeatmap: input.beatmap.info,
+         beatmap,
+         jsonDifficulty: null,
+         version: input.beatmap.rawVersion,
+         schemaVersion: input.beatmap.schemaVersion,
+      }),
+   };
+}
+
+export function runCheck(
+   checkId: string,
+   input: ICheckTestInput,
+   parameters: Readonly<Record<string, JsonValue>> = {},
+): ICheckResult[] {
+   const check = workerCheckRegistry.byId.get(checkId);
+   const definition = checkDefinitions.find((entry) => entry.id === checkId);
+   if (!check || !definition) throw new Error(`Unknown check "${checkId}".`);
+   const results = check.executor.run(
+      {
+         target: 'difficulty',
+         beatmap: input.beatmap,
+         allDifficulties: [input.beatmap],
+         info: input.info,
+         audioDuration: input.audioDuration,
+         mapDuration: input.mapDuration,
+         load: {
+            nestedZip: false,
+            audio: { requested: true, loaded: true, source: null },
+            cover: { requested: false, loaded: false, source: null },
+         },
+         facts: { date: { day: 0, month: 0 }, aprilFooled: 0 },
+         run: { loadId: 'test', runId: 'test', scope: 'selected' },
+      },
+      { ...definition.defaults, ...parameters },
+      new AbortController().signal,
+   );
+   if (results instanceof Promise) throw new Error(`Check "${checkId}" ran asynchronously.`);
+   return results;
 }

@@ -1,16 +1,15 @@
 import { it } from 'vitest';
-import outro from '../../../src/ts/checks/others/outro';
 import { getAndCompareStringValue } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('Outro Quick', () => {
    const [checkArgs, _] = getInput('outro1');
-   const results = outro.run(checkArgs);
+   const results = runCheck('outro', checkArgs);
    getAndCompareStringValue('Quick', results, '1s');
 });
 
 it('Outro Empty', () => {
    const [checkArgs, _] = getInput('outro2');
-   const results = outro.run(checkArgs);
+   const results = runCheck('outro', checkArgs);
    getAndCompareStringValue('Empty', results, '29s');
 });

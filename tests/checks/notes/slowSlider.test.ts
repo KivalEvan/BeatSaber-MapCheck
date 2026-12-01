@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import slowSlider from '../../../src/ts/checks/notes/slowSlider';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('slowSlider', () => {
    const [checkArgs, expectOutput] = getInput('slowSlider');
-   const results = slowSlider.run(checkArgs);
+   const results = runCheck('slowSlider', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import rankableObstacle from '../../../src/ts/checks/obstacles/rankableObstacle';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('rankableObstacle', () => {
    const [checkArgs, expectOutput] = getInput('rankableObstacle');
-   const results = rankableObstacle.run(checkArgs);
+   const results = runCheck('rankableObstacle', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

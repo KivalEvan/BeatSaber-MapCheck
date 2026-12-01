@@ -13,6 +13,15 @@ Visit the [github.io page](https://kivalevan.github.io/BeatSaber-MapCheck/),
 more information in the
 [GitHub Wiki](https://github.com/KivalEvan/BeatSaber-MapCheck/wiki).
 
+### Archive safety checks
+
+In Settings, **Archive safety checks** is off by default. Enable it to verify ZIP
+checksums and scan JSON value counts and nesting limits. These checks slow down
+large maps. Changes apply to the next map or comparison upload.
+
+This option is separate from **Data check**, which controls beatmap schema
+validation. Archive layout checks and decompression byte-size limits remain active.
+
 ## Development
 
 ### Installing
@@ -25,6 +34,34 @@ Run the development server with `npm run dev`, the URL will be given in the CLI.
 
 To run the app locally, `npm run build` for the first time setup, then
 `npm run serve` to run the server.
+
+Run `npm run check` and `npm test -- --run` before a production build. The
+production build is a scoped PWA at `/BeatSaber-MapCheck/`: it precaches the app
+shell and built assets for offline startup. Map archives and BeatSaver responses
+are not runtime-cached. Users can install the app from the browser UI or Settings.
+The app does not show an automatic installation offer. When a new version is ready,
+the app asks before reload; accepting prevents mixed old/new chunks.
+
+Offline preparation downloads the map-processing code listed in the current build's
+`offline-worker-assets.json` file. Older cached versions do not count as ready.
+Preparation reports a timeout if service-worker control or downloads take too long.
+
+### Source organization
+
+Source folders group code by responsibility. Components keep their CSS Modules beside
+their TSX files. The worker client and message contracts stay separate from the worker
+entry point so the interface does not load worker-only algorithms.
+
+- `src/app/` contains the application shell, shared components, and feature panels.
+- `src/beatmap/` contains beatmap models, prepared object data, object helpers, and timing.
+  Its `loading/` folder handles archives, parsing, validation, and preparation.
+- `src/core/load/` coordinates loading sessions, downloads, BeatSaver access, and media resources.
+- `src/worker/` contains the worker entry point, client, message contracts, and processing functions.
+- `src/checks/` contains check definitions, implementations, and analysis coordination.
+- `src/styles/` contains global styles, theme tokens, and shared Sass helpers.
+
+Tests follow the source folders they cover. Shared test helpers remain at the root of
+`tests/`, and map fixtures remain in `tests/resources/`.
 
 ### Contributing
 

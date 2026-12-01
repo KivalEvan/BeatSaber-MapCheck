@@ -1,0 +1,30 @@
+$-sz-panel-small: 33.33%;
+$-sz-panel-offset: 0.75em;
+$-mobile-breakpoint: 800px;
+
+.panel {
+   position: relative;
+   box-sizing: border-box;
+   &--small {
+      width: $-sz-panel-small;
+   }
+   &--offset-half {
+      margin: calc(#{$-sz-panel-offset} / 2);
+   }
+   &--flex {
+      display: flex;
+   }
+
+   @media (max-width: $-mobile-breakpoint) {
+      &--flex {
+         flex-direction: column;
+      }
+      &--small {
+         width: auto;
+      }
+      &--offset-half {
+         margin: 0;
+         padding: calc(#{$-sz-panel-offset} / 2);
+      }
+   }
+}

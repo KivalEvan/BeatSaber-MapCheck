@@ -1,0 +1,14 @@
+.panel-status {
+   padding: 0.75rem 1rem;
+   color: var(--shell-text-muted);
+   border: 1px solid var(--shell-border-soft);
+   background: var(--shell-surface-raised);
+   font-size: var(--type-body);
+   line-height: 1.45;
+
+   &.panel-status--error {
+      color: var(--shell-danger-text);
+      border-color: color-mix(in srgb, var(--shell-danger) 42%, var(--shell-border));
+      background: var(--shell-danger-soft);
+   }
+}

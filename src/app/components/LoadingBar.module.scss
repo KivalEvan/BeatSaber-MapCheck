@@ -1,0 +1,79 @@
+.loading {
+   position: relative;
+   display: block;
+   width: 100%;
+   height: 2.25rem;
+   overflow: hidden;
+   border-block: 1px solid var(--shell-border-soft);
+   background: var(--shell-surface-raised);
+   box-shadow:
+      inset 0 0.5rem 1rem var(--shell-shadow),
+      0 0.4rem 1.2rem var(--shell-shadow);
+
+   &__bar {
+      position: relative;
+      width: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--shell-accent);
+      box-shadow:
+         inset 0 1px 0 color-mix(in srgb, var(--shell-accent-hover) 55%, white),
+         inset 0 -1px 0 color-mix(in srgb, var(--shell-accent) 70%, var(--shell-bg)),
+         0 0 1rem var(--shell-accent-soft);
+      transition:
+         width 0.18s ease-out,
+         background 0.12s linear;
+
+      &--download {
+         background: var(--shell-accent-hover);
+      }
+
+      &--error {
+         background: var(--shell-danger);
+         box-shadow:
+            inset 0 1px 0 color-mix(in srgb, var(--shell-danger) 48%, white),
+            inset 0 -1px 0 color-mix(in srgb, var(--shell-danger) 72%, var(--shell-bg)),
+            0 0 1rem var(--shell-danger-soft);
+      }
+   }
+
+   &--complete &__bar {
+      background: color-mix(in srgb, var(--shell-accent) 72%, var(--shell-surface));
+      box-shadow:
+         inset 0 1px 0 var(--shell-accent-hover),
+         inset 0 -1px 0 color-mix(in srgb, var(--shell-accent) 68%, var(--shell-bg)),
+         0 0 0.8rem var(--shell-accent-soft);
+   }
+
+   &__text {
+      position: absolute;
+      z-index: 1;
+      top: 50%;
+      left: 50%;
+      width: max-content;
+      max-width: calc(100% - 2rem);
+      padding: 0.125rem 0.25rem;
+      overflow: hidden;
+      transform: translate(-50%, -50%);
+      color: #fff;
+      font-family: var(--font-display);
+      font-size: var(--type-input);
+      font-style: italic;
+      font-weight: 600;
+      letter-spacing: 0.045em;
+      line-height: 1.15;
+      text-align: center;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 2px #000c;
+      text-transform: uppercase;
+      white-space: nowrap;
+      -webkit-text-stroke: 1px #06131c;
+      paint-order: stroke fill;
+   }
+
+   @media (prefers-reduced-motion: reduce) {
+      &__bar {
+         transition: none;
+      }
+   }
+}

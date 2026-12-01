@@ -1,0 +1,26 @@
+const MEBIBYTE = 1024 * 1024;
+
+export const ARCHIVE_LIMITS = {
+   compressed: 64 * MEBIBYTE,
+   entries: 256,
+   expanded: 256 * MEBIBYTE,
+   jsonFile: 64 * MEBIBYTE,
+   jsonTotal: 192 * MEBIBYTE,
+   jsonValuesFile: 8_000_000,
+   jsonValuesTotal: 32_000_000,
+   jsonNesting: 256,
+   imageFile: 32 * MEBIBYTE,
+   audioFile: 64 * MEBIBYTE,
+   otherFile: 64 * MEBIBYTE,
+   expansionRatio: 50,
+   pathLength: 1024,
+} as const;
+
+export function assertArchiveSize(size: number): void {
+   if (!Number.isSafeInteger(size) || size < 0) {
+      throw new Error('Map archive has an invalid size.');
+   }
+   if (size > ARCHIVE_LIMITS.compressed) {
+      throw new Error('Map archive exceeds the 64 MiB limit.');
+   }
+}

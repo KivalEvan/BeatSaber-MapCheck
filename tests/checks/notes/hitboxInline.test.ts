@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import hitboxInline from '../../../src/ts/checks/notes/hitboxInline';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('hitboxInline', () => {
    const [checkArgs, expectOutput] = getInput('hitboxInline');
-   const results = hitboxInline.run(checkArgs);
+   const results = runCheck('hitboxInline', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

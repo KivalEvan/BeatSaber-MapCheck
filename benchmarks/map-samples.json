@@ -1,0 +1,83 @@
+{
+   "sampleDirectory": "tests/resources/Map Sample",
+   "loadOptions": {
+      "audio": false,
+      "cover": false,
+      "contributor": false,
+      "sorting": true,
+      "dataCheck": true,
+      "dataError": false
+   },
+   "samples": [
+      {
+         "file": "MOD v1 Ego_Rock.zip",
+         "group": "format",
+         "roles": ["mod-v1", "small-control"]
+      },
+      {
+         "file": "MOD v2 Ego_Rock.zip",
+         "group": "format",
+         "roles": ["mod-v2", "format-comparison"]
+      },
+      {
+         "file": "MOD v3 Ego_Rock.zip",
+         "group": "format",
+         "roles": ["mod-v3", "format-comparison"]
+      },
+      {
+         "file": "MOD v7 WARNINGxWARNINGxWARNING.zip",
+         "group": "compatibility",
+         "roles": ["mod-v7", "suppressed-schema-errors", "zero-prepared-difficulties"]
+      },
+      {
+         "file": "51492 (Pompeii - RateGyro, MadChase, Pleo).zip",
+         "group": "performance",
+         "roles": ["largest-archive", "chroma", "noodle-extensions", "vivify"]
+      },
+      {
+         "file": "3578d (Black Out - shad).zip",
+         "group": "performance",
+         "roles": ["slowest-preparation", "maximum-events", "cinema"]
+      },
+      {
+         "file": "133c5 (Love Love Love You I Love You - Mawntee).zip",
+         "group": "performance",
+         "roles": ["slowest-analysis", "high-object-v2"]
+      },
+      {
+         "file": "2b70e (It Gets Worse - Undeceiver & swukpuff).zip",
+         "group": "performance",
+         "roles": ["maximum-event-box-groups", "mixed-v3-schema"]
+      },
+      {
+         "file": "4a9d5 (Rock N' Roll - JadenDaSweat2).zip",
+         "group": "performance",
+         "roles": ["v4", "maximum-objects", "shared-lightshow"]
+      },
+      {
+         "file": "558d (Harumachi Clover - Kival Evan).zip",
+         "group": "performance",
+         "roles": ["maximum-difficulties"]
+      },
+      {
+         "file": "48f0f (MEMORY SURGE - BSWC Team).zip",
+         "group": "regression",
+         "roles": ["shared-beatmap-file", "duplicate-difficulty-entries"]
+      },
+      {
+         "file": "11bde (Phantom's Wonderland - Skeelie, ETAN, AaltopahWi).zip",
+         "group": "compatibility",
+         "roles": ["partial-load", "suppressed-parse-errors"]
+      },
+      {
+         "file": "16089 (Collapse Of Ego - Helloiamdaan).zip",
+         "group": "compatibility",
+         "roles": ["missing-reference", "zero-prepared-difficulties"]
+      },
+      {
+         "file": "2eafa (Genryuu Kaiko - Kival Evan).zip",
+         "group": "compatibility",
+         "roles": ["hard-load-error", "missing-environment-data"]
+      }
+   ]
+}

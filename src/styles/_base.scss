@@ -1,0 +1,96 @@
+@use 'fonts';
+
+$font-monospace: Monaco, monospace;
+$font-sans-serif: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+$font-display: Teko, Impact, 'Arial Narrow Bold', sans-serif;
+
+* {
+   margin: 0;
+   box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+   font: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+   color: var(--shell-text-muted);
+   opacity: 1;
+}
+
+button,
+select {
+   color: inherit;
+}
+
+button {
+   cursor: pointer;
+}
+
+:root {
+   --font-monospace: #{$font-monospace};
+   --font-sans-serif: #{$font-sans-serif};
+   --font-display: #{$font-display};
+   --type-compact: 0.75rem;
+   --type-caption: 0.8125rem;
+   --type-support: 0.875rem;
+   --type-body: 1rem;
+   --type-label: 1rem;
+   --type-control: 1rem;
+   --type-input: 1.125rem;
+   --type-result-title: 1.125rem;
+   --type-card-title: 1.25rem;
+   --type-section-title: 1.375rem;
+   --type-display: 3.1rem;
+   --type-empty-display: 2.25rem;
+}
+.visually-hidden {
+   position: absolute !important;
+   width: 1px !important;
+   height: 1px !important;
+   padding: 0 !important;
+   margin: -1px !important;
+   overflow: hidden !important;
+   clip: rect(0, 0, 0, 0) !important;
+   white-space: nowrap !important;
+   border: 0 !important;
+}
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+   outline: 2px solid var(--shell-focus, currentColor);
+   outline-offset: 3px;
+}
+
+[hidden] {
+   display: none !important;
+}
+.hidden {
+   display: none;
+}
+.unselectable {
+   -webkit-touch-callout: none;
+   -webkit-user-select: none;
+   -khtml-user-select: none;
+   -moz-user-select: none;
+   -ms-user-select: none;
+   user-select: none;
+}
+
+.link {
+   padding: 0.125rem 0.25rem;
+   font-size: var(--type-body);
+   text-decoration: underline;
+   text-decoration-thickness: 0.08em;
+   text-underline-offset: 0.18em;
+   color: var(--shell-accent-text, var(--c-link-base));
+   transition: color ease 0.125s;
+   &:hover {
+      color: var(--shell-accent-text, var(--shell-accent-hover, var(--c-link-hover)));
+   }
+   &:focus-visible {
+      text-decoration: underline;
+   }
+}

@@ -1,6 +1,8 @@
 dist
 *.pdn
 .vscode
+.playwright-mcp/
+.playwright-cli/
 
 # Logs
 logs

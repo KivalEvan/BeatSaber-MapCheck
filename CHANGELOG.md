@@ -1,11 +1,32 @@
 # Changelog
 
-## 2.7.7 [2026-06-xx]
+## 3.0.0 [Unreleased]
 
 ```diff
-+ Added The Prodigy environment support
-* Fixed unlit bomb still being checked in v3 environment
-* Fixed v4 info custom data not being displayed
++ Added The Prodigy, Hip Hop Mixtape 2, and Ghastly environment support
++ Added a Compare tab for changes between difficulties in the current or another map
++ Added an All Checks view with search and alphabetical sorting
++ Added the Info.dat version to Information
++ Added Last Visited as the default startup tab option
++ Restored the Monochrome theme alongside Dark and Light
++ Added app installation controls in Settings and supported browsers
++ Added offline preparation in Settings for loading local ZIP/BSL files and running checks. BeatSaver and URL downloads still require internet access
++ Added update notifications with a Reload button
++ Added optional Archive safety checks for corrupted ZIP data and excessive JSON nesting or value counts. This option is off by default and separate from Data check
+* Rebuilt the application with SolidJS
+* Redesigned map headers, audio controls, difficulty selection, results, and statistics for desktop and mobile screens
+* Updated icons and characteristic artwork, with consistent pagination and feedback across tabs
+* Improved keyboard navigation, screen reader announcements, focus visibility, contrast, and reduced motion support
+* Combined map URLs, BeatSaver IDs, hashes, and `!bsr` commands in one input
+* Improved ZIP extraction, map preparation, and check performance, especially for large maps and maps that share difficulty or lightshow files
+* Check parameter and preset changes now refresh affected results automatically without clearing the previous results
+* Improved recovery of saved preferences and custom presets, with error messages when the browser cannot save changes
+* Improved Hitbox Staircase and Shrado Angle detection for rotated notes
+* Fixed unlit bomb checks running in event box environments and incorrectly reporting consecutive bombs while lights remain on
+* Fixed Invalid Object checks accepting chains with reversed timing or out-of-range vertical positions
+* Fixed crashes on unknown light event groups and missed out-of-range event filters
+* Fixed missing custom data in Information for v4 maps
+* Fixed note angle statistics ignoring angle offsets
 ```
 
 ## 2.7.6 [2026-03-28]

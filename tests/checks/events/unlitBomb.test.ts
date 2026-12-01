@@ -1,10 +1,12 @@
 import { it } from 'vitest';
-import unlitBomb from '../../../src/ts/checks/events/unlitBomb';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('unlitBomb', () => {
    const [checkArgs, expectOutput] = getInput('unlitBomb');
-   const results = unlitBomb.run(checkArgs);
+   const results = runCheck('unlitBomb', {
+      ...checkArgs,
+      beatmap: { ...checkArgs.beatmap, environment: 'PyroEnvironment' },
+   });
    getAndCompareTimeResult(0, results, expectOutput);
 });

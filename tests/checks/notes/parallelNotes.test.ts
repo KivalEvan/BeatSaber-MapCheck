@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import parallelNotes from '../../../src/ts/checks/notes/parallelNotes';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('parallelNotes', () => {
    const [checkArgs, expectOutput] = getInput('parallelNotes');
-   const results = parallelNotes.run(checkArgs);
+   const results = runCheck('parallelNotes', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import hitboxReverseStair from '../../../src/ts/checks/notes/hitboxReverseStair';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('hitboxReverseStair', () => {
    const [checkArgs, expectOutput] = getInput('hitboxReverseStair');
-   const results = hitboxReverseStair.run(checkArgs);
+   const results = runCheck('hitboxReverseStair', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

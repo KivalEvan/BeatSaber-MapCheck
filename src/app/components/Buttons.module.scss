@@ -1,0 +1,89 @@
+.action-button {
+   position: relative;
+   min-height: 2.35rem;
+   padding: 0.45rem 1rem;
+   color: var(--shell-text-muted);
+   border: 1px solid var(--shell-border);
+   border-radius: 0.18rem;
+   background: var(--shell-surface-raised);
+   box-shadow:
+      inset 0 -1px 0 var(--shell-accent),
+      0 0.3rem 0.75rem var(--shell-shadow);
+   clip-path: polygon(0.38rem 0, 100% 0, calc(100% - 0.38rem) 100%, 0 100%);
+   cursor: pointer;
+   font-family: var(--font-display);
+   font-size: var(--type-control);
+   font-style: italic;
+   font-weight: 700;
+   letter-spacing: 0.045em;
+   line-height: 1.15;
+   text-align: center;
+   text-transform: uppercase;
+   transition:
+      color 0.12s ease,
+      border-color 0.12s ease,
+      background 0.12s ease,
+      box-shadow 0.12s ease,
+      filter 0.12s ease,
+      transform 0.06s ease;
+
+   &:hover:not(:disabled),
+   &:focus-visible {
+      color: var(--shell-text);
+      border-color: var(--shell-accent);
+      background: var(--shell-surface-hover);
+      box-shadow:
+         inset 0 -1px 0 var(--shell-accent-hover),
+         0 0 0.7rem var(--shell-accent-soft),
+         0 0.3rem 0.75rem var(--shell-shadow);
+   }
+
+   &:active:not(:disabled) {
+      filter: brightness(0.92);
+      transform: translateY(1px);
+   }
+
+   &:disabled {
+      cursor: default;
+      filter: saturate(0.45);
+      opacity: 0.45;
+   }
+
+   &.action-button--primary,
+   &[aria-expanded='true'] {
+      color: var(--shell-accent-text);
+      border-color: var(--shell-border);
+      border-bottom-color: var(--shell-accent);
+      background: var(--shell-surface-raised);
+      box-shadow: inset 0 -2px 0 var(--shell-accent);
+      text-shadow: none;
+      -webkit-text-stroke: 0;
+   }
+
+   &.action-button--primary:hover:not(:disabled),
+   &.action-button--primary:focus-visible,
+   &[aria-expanded='true']:hover,
+   &[aria-expanded='true']:focus-visible {
+      color: var(--shell-accent-text);
+      border-color: var(--shell-accent);
+      background: var(--shell-surface-hover);
+      box-shadow: inset 0 -2px 0 var(--shell-accent-hover);
+      text-shadow: none;
+      -webkit-text-stroke: 0;
+   }
+
+   &--compact {
+      min-height: 1.8rem;
+      padding: 0.25rem 0.6rem;
+      clip-path: polygon(0.27rem 0, 100% 0, calc(100% - 0.27rem) 100%, 0 100%);
+      font-size: var(--type-support);
+   }
+
+   @media (max-width: 760px) {
+      &,
+      &--compact {
+         min-width: 2.75rem;
+         min-height: 2.75rem;
+      }
+   }
+}

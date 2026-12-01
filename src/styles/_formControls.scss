@@ -1,0 +1,130 @@
+@mixin control {
+   min-height: 2.25rem;
+   padding: 0.2rem 0.4rem;
+   color: var(--shell-text);
+   border: 1px solid var(--shell-border);
+   border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
+   border-radius: 0;
+   background-color: var(--shell-surface-raised);
+   clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
+   font-family: var(--font-display);
+   font-size: var(--type-input);
+   font-style: italic;
+   font-weight: 600;
+   letter-spacing: 0.025em;
+   line-height: 1.2;
+   transition:
+      background-color 0.12s ease,
+      border-color 0.12s ease,
+      box-shadow 0.12s ease;
+
+   &:hover:not(:disabled),
+   &:focus-visible {
+      background-color: var(--shell-surface-hover);
+      border-color: var(--shell-accent);
+      box-shadow:
+         inset 0 -2px var(--shell-accent),
+         0 0 0.65rem var(--shell-accent-soft);
+   }
+
+   &:disabled {
+      cursor: default;
+      opacity: 0.5;
+   }
+}
+
+@mixin select {
+   // material-symbols:keyboard-arrow-down-rounded via Iconify (Apache-2.0)
+   padding-right: 2rem;
+   background-image: var(--shell-select-chevron);
+   background-position: calc(100% - 0.7rem) center;
+   background-repeat: no-repeat;
+   background-size: 0.8rem 0.8rem;
+   cursor: pointer;
+   text-align: left;
+   appearance: none;
+
+   &:hover:not(:disabled),
+   &:focus-visible {
+      background-image: var(--shell-select-chevron-hover);
+   }
+
+   option {
+      color: var(--shell-text);
+      background: var(--shell-surface);
+   }
+}
+
+@mixin switch {
+   position: relative;
+   display: inline-block;
+   width: 4.25rem;
+   height: 1.75rem;
+   flex: 0 0 auto;
+   padding: 0;
+   border: 1px solid var(--shell-border);
+   border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
+   border-radius: 0.12rem;
+   background: var(--shell-surface-raised);
+   clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
+   cursor: pointer;
+   appearance: none;
+
+   &::before {
+      position: absolute;
+      top: 50%;
+      right: 0.72rem;
+      color: var(--shell-text-muted);
+      content: 'O';
+      font-family: var(--font-display);
+      font-size: var(--type-card-title);
+      font-style: italic;
+      font-weight: 700;
+      line-height: 1;
+      transform: translateY(-50%) skew(-8deg);
+      transition: color 0.125s ease;
+   }
+
+   &::after {
+      position: absolute;
+      top: 0.12rem;
+      bottom: 0.12rem;
+      left: 0.2rem;
+      width: 1.65rem;
+      height: auto;
+      border-radius: 0.3rem;
+      background: var(--shell-border);
+      clip-path: polygon(0.22rem 0, 100% 0, calc(100% - 0.22rem) 100%, 0 100%);
+      box-shadow: 0 0.12rem 0.3rem var(--shell-shadow);
+      content: '';
+      transform: none;
+      transition:
+         background 0.125s ease,
+         box-shadow 0.125s ease,
+         transform 0.125s ease;
+   }
+}
+
+@mixin switch-checked {
+   border-color: var(--shell-accent);
+   background: var(--shell-surface-raised);
+
+   &::before {
+      right: auto;
+      left: 0.97rem;
+      width: auto;
+      height: auto;
+      color: var(--shell-text);
+      background: transparent;
+      content: 'I';
+      transform: translateY(-50%) skew(-8deg);
+   }
+
+   &::after {
+      background: var(--shell-accent);
+      box-shadow:
+         0 0 0.55rem var(--shell-accent-soft),
+         0 0.12rem 0.3rem var(--shell-shadow);
+      transform: translateX(2.2rem);
+   }
+}

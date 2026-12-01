@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import handclap from '../../../src/ts/checks/notes/handclap';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('handclap', () => {
    const [checkArgs, expectOutput] = getInput('handclap');
-   const results = handclap.run(checkArgs);
+   const results = runCheck('handclap', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

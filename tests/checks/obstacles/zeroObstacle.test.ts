@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import zeroObstacle from '../../../src/ts/checks/obstacles/zeroObstacle';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('zeroObstacle', () => {
    const [checkArgs, expectOutput] = getInput('zeroObstacle');
-   const results = zeroObstacle.run(checkArgs);
+   const results = runCheck('zeroObstacle', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

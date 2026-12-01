@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import hammerHit from '../../../src/ts/checks/notes/hammerHit';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('hammerHit', () => {
    const [checkArgs, expectOutput] = getInput('hammerHit');
-   const results = hammerHit.run(checkArgs);
+   const results = runCheck('hammerHit', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

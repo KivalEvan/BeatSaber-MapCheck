@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MainTab } from '../../../src/app/state.ts';
+
+function deferred() {
+   let resolve!: () => void;
+   let reject!: (reason: Error) => void;
+   const promise = new Promise<void>((yes, no) => {
+      resolve = yes;
+      reject = no;
+   });
+   return { promise, resolve, reject };
+}
+
+let dispose: (() => void) | undefined;
+
+afterEach(() => {
+   dispose?.();
+   dispose = undefined;
+   document.body.replaceChildren();
+});
+
+async function mountTabs() {
+   // Each instance needs fresh lazy-module caches, including failed imports.
+   vi.resetModules();
+   const { createSignal } = await import('solid-js');
+   const { render } = await import('solid-js/web');
+   const [activeMainTab, setActive] = createSignal<MainTab>('info');
+   const setActiveMainTab = vi.fn((tab: MainTab) => setActive(tab));
+   const checks = deferred();
+   const stats = deferred();
+   const panel = (text: string) => () => {
+      const element = document.createElement('p');
+      element.textContent = text;
+      return element;
+   };
+   vi.doMock('../../../src/app/context.tsx', () => ({
+      useApp: () => ({ activeMainTab, setActiveMainTab }),
+   }));
+   vi.doMock('../../../src/app/components/MapSelection.tsx', () => ({
+      MapSelection: () => null,
+   }));
+   vi.doMock('../../../src/app/features/information/InformationPanel.tsx', () => ({
+      InformationPanel: panel('Information content'),
+   }));
+   vi.doMock('../../../src/app/features/checks/ChecksPanel.tsx', async () => {
+      await checks.promise;
+      return { ChecksPanel: panel('Checks content') };
+   });
+   vi.doMock('../../../src/app/features/stats/StatsPanel.tsx', async () => {
+      await stats.promise;
+      return { StatsPanel: panel('Stats content') };
+   });
+   vi.doMock('../../../src/app/features/settings/SettingsPanel.tsx', () => ({
+      SettingsPanel: panel('Settings content'),
+   }));
+   const { MainTabs } = await import('../../../src/app/components/MainTabs.tsx');
+   const host = document.createElement('div');
+   document.body.append(host);
+   dispose = render(() => MainTabs(), host);
+   const tab = (name: MainTab) => host.querySelector<HTMLButtonElement>(`#tabs__${name}`)!;
+   const content = (name: MainTab) => host.querySelector<HTMLElement>(`#panel__${name}`)!;
+   await vi.waitFor(() => expect(content('info').textContent).toBe('Information content'));
+   return { host, tab, content, checks, stats, activeMainTab, setActiveMainTab };
+}
+
+describe('MainTabs lazy navigation', () => {
+   it('keeps the active content visible while loading, then activates the requested tab', async () => {
+      const view = await mountTabs();
+      view.tab('checks').click();
+
+      expect(view.host.querySelector('[role="status"]')?.textContent).toContain('Loading Checks');
+      expect(view.tab('info').getAttribute('aria-selected')).toBe('true');
+      expect(view.content('info').hidden).toBe(false);
+      expect(view.content('checks').hidden).toBe(true);
+      expect(view.setActiveMainTab).not.toHaveBeenCalled();
+
+      view.checks.resolve();
+      await vi.dynamicImportSettled();
+
+      expect(view.activeMainTab()).toBe('checks');
+      expect(view.tab('checks').getAttribute('aria-selected')).toBe('true');
+      expect(view.content('checks').hidden).toBe(false);
+      expect(view.content('checks').textContent).toBe('Checks content');
+      expect(view.content('info').hidden).toBe(true);
+      expect(view.host.querySelector('[role="status"]')).toBeNull();
+
+      view.tab('info').click();
+      expect(view.activeMainTab()).toBe('info');
+      view.tab('checks').click();
+      expect(view.activeMainTab()).toBe('checks');
+      expect(view.host.querySelector('[role="status"]')).toBeNull();
+   });
+
+   it('offers reload recovery after a failed chunk without replacing the active content', async () => {
+      const view = await mountTabs();
+      view.tab('checks').click();
+      view.checks.reject(new Error('Chunk unavailable'));
+      await vi.dynamicImportSettled();
+
+      const alert = view.host.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('Could not load Checks');
+      expect(alert?.textContent).toContain('You will need to load your map again');
+      expect(alert?.querySelector('button')?.textContent).toBe('Reload application');
+      expect(view.activeMainTab()).toBe('info');
+      expect(view.content('info').hidden).toBe(false);
+      expect(view.content('info').textContent).toBe('Information content');
+      expect(view.setActiveMainTab).not.toHaveBeenCalled();
+      expect(view.host.querySelector('[role="status"]')).toBeNull();
+
+      view.tab('info').click();
+      expect(view.host.querySelector('[role="alert"]')).toBeNull();
+   });
+
+   it.each(['resolve', 'reject'] as const)(
+      'ignores an older preload %s after the newer selection succeeds',
+      async (outcome) => {
+         const view = await mountTabs();
+         view.tab('checks').click();
+         view.tab('stats').click();
+         expect(view.host.querySelector('[role="status"]')?.textContent).toContain('Loading Stats');
+         view.stats.resolve();
+         await vi.waitFor(() => expect(view.activeMainTab()).toBe('stats'));
+         if (outcome === 'resolve') view.checks.resolve();
+         else view.checks.reject(new Error('Stale chunk failure'));
+         await vi.dynamicImportSettled();
+         expect(view.activeMainTab()).toBe('stats');
+         expect(view.setActiveMainTab).toHaveBeenCalledExactlyOnceWith('stats');
+         expect(view.host.querySelector('[role="status"]')).toBeNull();
+         expect(view.host.querySelector('[role="alert"]')).toBeNull();
+      },
+   );
+
+   it.each(['resolve', 'reject'] as const)(
+      'ignores a preload %s after returning to an already loaded tab',
+      async (outcome) => {
+         const view = await mountTabs();
+         view.tab('checks').click();
+         view.tab('info').click();
+         expect(view.host.querySelector('[role="status"]')).toBeNull();
+         if (outcome === 'resolve') view.checks.resolve();
+         else view.checks.reject(new Error('Stale chunk failure'));
+         await vi.dynamicImportSettled();
+
+         expect(view.activeMainTab()).toBe('info');
+         expect(view.setActiveMainTab).toHaveBeenCalledExactlyOnceWith('info');
+         expect(view.host.querySelector('[role="alert"]')).toBeNull();
+         expect(view.content('checks').textContent).toBe('');
+      },
+   );
+
+   it('does not update application state when a preload resolves after disposal', async () => {
+      const view = await mountTabs();
+      view.tab('checks').click();
+      dispose!();
+      dispose = undefined;
+      view.checks.resolve();
+      await vi.dynamicImportSettled();
+
+      expect(view.setActiveMainTab).not.toHaveBeenCalled();
+      expect(view.activeMainTab()).toBe('info');
+      expect(view.host.childNodes).toHaveLength(0);
+   });
+});

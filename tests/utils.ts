@@ -1,114 +1,64 @@
 import { expect } from 'vitest';
-import { ICheckOutput, OutputType } from '../src/ts/types';
+import type { ICheckResult } from '../src/types/checks/contracts';
 
-export function getAndCompareTimeResult(
-   index: number,
-   results: ICheckOutput[],
-   expected: number[],
-): void;
-export function getAndCompareTimeResult(
-   substring: string,
-   results: ICheckOutput[],
-   expected: number[],
-): void;
-export function getAndCompareTimeResult(
-   index: number,
-   results: ICheckOutput[],
-   expected: number[][],
-): void;
-export function getAndCompareTimeResult(
-   substring: string,
-   results: ICheckOutput[],
-   expected: number[][],
-): void;
+function selectResult(index: number | string, results: ICheckResult[]): ICheckResult | undefined {
+   return typeof index === 'number'
+      ? results[index]
+      : results.find((result) => result.message.some((part) => part.text.includes(index)));
+}
+
+function expectedBeats(expected: number[][] | number[]): number[] {
+   return Array.isArray(expected[0]) ? (expected as number[][])[0] : (expected as number[]);
+}
+
 export function getAndCompareTimeResult(
    index: number | string,
-   results: ICheckOutput[],
+   results: ICheckResult[],
    expected: number[][] | number[],
 ): void {
-   let result: ICheckOutput | undefined;
-   if (typeof index === 'number') result = results[index];
-   else result = results.find((o) => o.label.includes(index));
-
-   const expectedFlat: number[] = Array.isArray(expected[0])
-      ? (expected as number[][])[0]
-      : (expected as number[]);
-
+   const result = selectResult(index, results);
    if (!result) {
       throw new Error(
-         `map always intentionally add erroneous part, did the check fail or missing error?
-expected: ${JSON.stringify(expected)}
-results: ${JSON.stringify(results, null, 2)}`,
+         `map always intentionally add erroneous part, did the check fail or missing error?\nexpected: ${JSON.stringify(expected)}\nresults: ${JSON.stringify(results, null, 2)}`,
       );
    }
-   if (result.type !== OutputType.TIME) {
-      throw new Error('output type should be TIME');
-   }
-   expect(result.value.map((o) => o.time).toSorted((a, b) => a - b)).toEqual(
-      expectedFlat.toSorted((a, b) => a - b),
+   const locations =
+      result.locations ?? result.groupLocations?.map((location) => location.item) ?? [];
+   if (!locations.length) throw new Error('output should contain locations');
+   expect(locations.map((location) => location.beat).toSorted((a, b) => a - b)).toEqual(
+      expectedBeats(expected).toSorted((a, b) => a - b),
    );
 }
 
 export function getAndCompareStringValue(
-   index: number,
-   results: ICheckOutput[],
-   expected: string,
-): void;
-export function getAndCompareStringValue(
-   substring: string,
-   results: ICheckOutput[],
-   expected: string,
-): void;
-export function getAndCompareStringValue(
    index: number | string,
-   results: ICheckOutput[],
+   results: ICheckResult[],
    expected: string,
 ): void {
-   let result: ICheckOutput | undefined;
-   if (typeof index === 'number') result = results[index];
-   else result = results.find((o) => o.label.includes(index));
-
+   const result = selectResult(index, results);
    if (!result) {
       throw new Error(
-         `map always intentionally add erroneous part, did the check fail or missing error?
-expected: ${JSON.stringify(expected)}
-results: ${JSON.stringify(results, null, 2)}`,
+         `map always intentionally add erroneous part, did the check fail or missing error?\nexpected: ${JSON.stringify(expected)}\nresults: ${JSON.stringify(results, null, 2)}`,
       );
    }
-   if (result.type !== OutputType.STRING) {
-      throw new Error('output type should be TIME');
-   }
-   expect(result.value).toContain(expected);
+   expect(
+      result.message
+         .slice(1)
+         .map((part) => part.text)
+         .join(''),
+   ).toContain(expected);
 }
 
 export function getAndCompareStringLabel(
-   index: number,
-   results: ICheckOutput[],
-   expected: string,
-): void;
-export function getAndCompareStringLabel(
-   substring: string,
-   results: ICheckOutput[],
-   expected: string,
-): void;
-export function getAndCompareStringLabel(
    index: number | string,
-   results: ICheckOutput[],
+   results: ICheckResult[],
    expected: string,
 ): void {
-   let result: ICheckOutput | undefined;
-   if (typeof index === 'number') result = results[index];
-   else result = results.find((o) => o.label.includes(index));
-
+   const result = selectResult(index, results);
    if (!result) {
       throw new Error(
-         `map always intentionally add erroneous part, did the check fail or missing error?
-expected: ${JSON.stringify(expected)}
-results: ${JSON.stringify(results, null, 2)}`,
+         `map always intentionally add erroneous part, did the check fail or missing error?\nexpected: ${JSON.stringify(expected)}\nresults: ${JSON.stringify(results, null, 2)}`,
       );
    }
-   if (result.type !== OutputType.STRING) {
-      throw new Error(`output type should be TIME, got ${result}`);
-   }
-   expect(result.label).toContain(expected);
+   expect(result.message[0]?.text).toContain(expected);
 }

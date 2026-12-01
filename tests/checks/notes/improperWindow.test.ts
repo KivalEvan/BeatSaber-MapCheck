@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import improperWindow from '../../../src/ts/checks/notes/improperWindow';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('improperWindow', () => {
    const [checkArgs, expectOutput] = getInput('improperWindow');
-   const results = improperWindow.run(checkArgs);
+   const results = runCheck('improperWindow', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

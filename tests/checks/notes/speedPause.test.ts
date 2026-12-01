@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import speedPause from '../../../src/ts/checks/notes/speedPause';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('speedPause', () => {
    const [checkArgs, expectOutput] = getInput('speedPause');
-   const results = speedPause.run(checkArgs);
+   const results = runCheck('speedPause', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });

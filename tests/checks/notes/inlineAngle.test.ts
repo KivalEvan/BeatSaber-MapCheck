@@ -1,10 +1,9 @@
 import { it } from 'vitest';
-import inlineAngle from '../../../src/ts/checks/notes/hitboxInline';
 import { getAndCompareTimeResult } from '../../utils';
-import { getInput } from '../../loader';
+import { getInput, runCheck } from '../../loader';
 
 it('inlineAngle', () => {
    const [checkArgs, expectOutput] = getInput('inlineAngle');
-   const results = inlineAngle.run(checkArgs);
+   const results = runCheck('inlineAngle', checkArgs);
    getAndCompareTimeResult(0, results, expectOutput);
 });
