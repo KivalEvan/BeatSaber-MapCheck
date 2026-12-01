@@ -22,6 +22,8 @@ export interface IAnalysisWorkerRequest {
    readonly load: ICheckLoadFacts;
    readonly facts: ICheckDeterministicFacts;
    readonly batchSize?: number;
+   /** Defaults to one progress event per check for subscribed consumers. */
+   readonly progressMode?: 'sampled' | 'none';
 }
 
 export interface IAnalysisWorkerCancel {

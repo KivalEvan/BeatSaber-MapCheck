@@ -1,109 +1,121 @@
-export const enum CheckInputOrder {
-   APRIL_FOOLS,
+import type { ControlSpec, ICheckDefinition, IJsonObject } from './contracts';
+import { toggleControl } from './controls';
 
-   GENERAL_ZIP,
-   GENERAL_AUDIO,
-   GENERAL_COVER_IMAGE,
-   GENERAL_PREVIEW_TIME,
-   GENERAL_PROGRESSION,
+const checksBeforeNotes = [
+   'aprilFools',
+   'zip',
+   'audio',
+   'coverImage',
+   'previewTime',
+   'progression',
+   'timingDifference',
+   'invalidObject',
+   'outsidePlayable',
+   'hotStart',
+   'outro',
+   'njs',
+   'vnjs',
+   'difficultyLabel',
+   'insufficientLight',
+   'invalidEventBox',
+   'unlitBomb',
+] as const;
 
-   OTHERS_TIMING_DIFFERENCE,
-   OTHERS_INVALID_OBJECT,
-   OTHERS_OUTSIDE_PLAYABLE,
-   OTHERS_HOT_START,
-   OTHERS_OUTRO,
-   OTHERS_NJS,
-   OTHERS_VNJS,
-   OTHERS_DIFFICULTY_LABEL,
+const priorityResultChecks = ['oneSaber', 'excessiveDouble', 'colorCheck'] as const;
 
-   EVENTS_INSUFFICIENT_LIGHT,
-   EVENTS_INVALID_EVENT_BOX,
-   EVENTS_UNLIT_BOMB,
+const otherNoteChecks = [
+   'effectiveBPM',
+   'acceptablePrec',
+   'parity',
+   'varySwing',
+   'slowSlider',
+   'inlineAngle',
+   'shradoAngle',
+   'speedPause',
+   'improperArc',
+   'improperChain',
+   'improperWindow',
+   'hitboxStair',
+   'hitboxReverseStair',
+   'hitboxInline',
+   'hitboxPath',
+   'parallelNotes',
+   'handclap',
+   'hammerHit',
+   'angleOffset',
+] as const;
 
-   NOTES_EFFECTIVE_BPM,
-   NOTES_ACCEPTABLE_PRECISION,
-   NOTES_PARITY,
-   NOTES_VARY_SWING,
-   NOTES_SLOW_SLIDER,
-   NOTES_INLINE_ANGLE,
-   NOTES_SHRADO_ANGLE,
-   NOTES_SPEED_PAUSE,
-   NOTES_IMPROPER_ARC,
-   NOTES_IMPROPER_CHAIN,
-   NOTES_IMPROPER_WINDOW,
-   NOTES_HITBOX_STAIR,
-   NOTES_HITBOX_REVERSE_STAIR,
-   NOTES_HITBOX_INLINE,
-   NOTES_HITBOX_PATH,
-   NOTES_PARALLEL_NOTES,
-   NOTES_HANDCLAP,
-   NOTES_HAMMER_HIT,
-   NOTES_ANGLE_OFFSET,
-   NOTES_ONE_SABER,
-   NOTES_EXCESSIVE_DOUBLE,
-   NOTES_COLOR_CHECK,
-   NOTES_STACKED_NOTE,
-   NOTES_DOUBLE_DIRECTIONAL,
-   NOTES_VISION_BLOCK,
+const remainingChecks = [
+   'stackedNote',
+   'doubleDirectional',
+   'visionBlock',
+   'shortObstacle',
+   'centerObstacle',
+   'zeroObstacle',
+   null, // Keep the reserved negative-obstacle slot.
+   'rankableObstacle',
+] as const;
 
-   OBSTACLES_SHORT,
-   OBSTACLES_CENTER,
-   OBSTACLES_ZERO,
-   OBSTACLES_NEGATIVE,
-   OBSTACLES_RANKABLE,
+const inputOrder = [
+   ...checksBeforeNotes,
+   ...otherNoteChecks,
+   ...priorityResultChecks,
+   ...remainingChecks,
+] as const;
+const outputOrder = [
+   ...checksBeforeNotes,
+   ...priorityResultChecks,
+   ...otherNoteChecks,
+   ...remainingChecks,
+] as const;
+
+export const EXPECTED_CHECK_IDS = Object.freeze(outputOrder.filter((id) => id !== null));
+type CheckId = (typeof EXPECTED_CHECK_IDS)[number];
+
+const inputPositions = new Map<string | null, number>(inputOrder.map((id, input) => [id, input]));
+
+export function checkInputOrder(id: string): number {
+   const position = inputPositions.get(id);
+   if (position === undefined) throw new Error(`Check "${id}" is missing from the check order.`);
+   return position;
+}
+const orderById = new Map(
+   outputOrder.map((id, output) => [id, { input: inputPositions.get(id)!, output }]),
+);
+
+export function defineCheck<P extends IJsonObject>(
+   definition: Omit<ICheckDefinition<P>, 'id' | 'order'> & { readonly id: CheckId },
+): ICheckDefinition<P> {
+   const order = orderById.get(definition.id);
+   if (order === undefined)
+      throw new Error(`Check "${definition.id}" is missing from the check order.`);
+   return { ...definition, order };
 }
 
-export const enum CheckOutputOrder {
-   APRIL_FOOLS,
+export type IToggleCheckParams = IJsonObject & { readonly enabled: boolean };
 
-   GENERAL_ZIP,
-   GENERAL_AUDIO,
-   GENERAL_COVER_IMAGE,
-   GENERAL_PREVIEW_TIME,
-   GENERAL_PROGRESSION,
+type CheckWithToggleInput<P extends IJsonObject> = Omit<
+   ICheckDefinition<P>,
+   'id' | 'order' | 'controls'
+> & {
+   readonly id: CheckId;
+   readonly controls?: readonly ControlSpec[];
+};
 
-   OTHERS_TIMING_DIFFERENCE,
-   OTHERS_INVALID_OBJECT,
-   OTHERS_OUTSIDE_PLAYABLE,
-   OTHERS_HOT_START,
-   OTHERS_OUTRO,
-   OTHERS_NJS,
-   OTHERS_VNJS,
-   OTHERS_DIFFICULTY_LABEL,
+export function defineCheckWithToggle<P extends IJsonObject>(
+   definition: CheckWithToggleInput<P>,
+): ICheckDefinition<P> {
+   return defineCheck<P>({
+      ...definition,
+      controls: [
+         toggleControl('enabled', definition.title, { description: definition.description }),
+         ...(definition.controls ?? []),
+      ],
+   });
+}
 
-   EVENTS_INSUFFICIENT_LIGHT,
-   EVENTS_INVALID_EVENT_BOX,
-   EVENTS_UNLIT_BOMB,
-
-   NOTES_ONE_SABER,
-   NOTES_EXCESSIVE_DOUBLE,
-   NOTES_COLOR_CHECK,
-   NOTES_EFFECTIVE_BPM,
-   NOTES_ACCEPTABLE_PRECISION,
-   NOTES_PARITY,
-   NOTES_VARY_SWING,
-   NOTES_SLOW_SLIDER,
-   NOTES_INLINE_ANGLE,
-   NOTES_SHRADO_ANGLE,
-   NOTES_SPEED_PAUSE,
-   NOTES_IMPROPER_ARC,
-   NOTES_IMPROPER_CHAIN,
-   NOTES_IMPROPER_WINDOW,
-   NOTES_HITBOX_STAIR,
-   NOTES_HITBOX_REVERSE_STAIR,
-   NOTES_HITBOX_INLINE,
-   NOTES_HITBOX_PATH,
-   NOTES_PARALLEL_NOTES,
-   NOTES_HANDCLAP,
-   NOTES_HAMMER_HIT,
-   NOTES_ANGLE_OFFSET,
-   NOTES_STACKED_NOTE,
-   NOTES_DOUBLE_DIRECTIONAL,
-   NOTES_VISION_BLOCK,
-
-   OBSTACLES_SHORT,
-   OBSTACLES_CENTER,
-   OBSTACLES_ZERO,
-   OBSTACLES_NEGATIVE,
-   OBSTACLES_RANKABLE,
+export function defineToggleCheck(
+   definition: Omit<CheckWithToggleInput<IToggleCheckParams>, 'controls'>,
+): ICheckDefinition<IToggleCheckParams> {
+   return defineCheckWithToggle<IToggleCheckParams>(definition);
 }

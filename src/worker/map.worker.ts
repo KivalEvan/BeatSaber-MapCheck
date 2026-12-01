@@ -1,16 +1,4 @@
-import {
-   createArc,
-   createBasicEvent,
-   createBeatmap,
-   createBombNote,
-   createChain,
-   createColorNote,
-   createInfo,
-   createInfoBeatmap,
-   createObstacle,
-   getLastInteractiveTime,
-   getLogger,
-} from 'bsmap';
+import { getLastInteractiveTime, getLogger } from 'bsmap';
 import {
    extractBeatmaps,
    extractBpmInfo,
@@ -18,24 +6,22 @@ import {
    extractInfoWithVersion,
 } from '../beatmap/loading/index.ts';
 import {
+   isInfoFile,
    loadArchive,
    type ArchiveResourceKind,
    type IMapArchive,
 } from '../beatmap/loading/archive.ts';
-import { createBeatmapContainer } from '../beatmap/loading/beatmap.ts';
 import type {
    AnalysisWorkerRequest,
    AnalysisWorkerResponse,
    IAnalysisWorkerRequest,
 } from './analysisProtocol.ts';
-import { ObjectContainerType, type IBeatmapContainer } from '../beatmap/container.ts';
-import { PrecalculateKey, precalculated } from '../beatmap/precalculate.ts';
+import type { IBeatmapContainer } from '../beatmap/container.ts';
 import type { IImageData } from '../beatmap/image.ts';
 import type {
    CheckContext,
+   IAnalysisProgress,
    IAnalysisSnapshot,
-   ICheckResult,
-   ILocationRef,
 } from '../types/checks/contracts.ts';
 import type {
    IMapWorkerError,
@@ -61,6 +47,7 @@ import type { IGameplaySelection } from '../types/gameplayDiff.ts';
 import type { ITimeProcessorDto } from '../beatmap/timeProcessor.ts';
 import { createInformationData } from './information.ts';
 import { buildStatsDto } from './stats.ts';
+import { buildNoteDistributions } from './noteDistributions.ts';
 import { compareGameplaySnapshots, createGameplaySnapshot } from './gameplayDiff.ts';
 
 const workerScope = globalThis as typeof globalThis & {
@@ -70,6 +57,7 @@ const workerScope = globalThis as typeof globalThis & {
    ): void;
 };
 
+const LOADING_PROGRESS_INTERVAL_MS = 32;
 const analysisControllers = new Map<string, AbortController>();
 let currentLoadGeneration = 0;
 let preparedLoad: { readonly loadId: string; readonly map: IPreparedMap } | null = null;
@@ -79,7 +67,6 @@ let analysisModules: Promise<
       typeof import('../checks/workerRegistry.ts'),
    ]
 > | null = null;
-let analysisWarmup: Promise<void> | null = null;
 
 function beginWorkerLoad(): number {
    const generation = ++currentLoadGeneration;
@@ -98,127 +85,6 @@ function loadAnalysisModules() {
       import('../checks/workerRegistry.ts'),
    ] as const);
    return analysisModules;
-}
-
-function createWarmupContexts(): CheckContext[] {
-   const infoBeatmaps = [
-      createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Easy', njs: 10 }),
-      createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert', njs: 16 }),
-   ];
-   const info = createInfo({
-      song: { title: 'Warmup', author: 'Map Check' },
-      audio: {
-         filename: 'warmup.ogg',
-         duration: 30,
-         bpm: 120,
-         previewStartTime: 0,
-         previewDuration: 10,
-      },
-      coverImageFilename: 'warmup.png',
-      environmentNames: ['DefaultEnvironment'],
-      difficulties: infoBeatmaps,
-   });
-   const difficulties = infoBeatmaps.map((infoBeatmap, difficultyIndex) => {
-      const beatmap = createBeatmap();
-      for (let index = 0; index < 24; index++) {
-         beatmap.difficulty.colorNotes.push(
-            createColorNote({
-               time: 2 + index * 0.5,
-               posX: index % 4,
-               posY: index % 3,
-               color: index % 2 === 0 ? 0 : 1,
-               direction: (index + difficultyIndex) % 8,
-            }),
-         );
-      }
-      beatmap.difficulty.bombNotes.push(createBombNote({ time: 7.25, posX: 1, posY: 1 }));
-      beatmap.difficulty.obstacles.push(
-         createObstacle({ time: 8, posX: 0, posY: 0, width: 1, height: 3, duration: 2 }),
-      );
-      beatmap.difficulty.arcs.push(
-         createArc({
-            time: 5,
-            posX: 0,
-            posY: 1,
-            color: 0,
-            direction: 1,
-            tailTime: 6,
-            tailPosX: 2,
-            tailPosY: 1,
-            tailDirection: 1,
-         }),
-      );
-      beatmap.difficulty.chains.push(
-         createChain({
-            time: 10,
-            posX: 3,
-            posY: 1,
-            color: 1,
-            direction: 0,
-            tailTime: 11,
-            tailPosX: 1,
-            tailPosY: 1,
-            sliceCount: 4,
-            squish: 1,
-         }),
-      );
-      for (let index = 0; index < 16; index++) {
-         beatmap.lightshow.basicEvents.push(
-            createBasicEvent({ time: index, type: index % 5, value: index % 2 ? 1 : 5 }),
-         );
-      }
-      return createBeatmapContainer({
-         info,
-         infoBeatmap,
-         beatmap,
-         jsonDifficulty: { version: '3.3.0' },
-         version: 3,
-      });
-   });
-   const run = { loadId: 'warmup', runId: 'warmup', scope: 'initial' as const };
-   const shared = {
-      allDifficulties: difficulties,
-      info,
-      audioDuration: 30,
-      mapDuration: 30,
-      load: {
-         nestedZip: false,
-         audio: { requested: true, loaded: true, source: 'warmup.ogg' },
-         cover: {
-            requested: true,
-            loaded: true,
-            source: 'warmup.png',
-            decoded: { width: 256, height: 256 },
-         },
-      },
-      facts: { date: { day: 1, month: 1 }, aprilFooled: 0 },
-      run,
-   };
-   return [
-      { ...shared, target: 'general', beatmap: null },
-      ...difficulties.map((beatmap) => ({ ...shared, target: 'difficulty' as const, beatmap })),
-   ];
-}
-
-async function warmAnalysisRuntime(): Promise<void> {
-   const [{ analyzeChecks }, { createWorkerDefaultParameters, workerCheckRegistry }] =
-      await loadAnalysisModules();
-   const parameters = Object.fromEntries(
-      Object.entries(createWorkerDefaultParameters()).map(([id, values]) => [
-         id,
-         { ...values, enabled: true },
-      ]),
-   );
-   await analyzeChecks(
-      {
-         contexts: createWarmupContexts(),
-         parameters,
-         scope: 'initial',
-         signal: new AbortController().signal,
-         batchSize: Number.MAX_SAFE_INTEGER,
-      },
-      workerCheckRegistry,
-   );
 }
 
 function tag(name: string) {
@@ -393,15 +259,8 @@ async function prepareMap(
    });
 
    const entries = zip.paths
-      .filter(
-         (relPath) =>
-            relPath.endsWith('Info.dat') ||
-            relPath.endsWith('info.dat') ||
-            relPath.endsWith('Info.json') ||
-            relPath.endsWith('info.json'),
-      )
+      .filter(isInfoFile)
       .map((path) => path.split('/'))
-      .filter((paths) => paths.length <= 2)
       .sort((a, b) => a.length - b.length);
    if (entries.length === 0) {
       throw new Error("Couldn't find Info.dat");
@@ -677,19 +536,7 @@ function preparedMapDto(prepared: IPreparedMap): IPreparedMapDto {
                _timeScale: time._timeScale,
                _offset: time._offset,
             },
-            noteContainer: beatmap.noteContainer.map(({ type, data }) => ({
-               type,
-               data: {
-                  posX: data.posX,
-                  posY: data.posY,
-                  color: 'color' in data ? data.color : undefined,
-                  direction: 'direction' in data ? data.direction : undefined,
-                  angle:
-                     type === ObjectContainerType.BOMB
-                        ? undefined
-                        : precalculated(data)[PrecalculateKey.ANGLE],
-               },
-            })),
+            noteDistributions: buildNoteDistributions(beatmap.noteContainer),
             stats: {
                basicEvents: beatmap.stats.basicEvents,
                lightColorEventBoxGroups: beatmap.stats.lightColorEventBoxGroups,
@@ -738,66 +585,25 @@ function analysisContexts(request: IAnalysisWorkerRequest, prepared: IPreparedMa
    ];
 }
 
-function enrichLocation(location: ILocationRef, beatmap: IBeatmapContainer): ILocationRef {
-   return {
-      ...location,
-      adjustedBeat: beatmap.timeProcessor.adjustTime(location.beat),
-      seconds: location.seconds ?? beatmap.timeProcessor.toRealTime(location.beat),
-   };
-}
-
-function enrichResult(result: ICheckResult, beatmap: IBeatmapContainer): ICheckResult {
-   return {
-      ...result,
-      ...(result.locations
-         ? { locations: result.locations.map((location) => enrichLocation(location, beatmap)) }
-         : {}),
-      ...(result.groupLocations
-         ? {
-              groupLocations: result.groupLocations.map((location) => ({
-                 ...location,
-                 group: enrichLocation(location.group, beatmap),
-                 item: enrichLocation(location.item, beatmap),
-              })),
-           }
-         : {}),
-   };
-}
-
-function enrichSnapshot(snapshot: IAnalysisSnapshot, prepared: IPreparedMap): IAnalysisSnapshot {
-   const difficultyKey = (characteristic: string, difficulty: string) =>
-      JSON.stringify([characteristic, difficulty]);
-   const beatmapsByDifficulty = new Map<string, (typeof prepared.beatmaps)[number]>();
-   for (const beatmap of prepared.beatmaps) {
-      const key = difficultyKey(beatmap.info.characteristic, beatmap.info.difficulty);
-      if (!beatmapsByDifficulty.has(key)) beatmapsByDifficulty.set(key, beatmap);
-   }
-   return {
-      ...snapshot,
-      difficulties: snapshot.difficulties.map((difficulty) => {
-         const beatmap = beatmapsByDifficulty.get(
-            difficultyKey(difficulty.characteristic, difficulty.difficulty),
-         );
-         return beatmap
-            ? {
-                 ...difficulty,
-                 results: difficulty.results.map((result) => enrichResult(result, beatmap)),
-              }
-            : difficulty;
-      }),
-   };
-}
-
 async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
    const controller = new AbortController();
    analysisControllers.set(request.requestId, controller);
    try {
-      await analysisWarmup?.catch(() => {});
       const prepared = preparedLoad;
       if (!prepared) throw new Error('No prepared map is available for analysis.');
       if (request.run.loadId !== prepared.loadId)
          throw new Error('Analysis run load ID does not match the prepared map.');
       const [{ analyzeChecks }, { workerCheckRegistry }] = await loadAnalysisModules();
+      let nextUpdate = -Infinity;
+      const onProgress = (progress: IAnalysisProgress): void => {
+         if (controller.signal.aborted) return;
+         if (request.progressMode === 'sampled' && progress.completed !== progress.total) {
+            const now = performance.now();
+            if (now < nextUpdate) return;
+            nextUpdate = now + LOADING_PROGRESS_INTERVAL_MS;
+         }
+         workerScope.postMessage({ type: 'progress', requestId: request.requestId, progress });
+      };
       const snapshot = await analyzeChecks(
          {
             contexts: analysisContexts(request, prepared.map),
@@ -805,14 +611,8 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
             scope: request.scope,
             signal: controller.signal,
             batchSize: request.batchSize,
-            onProgress: (progress) => {
-               if (controller.signal.aborted) return;
-               workerScope.postMessage({
-                  type: 'progress',
-                  requestId: request.requestId,
-                  progress,
-               });
-            },
+            onProgress: request.progressMode === 'none' ? undefined : onProgress,
+            includeLocationTimes: true,
          },
          workerCheckRegistry,
       );
@@ -820,7 +620,7 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
          workerScope.postMessage({
             type: 'complete',
             requestId: request.requestId,
-            snapshot: enrichSnapshot(snapshot, prepared.map),
+            snapshot,
          });
    } catch (error) {
       if (!controller.signal.aborted)
@@ -837,10 +637,6 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
 async function handlePreload(request: IMapWorkerPreloadRequest): Promise<void> {
    try {
       await loadAnalysisModules();
-      if (request.warmAnalysis) {
-         analysisWarmup ??= warmAnalysisRuntime();
-         await analysisWarmup;
-      }
       const response: IMapWorkerPreloaded = {
          type: 'preloaded',
          requestId: request.requestId,

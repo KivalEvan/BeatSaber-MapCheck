@@ -3,8 +3,6 @@ import { IObjectContainer, ObjectContainerType } from '../container';
 import type { IBeatmapAudio } from '../container';
 import type { IMapParseOptions } from '../../worker/protocol';
 import {
-   bezierCubic,
-   bezierQuad,
    calculateScore,
    ColorScheme,
    colorFrom,
@@ -31,15 +29,16 @@ import {
    radToDeg,
    resolveGridPosition,
    resolveNoteAngle,
+   sortNoteFn,
+   sortObjectFn,
    TimeProcessor,
    Vector2,
    Vector3,
-   vectorAdd,
    vectorMagnitude,
-   vectorMul,
    vectorSub,
    wrapper,
 } from 'bsmap';
+import { indexTimingForBatch } from '../timingIndex.ts';
 import * as stats from 'bsmap/extensions/stats';
 import * as swing from 'bsmap/extensions/swing';
 import {
@@ -55,7 +54,7 @@ import {
    type IPrecalculatedDraft,
    type PreparedEventBoxGroup,
 } from '../precalculate';
-import { getArcPath, isNoteSwingableRaw } from '../objects';
+import { getArcPathSegments, isNoteSwingableRaw } from '../objects';
 import { DEFAULT_MAP_PARSE_OPTIONS, schemaCheckOptions } from './schemaCheck.ts';
 import type { IMapArchive } from './archive.ts';
 
@@ -230,6 +229,33 @@ function extractLightshowJson(
    return null;
 }
 
+// The loader returns plain wrapper records. Apply the bsmap class sort rules
+// in place while retaining the loaded objects and their custom data.
+function sortLoadedBeatmap({ difficulty, lightshow }: wrapper.IWrapBeatmap): void {
+   difficulty.bpmEvents.sort(sortObjectFn);
+   difficulty.rotationEvents.sort(sortObjectFn);
+   difficulty.colorNotes.sort(sortNoteFn);
+   difficulty.bombNotes.sort(sortNoteFn);
+   difficulty.obstacles.sort(sortObjectFn);
+   difficulty.arcs.sort(sortNoteFn);
+   difficulty.chains.sort(sortNoteFn);
+
+   lightshow.waypoints.sort(sortObjectFn);
+   lightshow.basicEvents.sort(sortObjectFn);
+   lightshow.colorBoostEvents.sort(sortObjectFn);
+   for (const groups of [
+      lightshow.lightColorEventBoxGroups,
+      lightshow.lightRotationEventBoxGroups,
+      lightshow.lightTranslationEventBoxGroups,
+      lightshow.fxEventBoxGroups,
+   ]) {
+      groups.sort(sortObjectFn);
+      for (const group of groups) {
+         for (const box of group.boxes) box.events.sort(sortObjectFn);
+      }
+   }
+}
+
 function loadParsedLightshow(
    parsedLightshow: ParsedLightshow,
    infoDiff: wrapper.IWrapInfoBeatmap,
@@ -239,7 +265,6 @@ function loadParsedLightshow(
    try {
       return loadLightshow(parsedLightshow.json, {
          customDataOwnership: 'transfer',
-         sort: parseOptions.sorting,
          schemaCheck: schemaCheckOptions(parseOptions),
       });
    } catch (err) {
@@ -346,7 +371,6 @@ export function extractBeatmaps(
 
             const data = loadDifficulty(jsonDifficulty, {
                customDataOwnership: 'transfer',
-               sort: parseOptions.sorting,
                schemaCheck: schemaCheckOptions(parseOptions),
             });
             let lightshow = jsonDifficultyVer === 4 ? createBeatmap() : data;
@@ -369,6 +393,7 @@ export function extractBeatmaps(
                }
             }
             data.lightshow = lightshow.lightshow;
+            if (parseOptions.sorting) sortLoadedBeatmap(data);
 
             const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
 
@@ -441,6 +466,7 @@ export function createBeatmapContainer({
    if (version === 4 && audioInfo) {
       timeProcessor.timescale = audioInfo.bpm;
    }
+   const stopIndexingTiming = indexTimingForBatch(timeProcessor);
    let swingAnalysis = swing.info(beatmap, timeProcessor, inputs.characteristic, inputs.difficulty);
    // Remove this correction when bsmap's swing.info subtracts absolute timestamps
    // instead of converting a beat difference, which is incorrect with BPM changes or offsets.
@@ -473,7 +499,7 @@ export function createBeatmapContainer({
    applySnappedAngles(preparedSwing);
 
    const env = inputs.environment;
-   return {
+   const container: IBeatmapContainer = {
       info: infoBeatmap,
       environment: env,
       timeProcessor,
@@ -507,36 +533,25 @@ export function createBeatmapContainer({
       rawVersion: version as 4,
       schemaVersion: resolvedSchemaVersion,
    };
+   stopIndexingTiming?.();
+   return container;
 }
 
 function getNoteContainer(
-   beatmap: PreparedBeatmap,
+   { difficulty }: PreparedBeatmap,
    timeProcessor: TimeProcessor,
 ): IObjectContainer[] {
-   return [
-      ...beatmap.difficulty.colorNotes.map<IObjectContainer>((e) => ({
-         data: e,
-         type: ObjectContainerType.COLOR,
-      })),
-      ...beatmap.difficulty.bombNotes.map<IObjectContainer>((e) => ({
-         data: e,
-         type: ObjectContainerType.BOMB,
-      })),
-      ...beatmap.difficulty.chains.map<IObjectContainer>((e) => ({
-         data: e,
-         type: ObjectContainerType.CHAIN,
-      })),
-      ...beatmap.difficulty.arcs.map<IObjectContainer>((e) => ({
-         data: e,
-         type: ObjectContainerType.ARC,
-      })),
-      ...beatmap.difficulty.chains.flatMap((e) => {
-         return createChainLinks(e, timeProcessor).map<IObjectContainer>((n) => ({
-            data: n,
-            type: ObjectContainerType.LINK,
-         }));
-      }),
-   ].sort((a, b) => a.data.time - b.data.time);
+   const objects: IObjectContainer[] = [];
+   for (const data of difficulty.colorNotes)
+      objects.push({ data, type: ObjectContainerType.COLOR });
+   for (const data of difficulty.bombNotes) objects.push({ data, type: ObjectContainerType.BOMB });
+   for (const data of difficulty.chains) objects.push({ data, type: ObjectContainerType.CHAIN });
+   for (const data of difficulty.arcs) objects.push({ data, type: ObjectContainerType.ARC });
+   for (const chain of difficulty.chains) {
+      for (const data of createChainLinks(chain, timeProcessor))
+         objects.push({ data, type: ObjectContainerType.LINK });
+   }
+   return objects.sort((a, b) => a.data.time - b.data.time);
 }
 
 function precalculateObjects(
@@ -559,78 +574,82 @@ function prepareDifficulty(
 ): PreparedBeatmap['difficulty'] {
    const mod = inputs.mod;
    const applyTime = applyTimeFn(timeProcessor);
-   const applyChroma = applyChromaFn(inputs, version);
-   const colorNotes = difficulty.colorNotes.map((n) =>
-      prepareObject(n, 'note', {
-         ...applyTime(n),
-         ...applyPosition(n, mod, version),
-         ...applyAngle(n, mod, version),
-         ...applyChroma(n),
-      }),
+   const colorFor = colorForNote(inputs, version);
+   const preparePosition = (object: wrapper.IWrapGridObject) => {
+      const data = applyTime(object);
+      applyPosition(data, object, mod, version);
+      return data;
+   };
+   const prepareSaber = (
+      object: wrapper.IWrapColorNote | wrapper.IWrapArc | wrapper.IWrapChain,
+   ) => {
+      const data = preparePosition(object);
+      applyAngle(data, object, mod, version);
+      data[PrecalculateKey.COLOR] = colorFor(object);
+      return data;
+   };
+   const colorNotes = difficulty.colorNotes.map((note) =>
+      prepareObject(note, 'note', prepareSaber(note)),
    );
-   const bombNotes = difficulty.bombNotes.map((n) =>
-      prepareObject(n, 'bomb', {
-         ...applyTime(n),
-         ...applyPosition(n, mod, version),
-      }),
+   const bombNotes = difficulty.bombNotes.map((note) =>
+      prepareObject(note, 'bomb', preparePosition(note)),
    );
-   const obstacles = difficulty.obstacles.map((n) =>
-      prepareObject(n, 'obstacle', {
-         ...applyTime(n),
-         ...applyPosition(n, mod, version),
-      }),
+   const obstacles = difficulty.obstacles.map((obstacle) =>
+      prepareObject(obstacle, 'obstacle', preparePosition(obstacle)),
    );
-   let previousNoteIdx = 0;
+   const notesByTime = new Map<number, PreparedColorNote[]>();
+   for (const { time, tailTime } of difficulty.arcs) {
+      if (!notesByTime.has(time)) notesByTime.set(time, []);
+      if (!notesByTime.has(tailTime)) notesByTime.set(tailTime, []);
+   }
+   if (notesByTime.size) {
+      for (const note of colorNotes) notesByTime.get(note.time)?.push(note);
+   }
+   const attachNotes = (
+      beat: number,
+      color: number,
+      position: Vector2,
+      attached: PreparedColorNote[],
+   ) => {
+      const candidates = notesByTime.get(beat);
+      if (!candidates) return;
+      for (const note of candidates) {
+         // Map accepts NaN keys, but attachments require equal beats and the same saber.
+         if (note.time !== beat || note.color !== color) continue;
+         const notePosition = precalculated(note)[PrecalculateKey.POSITION];
+         if (notePosition[0] === position[0] && notePosition[1] === position[1])
+            attached.push(note);
+      }
+   };
    const arcs = difficulty.arcs.map((n) => {
-      const arc = prepareObject(n, 'arc', {
-         ...applyTime(n),
-         ...applyPosition(n, mod, version),
-         ...applyAngle(n, mod, version),
-         ...applyChroma(n),
-         [PrecalculateKey.HEAD_NOTES]: [],
-         [PrecalculateKey.TAIL_NOTES]: [],
-         [PrecalculateKey.BEZIER_PATH]: [],
-      });
-      for (let j = previousNoteIdx; j < colorNotes.length; j++) {
-         const note = colorNotes[j];
-         if (arc.time > note.time) {
-            previousNoteIdx = j;
-            continue;
-         }
-         if (arc.tailTime < note.time) {
-            break;
-         }
-         if (
-            precalculated(arc)[PrecalculateKey.POSITION][0] ===
-               precalculated(note)[PrecalculateKey.POSITION][0] &&
-            precalculated(arc)[PrecalculateKey.POSITION][1] ===
-               precalculated(note)[PrecalculateKey.POSITION][1] &&
-            note.time === arc.time
-         ) {
-            precalculated(arc)[PrecalculateKey.HEAD_NOTES].push(note);
-         }
-         if (
-            precalculated(arc)[PrecalculateKey.TAIL_POSITION][0] ===
-               precalculated(note)[PrecalculateKey.POSITION][0] &&
-            precalculated(arc)[PrecalculateKey.TAIL_POSITION][1] ===
-               precalculated(note)[PrecalculateKey.POSITION][1] &&
-            note.time === arc.tailTime
-         ) {
-            precalculated(arc)[PrecalculateKey.TAIL_NOTES].push(note);
-         }
+      const data = prepareSaber(n);
+      data[PrecalculateKey.HEAD_NOTES] = [];
+      data[PrecalculateKey.TAIL_NOTES] = [];
+      data[PrecalculateKey.BEZIER_PATH] = [];
+      const arc = prepareObject(n, 'arc', data);
+      if (!(arc.tailTime < arc.time)) {
+         const geometry = precalculated(arc);
+         attachNotes(
+            arc.time,
+            arc.color,
+            geometry[PrecalculateKey.POSITION],
+            geometry[PrecalculateKey.HEAD_NOTES],
+         );
+         attachNotes(
+            arc.tailTime,
+            arc.color,
+            geometry[PrecalculateKey.TAIL_POSITION],
+            geometry[PrecalculateKey.TAIL_NOTES],
+         );
       }
       applyBezier(arc);
       return arc;
    });
-   const chains = difficulty.chains.map((n) =>
-      prepareObject(n, 'chain', {
-         ...applyTime(n),
-         ...applyPosition(n, mod, version),
-         ...applyAngle(n, mod, version),
-         ...applyChroma(n),
-         [PrecalculateKey.CHAIN_LINKS]: [],
-      }),
-   );
+   const chains = difficulty.chains.map((chain) => {
+      const data = prepareSaber(chain);
+      data[PrecalculateKey.CHAIN_LINKS] = [];
+      return prepareObject(chain, 'chain', data);
+   });
    const event = <T extends wrapper.IWrapBaseObject>(n: T) =>
       prepareObject(n, 'event', applyTime(n));
    return Object.assign(difficulty, {
@@ -732,28 +751,23 @@ function applySnappedAngles(
    }
 }
 
+function decodeMappingCoordinate(position: number): number {
+   if (position >= 1000) return position / 1000 - 1;
+   if (position <= -1000) return position / 1000 + 1;
+   return position;
+}
+
 function applyPosition(
+   data: IPrecalculatedDraft,
    object: wrapper.IWrapGridObject & Partial<wrapper.IWrapBaseSlider>,
    mod?: { [key in ModRequirements]?: boolean },
    version?: number,
 ) {
-   const data: Pick<IPrecalculatedDraft, PrecalculateKey.TAIL_POSITION> & {
-      [PrecalculateKey.POSITION]: Vector2;
-   } = {
-      [PrecalculateKey.POSITION]: resolveGridPosition(object),
-   };
+   data[PrecalculateKey.POSITION] = resolveGridPosition(object);
    if (mod?.['Mapping Extensions']) {
       data[PrecalculateKey.POSITION] = [
-         object.posX >= 1000
-            ? object.posX / 1000 - 1
-            : object.posX <= -1000
-              ? object.posX / 1000 + 1
-              : object.posX,
-         object.posY >= 1000
-            ? object.posY / 1000 - 1
-            : object.posY <= -1000
-              ? object.posY / 1000 + 1
-              : object.posY,
+         decodeMappingCoordinate(object.posX),
+         decodeMappingCoordinate(object.posY),
       ];
    }
    if (mod?.['Noodle Extensions']) {
@@ -774,16 +788,8 @@ function applyPosition(
       data[PrecalculateKey.TAIL_POSITION] = [object.tailPosX, object.tailPosY];
       if (mod?.['Mapping Extensions']) {
          data[PrecalculateKey.TAIL_POSITION] = [
-            object.tailPosX >= 1000
-               ? object.tailPosX / 1000 - 1
-               : object.tailPosX <= -1000
-                 ? object.tailPosX / 1000 + 1
-                 : object.tailPosX,
-            object.tailPosY >= 1000
-               ? object.tailPosY / 1000 - 1
-               : object.tailPosY <= -1000
-                 ? object.tailPosY / 1000 + 1
-                 : object.tailPosY,
+            decodeMappingCoordinate(object.tailPosX),
+            decodeMappingCoordinate(object.tailPosY),
          ];
       }
       if (mod?.['Noodle Extensions']) {
@@ -796,21 +802,16 @@ function applyPosition(
          }
       }
    }
-   return data;
 }
 
 function applyAngle(
+   data: IPrecalculatedDraft,
    object: wrapper.IWrapBaseNote & { angleOffset?: number } & Partial<wrapper.IWrapArc>,
    mod?: { [key in ModRequirements]?: boolean },
    version?: number,
 ) {
-   const data: Pick<IPrecalculatedDraft, PrecalculateKey.TAIL_ANGLE> & {
-      [PrecalculateKey.ANGLE]: number;
-      [PrecalculateKey.SNAPPED]: boolean;
-   } = {
-      [PrecalculateKey.ANGLE]: resolveNoteAngle(object.direction) + -(object.angleOffset || 0),
-      [PrecalculateKey.SNAPPED]: false,
-   };
+   data[PrecalculateKey.ANGLE] = resolveNoteAngle(object.direction) + -(object.angleOffset || 0);
+   data[PrecalculateKey.SNAPPED] = false;
    if (object.direction === NoteDirection.ANY) {
       data[PrecalculateKey.ANGLE] += 180;
    }
@@ -843,7 +844,6 @@ function applyAngle(
                : data[PrecalculateKey.TAIL_ANGLE];
       }
    }
-   return data;
 }
 
 function applyTimeFn(timeProcessor: TimeProcessor) {
@@ -868,7 +868,7 @@ function applyTimeFn(timeProcessor: TimeProcessor) {
    };
 }
 
-function applyChromaFn({ colorLeft, colorRight }: PreparationInputs, version?: number) {
+function colorForNote({ colorLeft, colorRight }: PreparationInputs, version?: number) {
    return function (object: wrapper.IWrapBaseNote) {
       let color = null;
       switch (version) {
@@ -879,45 +879,42 @@ function applyChromaFn({ colorLeft, colorRight }: PreparationInputs, version?: n
             color = object.customData.color;
             break;
       }
-      return {
-         [PrecalculateKey.COLOR]:
-            color == null
-               ? object.color === NoteColor.RED
-                  ? colorLeft
-                  : colorRight
-               : colorFrom(color),
-      };
+      return color == null
+         ? object.color === NoteColor.RED
+            ? colorLeft
+            : colorRight
+         : colorFrom(color);
    };
+}
+
+function cubicCoordinate(start: number, first: number, second: number, end: number, t: number) {
+   const initial = lerp(t, start, first);
+   const middle = lerp(t, first, second);
+   const final = lerp(t, second, end);
+   return lerp(t, lerp(t, initial, middle), lerp(t, middle, final));
 }
 
 function applyBezier(arc: PreparedArc) {
    const RESOLUTION = 15;
    const result: Vector3[] = Array(RESOLUTION + 1);
-
-   const bezierPath = getArcPath(arc);
-   const segmentSize = Math.ceil(RESOLUTION / bezierPath.segmentsCount);
-   for (let segmentIndex = 0; segmentIndex < bezierPath.segmentsCount; segmentIndex++) {
-      const points = bezierPath.getPointsInSegment(segmentIndex);
+   const data = precalculated(arc);
+   const startTime = data[PrecalculateKey.SECOND_TIME];
+   const segments = getArcPathSegments(arc);
+   const segmentSize = Math.ceil(RESOLUTION / segments.length);
+   for (const [segmentIndex, [start, first, second, end]] of segments.entries()) {
       for (let i = 0; i < segmentSize; i++) {
-         const index = segmentIndex * segmentSize + i;
-         result[index] = bezierCubic(
-            points[0],
-            points[1],
-            points[2],
-            points[3],
-            i / segmentSize,
-         )[0];
-         result[index][2] += precalculated(arc)[PrecalculateKey.SECOND_TIME];
+         const t = i / segmentSize;
+         result[segmentIndex * segmentSize + i] = [
+            cubicCoordinate(start[0], first[0], second[0], end[0], t),
+            cubicCoordinate(start[1], first[1], second[1], end[1], t),
+            cubicCoordinate(start[2], first[2], second[2], end[2], t) + startTime,
+         ];
       }
    }
-   const endPoint = bezierPath.getPointsInSegment(bezierPath.segmentsCount - 1)[3];
-   result[RESOLUTION] = [
-      endPoint[0],
-      endPoint[1],
-      endPoint[2] + precalculated(arc)[PrecalculateKey.SECOND_TIME],
-   ];
+   const end = segments.at(-1)![3];
+   result[RESOLUTION] = [end[0], end[1], end[2] + startTime];
 
-   precalculated(arc)[PrecalculateKey.BEZIER_PATH] = result;
+   data[PrecalculateKey.BEZIER_PATH] = result;
 }
 
 /**
@@ -933,13 +930,22 @@ export function createChainLinks(chain: PreparedChain, timeProcessor: TimeProces
 
    const mag = vectorMagnitude(p2);
    const f = degToRad(precalculated(chain)[PrecalculateKey.ANGLE] - 90);
-   const p1: Vector2 = vectorMul([Math.cos(f), Math.sin(f)], mag * 0.5);
+   const p1: Vector2 = [Math.cos(f) * mag * 0.5, Math.sin(f) * mag * 0.5];
 
    const result: IChainLink[] = [];
    for (let index = 1; index < chain.sliceCount; index++) {
       const alpha = index / (chain.sliceCount - 1);
-      let [pos, tangent] = bezierQuad([0, 0], p1, p2, alpha * chain.squish);
-      pos = vectorAdd(precalculated(chain)[PrecalculateKey.POSITION], pos);
+      const t = alpha * chain.squish;
+      const n = 1 - t;
+      const head = precalculated(chain)[PrecalculateKey.POSITION];
+      const pos: Vector2 = [
+         head[0] + 2 * n * t * p1[0] + t * t * p2[0],
+         head[1] + 2 * n * t * p1[1] + t * t * p2[1],
+      ];
+      const tangent: Vector2 = [
+         2 * n * p1[0] + 2 * t * (p2[0] - p1[0]),
+         2 * n * p1[1] + 2 * t * (p2[1] - p1[1]),
+      ];
       const linkTime = lerp(alpha, chain.time, chain.tailTime);
       const link = {
          time: linkTime,

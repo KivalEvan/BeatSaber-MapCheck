@@ -9,7 +9,7 @@
       "preview": "vite preview",
       "serve": "vite preview --port 8080",
       "check": "tsc",
-      "test": "vitest --environment jsdom",
+      "test": "vitest",
       "format": "prettier --write ./src && prettier --write ./tests"
    },
    "repository": {

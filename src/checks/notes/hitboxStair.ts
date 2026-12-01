@@ -10,10 +10,9 @@ import {
 } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import * as placement from 'bsmap/extensions/placement';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { hitboxStairDefinition, type IHitboxStairParams } from './hitboxStair.definition';
 
 function isDouble(
@@ -53,7 +52,7 @@ function check(args: ICheckArgs, signal: AbortSignal) {
       const note = notes[i];
       const occupiedSpace = getOccupiedSpace(note);
       if (lastNote[note.color]) {
-         if (swing.next(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
+         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
             lastSpeed[note.color] =
                precalculated(note)[PrecalculateKey.SECOND_TIME] -
                precalculated(lastNote[note.color])[PrecalculateKey.SECOND_TIME];
@@ -130,27 +129,13 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'rank',
-            code: 'hitbox-staircase',
-            label: 'Hitbox staircase',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('rank', 'hitbox-staircase', 'Hitbox staircase', result)]
+      : [];
 }
 
 function getOccupiedSpace(note: PreparedColorNote): Vector2 {
    const angle = precalculated(note)[PrecalculateKey.ANGLE];
    return [-Math.cos(degToRad(angle + 90)), -Math.sin(degToRad(angle + 90))];
 }
-export const hitboxStairExecutor: ICheckExecutor<IHitboxStairParams> = {
-   id: hitboxStairDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(hitboxStairDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const hitboxStairExecutor = createNoteExecutor(hitboxStairDefinition, runLegacy);

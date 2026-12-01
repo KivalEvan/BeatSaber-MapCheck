@@ -1,3 +1,4 @@
+import { EXPECTED_CHECK_IDS } from '../../types/checks/order.ts';
 import type { ISettingsProps } from '../../types/settings.ts';
 import type { IJsonObject, JsonValue } from '../../types/checks/contracts.ts';
 import type { ICheckParameterInput } from './checkPresets.ts';
@@ -41,56 +42,7 @@ const MAIN_TABS = new Set<ISettingsProps['lastVisitedTab']>([
 ]);
 const SHOW_TABS = new Set<ISettingsProps['show']>(['lastVisited', ...MAIN_TABS]);
 const LEGACY_CHECK_ID_MAP: Readonly<Record<string, string>> = Object.freeze(
-   Object.fromEntries(
-      [
-         'aprilFools',
-         'zip',
-         'audio',
-         'coverImage',
-         'previewTime',
-         'progression',
-         'timingDifference',
-         'invalidObject',
-         'outsidePlayable',
-         'hotStart',
-         'outro',
-         'njs',
-         'vnjs',
-         'difficultyLabel',
-         'insufficientLight',
-         'invalidEventBox',
-         'unlitBomb',
-         'oneSaber',
-         'excessiveDouble',
-         'colorCheck',
-         'effectiveBPM',
-         'acceptablePrec',
-         'parity',
-         'varySwing',
-         'slowSlider',
-         'inlineAngle',
-         'shradoAngle',
-         'speedPause',
-         'improperArc',
-         'improperChain',
-         'improperWindow',
-         'hitboxStair',
-         'hitboxReverseStair',
-         'hitboxInline',
-         'hitboxPath',
-         'parallelNotes',
-         'handclap',
-         'hammerHit',
-         'angleOffset',
-         'stackedNote',
-         'doubleDirectional',
-         'visionBlock',
-         'shortObstacle',
-         'centerObstacle',
-         'zeroObstacle',
-         'rankableObstacle',
-      ].map((id) => [id, id]),
-   ),
+   Object.fromEntries(EXPECTED_CHECK_IDS.map((id) => [id, id])),
 );
 
 export interface IStorageLike {
@@ -102,16 +54,6 @@ export interface IStorageLike {
 export interface ISettingsRepositoryState {
    readonly settings: ISettingsProps;
    readonly customChecks: ICheckParameterInput;
-}
-
-interface ISettingsEnvelope {
-   readonly version: number;
-   readonly value: ISettingsProps;
-}
-
-interface IChecksEnvelope {
-   readonly version: number;
-   readonly value: ICheckParameterInput;
 }
 
 function cloneSettings(settings: Readonly<ISettingsProps>): ISettingsProps {
@@ -156,6 +98,10 @@ function isPositiveInteger(value: unknown): value is number {
    return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 
+function isOption<T extends string>(value: unknown, options: ReadonlySet<T>): value is T {
+   return typeof value === 'string' && options.has(value as T);
+}
+
 function validateSettings(value: unknown): ISettingsProps | null {
    if (!isJsonObject(value) || !isNonNegativeInteger(value.version) || !isJsonObject(value.load))
       return null;
@@ -165,21 +111,16 @@ function validateSettings(value: unknown): ISettingsProps | null {
       typeof load.imageCover !== 'boolean' ||
       typeof load.imageContributor !== 'boolean' ||
       typeof value.sorting !== 'boolean' ||
-      typeof value.beatNumbering !== 'string' ||
-      !BEAT_NUMBERING.has(value.beatNumbering as ISettingsProps['beatNumbering']) ||
+      !isOption(value.beatNumbering, BEAT_NUMBERING) ||
       !isPositiveInteger(value.infoRowCount) ||
       !isNonNegativeInteger(value.rounding) ||
       typeof value.dataCheck !== 'boolean' ||
       (value.dataError !== undefined && typeof value.dataError !== 'boolean') ||
       (value.archiveSafetyChecks !== undefined && typeof value.archiveSafetyChecks !== 'boolean') ||
       typeof value.deduplicateTime !== 'boolean' ||
-      typeof value.theme !== 'string' ||
-      !THEMES.has(value.theme as ISettingsProps['theme']) ||
-      typeof value.show !== 'string' ||
-      !SHOW_TABS.has(value.show as ISettingsProps['show']) ||
-      (value.lastVisitedTab !== undefined &&
-         (typeof value.lastVisitedTab !== 'string' ||
-            !MAIN_TABS.has(value.lastVisitedTab as ISettingsProps['lastVisitedTab']))) ||
+      !isOption(value.theme, THEMES) ||
+      !isOption(value.show, SHOW_TABS) ||
+      (value.lastVisitedTab !== undefined && !isOption(value.lastVisitedTab, MAIN_TABS)) ||
       !isJsonObject(checks) ||
       typeof checks.persistent !== 'boolean' ||
       typeof checks.preset !== 'string' ||
@@ -195,23 +136,16 @@ function validateSettings(value: unknown): ISettingsProps | null {
          imageContributor: load.imageContributor,
       },
       sorting: value.sorting,
-      beatNumbering: value.beatNumbering as ISettingsProps['beatNumbering'],
+      beatNumbering: value.beatNumbering,
       infoRowCount: value.infoRowCount,
       rounding: value.rounding,
       dataCheck: value.dataCheck,
-      dataError:
-         typeof value.dataError === 'boolean' ? value.dataError : DEFAULT_SETTINGS.dataError,
-      archiveSafetyChecks:
-         typeof value.archiveSafetyChecks === 'boolean'
-            ? value.archiveSafetyChecks
-            : DEFAULT_SETTINGS.archiveSafetyChecks,
+      dataError: value.dataError ?? DEFAULT_SETTINGS.dataError,
+      archiveSafetyChecks: value.archiveSafetyChecks ?? DEFAULT_SETTINGS.archiveSafetyChecks,
       deduplicateTime: value.deduplicateTime,
-      theme: value.theme as ISettingsProps['theme'],
-      show: value.show as ISettingsProps['show'],
-      lastVisitedTab:
-         value.lastVisitedTab === undefined
-            ? DEFAULT_SETTINGS.lastVisitedTab
-            : (value.lastVisitedTab as ISettingsProps['lastVisitedTab']),
+      theme: value.theme,
+      show: value.show,
+      lastVisitedTab: value.lastVisitedTab ?? DEFAULT_SETTINGS.lastVisitedTab,
       checks: { persistent: checks.persistent, preset: checks.preset },
       aprilFooled: value.aprilFooled,
    };
@@ -219,38 +153,21 @@ function validateSettings(value: unknown): ISettingsProps | null {
 
 function validateChecks(value: unknown, strict = false): ICheckParameterInput | null {
    if (!isJsonObject(value)) return null;
-   const normalizeParams = (params: JsonValue): IJsonObject | null => {
-      if (!isJsonObject(params)) return null;
-      return isJsonObject(params.params) ? params.params : params;
-   };
-   if (
-      strict &&
-      Object.entries(value).some(
-         ([id, params]) =>
-            LEGACY_CHECK_ID_MAP[id] === undefined || normalizeParams(params) === null,
-      )
-   ) {
-      return null;
+   const entries: [string, IJsonObject][] = [];
+   for (const [id, params] of Object.entries(value)) {
+      const checkId = LEGACY_CHECK_ID_MAP[id];
+      if (checkId === undefined || !isJsonObject(params)) {
+         if (strict) return null;
+         continue;
+      }
+      entries.push([checkId, isJsonObject(params.params) ? params.params : params]);
    }
-   return Object.fromEntries(
-      Object.entries(value).flatMap(([id, params]) => {
-         const normalized = normalizeParams(params);
-         return LEGACY_CHECK_ID_MAP[id] !== undefined && normalized !== null
-            ? [[LEGACY_CHECK_ID_MAP[id], normalized]]
-            : [];
-      }),
-   );
+   return Object.fromEntries(entries);
 }
 
-function parseSettingsEnvelope(value: unknown): ISettingsProps | null {
-   if (!isJsonObject(value) || value.version !== SETTINGS_VERSION || !('value' in value))
-      return null;
-   return validateSettings(value.value);
-}
-
-function parseChecksEnvelope(value: unknown): ICheckParameterInput | null {
-   if (!isJsonObject(value) || value.version !== CHECKS_VERSION || !('value' in value)) return null;
-   return validateChecks(value.value, true);
+function parseEnvelope(raw: string | null, version: number): JsonValue | undefined {
+   const envelope = parse(raw);
+   return isJsonObject(envelope) && envelope.version === version ? envelope.value : undefined;
 }
 
 export class SettingsRepository {
@@ -267,11 +184,12 @@ export class SettingsRepository {
    load(): ISettingsRepositoryState {
       const defaults = cloneSettings(DEFAULT_SETTINGS);
       if (!this.storage) return { settings: defaults, customChecks: {} };
-      const storedSettings = parseSettingsEnvelope(
-         parse(this.storage.getItem(SETTINGS_STORAGE_KEY)),
+      const storedSettings = validateSettings(
+         parseEnvelope(this.storage.getItem(SETTINGS_STORAGE_KEY), SETTINGS_VERSION),
       );
-      const storedChecks = parseChecksEnvelope(
-         parse(this.storage.getItem(CUSTOM_CHECKS_STORAGE_KEY)),
+      const storedChecks = validateChecks(
+         parseEnvelope(this.storage.getItem(CUSTOM_CHECKS_STORAGE_KEY), CHECKS_VERSION),
+         true,
       );
       const settings =
          storedSettings ??
@@ -284,25 +202,29 @@ export class SettingsRepository {
 
       try {
          if (!storedSettings || !storedChecks) {
-            this.writeSettings(settings);
-            this.writeChecks(customChecks);
+            this.writeEnvelope(SETTINGS_STORAGE_KEY, SETTINGS_VERSION, settings);
+            this.writeEnvelope(CUSTOM_CHECKS_STORAGE_KEY, CHECKS_VERSION, customChecks);
          }
          this.storage.removeItem(LEGACY_SETTINGS_STORAGE_KEY);
          this.storage.removeItem(LEGACY_CHECKS_STORAGE_KEY);
       } catch {
-         return { settings, customChecks };
+         // Keep the loaded values available when migration cannot be saved.
       }
       return { settings, customChecks };
    }
 
    saveSettings(settings: ISettingsProps): ISettingsProps {
       const validated = validateSettings(settings) ?? cloneSettings(DEFAULT_SETTINGS);
-      this.writeSettings(validated);
+      this.writeEnvelope(SETTINGS_STORAGE_KEY, SETTINGS_VERSION, validated);
       return validated;
    }
 
    saveCustomChecks(customChecks: ICheckParameterInput): void {
-      this.writeChecks(validateChecks(customChecks) ?? {});
+      this.writeEnvelope(
+         CUSTOM_CHECKS_STORAGE_KEY,
+         CHECKS_VERSION,
+         validateChecks(customChecks) ?? {},
+      );
    }
 
    clear(): void {
@@ -312,17 +234,11 @@ export class SettingsRepository {
       this.storage?.removeItem(LEGACY_CHECKS_STORAGE_KEY);
    }
 
-   private writeSettings(settings: ISettingsProps): void {
-      this.storage?.setItem(
-         SETTINGS_STORAGE_KEY,
-         JSON.stringify({ version: SETTINGS_VERSION, value: settings } satisfies ISettingsEnvelope),
-      );
-   }
-
-   private writeChecks(customChecks: ICheckParameterInput): void {
-      this.storage?.setItem(
-         CUSTOM_CHECKS_STORAGE_KEY,
-         JSON.stringify({ version: CHECKS_VERSION, value: customChecks } satisfies IChecksEnvelope),
-      );
+   private writeEnvelope(
+      key: string,
+      version: number,
+      value: ISettingsProps | ICheckParameterInput,
+   ): void {
+      this.storage?.setItem(key, JSON.stringify({ version, value }));
    }
 }

@@ -138,7 +138,7 @@ export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
       if (!duration) return [];
       const difficulty = context.beatmap.data.difficulty;
       const lightshow = context.beatmap.data.lightshow;
-      const before: readonly [string, Source, readonly TimedObject[]][] = [
+      const sources: readonly [string, Source, readonly TimedObject[]][] = [
          ['Note', 'colorNote', difficulty.colorNotes],
          ['Bomb', 'bombNote', difficulty.bombNotes],
          ['Obstacle', 'obstacle', difficulty.obstacles],
@@ -166,34 +166,16 @@ export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
          ],
          ['FX Event Box Group', 'fxEventBoxGroup', lightshow.fxEventBoxGroups],
       ];
-      const after: readonly [string, Source, readonly TimedObject[]][] = [
-         ...before.slice(0, 10),
-         [
-            'Light Color Event Box Group',
-            'lightColorEventBoxGroup',
-            lightshow.lightColorEventBoxGroups,
-         ],
-         [
-            'Light Rotation Event Box Group',
-            'lightRotationEventBoxGroup',
-            lightshow.lightRotationEventBoxGroups,
-         ],
-         [
-            'Light Translation Event Box Group',
-            'lightTranslationEventBoxGroup',
-            lightshow.lightTranslationEventBoxGroups,
-         ],
-         ['FX Event', 'fxEventBoxGroup', lightshow.fxEventBoxGroups],
-      ];
       const results: ICheckResult[] = [];
-      for (const [tag, source, objects] of before) {
+      for (const [tag, source, objects] of sources) {
          if (signal.aborted) return [];
          const result = objectBeforeTime(tag, source, objects, signal);
          if (result) results.push(result);
       }
-      for (const [tag, source, objects] of after) {
+      for (const [tag, source, objects] of sources) {
          if (signal.aborted) return [];
-         const result = objectAfterTime(tag, source, objects, duration, signal);
+         const afterTag = source === 'fxEventBoxGroup' ? 'FX Event' : tag;
+         const result = objectAfterTime(afterTag, source, objects, duration, signal);
          if (result) results.push(result);
       }
       for (const [tag, source, groups] of [

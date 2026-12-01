@@ -1,21 +1,8 @@
 import { For, createMemo, createSignal } from 'solid-js';
-import { ObjectContainerType } from '../../../beatmap/container.ts';
-import type { INoteStatsDto } from '../../../worker/protocol.ts';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { Selectors, Value } from './StatsTableRows.tsx';
 import { useStatsModel } from './statsModel.ts';
 
-const NOTE_DIRECTION_ANY = 8;
-
-type INoteData = INoteStatsDto['data'];
-
-const countX = (notes: readonly INoteData[], x: number) =>
-   notes.filter((note) => note.posX === x).length;
-const countY = (notes: readonly INoteData[], y: number) =>
-   notes.filter((note) => note.posY === y).length;
-const countXY = (notes: readonly INoteData[], x: number, y: number) =>
-   notes.filter((note) => note.posX === x && note.posY === y).length;
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(min, value), max);
 const round = (value: number, decimals = 0) => {
    const factor = 10 ** decimals;
    return Math.round(value * factor) / factor;
@@ -48,60 +35,50 @@ export function StatsNotesColumn() {
       blue: true,
    });
    const filtered = (options: Record<string, boolean>) =>
-      (model().current?.beatmap?.noteContainer ?? []).filter((entry) => {
-         const color = entry.data.color;
-         return (
-            (options.note || entry.type !== ObjectContainerType.COLOR) &&
-            (options.arc || entry.type !== ObjectContainerType.ARC) &&
-            (options.chain ||
-               (entry.type !== ObjectContainerType.CHAIN &&
-                  entry.type !== ObjectContainerType.LINK)) &&
-            (options.bomb || entry.type !== ObjectContainerType.BOMB) &&
-            (options.red || color !== 0) &&
-            (options.blue || color !== 1)
-         );
-      });
+      (model().current?.beatmap?.noteDistributions ?? []).filter(
+         ({ type, color }) => options[type] && (color === undefined || options[color]),
+      );
    const placementData = createMemo(() => {
-      const notes = filtered(placement()).map((entry) => entry.data);
-      const divisor = notes.length || 1;
-      const rows = [
-         { y: 2, label: 'Top' },
-         { y: 1, label: 'Middle' },
-         { y: 0, label: 'Bottom' },
-      ].map((row) => ({
-         label: row.label,
-         percentage: round((countY(notes, row.y) / divisor) * 100, 1),
-         cells: [0, 1, 2, 3].map((x) => {
-            const count = countXY(notes, x, row.y);
-            return { count, percentage: round((count / divisor) * 100, 1) };
-         }),
-      }));
-      const maximum = Math.max(1, ...rows.flatMap((row) => row.cells.map((cell) => cell.count)));
+      const counts = Array.from({ length: 3 }, () => [0, 0, 0, 0]);
+      const rows = [0, 0, 0];
+      const lanes = [0, 0, 0, 0];
+      let total = 0;
+      for (const group of filtered(placement())) {
+         total += group.total;
+         for (const [row, positions] of group.positions.entries()) {
+            rows[row] += group.rows[row];
+            for (const [lane, count] of positions.entries()) counts[row][lane] += count;
+         }
+         for (const [lane, count] of group.lanes.entries()) lanes[lane] += count;
+      }
+      const percentage = (count: number) => round((count / (total || 1)) * 100, 1);
+      const maximum = Math.max(1, ...counts.flat());
       return {
-         total: notes.length,
-         rows: rows.map((row) => ({
-            ...row,
-            cells: row.cells.map((cell) => ({ ...cell, intensity: cell.count / maximum })),
+         total,
+         rows: [
+            { y: 2, label: 'Top' },
+            { y: 1, label: 'Middle' },
+            { y: 0, label: 'Bottom' },
+         ].map(({ y, label }) => ({
+            label,
+            percentage: percentage(rows[y]),
+            cells: counts[y].map((count) => ({
+               count,
+               percentage: percentage(count),
+               intensity: count / maximum,
+            })),
          })),
-         lanes: [0, 1, 2, 3].map((x) => round((countX(notes, x) / divisor) * 100, 1)),
+         lanes: lanes.map(percentage),
       };
    });
    const angleData = createMemo(() => {
       const buckets = Array<number>(9).fill(0);
-      const notes = filtered(angle())
-         .filter((entry) => entry.type !== ObjectContainerType.BOMB)
-         .map((entry) => entry.data);
-      for (const note of notes) {
-         const roundedAngle = Math.round(Number(note.angle) / 45);
-         const bucket =
-            note.direction === NOTE_DIRECTION_ANY
-               ? 8
-               : Number.isFinite(roundedAngle)
-                 ? ((roundedAngle % 8) + 8) % 8
-                 : clamp(roundedAngle, 0, 7);
-         buckets[bucket]++;
+      let total = 0;
+      for (const group of filtered(angle())) {
+         total += group.total;
+         for (const [index, count] of group.angles.entries()) buckets[index] += count;
       }
-      const divisor = notes.length || 1;
+      const divisor = total || 1;
       const maximum = Math.max(1, ...buckets);
       const directions = [
          [
@@ -121,7 +98,7 @@ export function StatsNotesColumn() {
          ],
       ];
       return {
-         total: notes.length,
+         total,
          rows: directions.map((row) =>
             row.map((direction) => ({
                ...direction,

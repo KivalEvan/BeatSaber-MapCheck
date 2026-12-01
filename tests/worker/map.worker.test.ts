@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IAnalysisRequest } from '../../src/checks/analysisService';
@@ -5,9 +7,11 @@ import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerComplete,
    IAnalysisWorkerError,
+   IAnalysisWorkerProgress,
    IAnalysisWorkerRequest,
 } from '../../src/worker/analysisProtocol';
 import type {
+   IMapWorkerAudio,
    IMapWorkerError,
    IMapWorkerLoadRequest,
    IMapWorkerRequest,
@@ -299,6 +303,244 @@ describe('map worker lifecycle', () => {
       ).toBe(false);
    });
 
+   it.each(['Map/', 'Map Pack 日本語/'])(
+      'loads resources relative to the selected Info folder %s',
+      async (folder) => {
+         harness = await createWorkerHarness();
+         const source = unzipSync(new Uint8Array(archiveFor('Nested', [7, 8, 9])));
+         for (const [filename, seconds] of [
+            ['Info.dat', 3],
+            ['info.json', 5],
+         ] as const) {
+            const timing = (duration: number) =>
+               strToU8(
+                  JSON.stringify({
+                     _songFrequency: 44100,
+                     _songSampleCount: duration * 44100,
+                     _regions: [
+                        {
+                           _startBeat: 0,
+                           _endBeat: 2,
+                           _startSampleIndex: 0,
+                           _endSampleIndex: 44100,
+                        },
+                     ],
+                  }),
+               );
+            const correct = {
+               [folder + filename]: source['Info.dat'],
+               [folder + 'Easy.dat']: source['Easy.dat'],
+               [folder + 'Nested.ogg']: source['Nested.ogg'],
+               [folder + 'BPMInfo.dat']: timing(seconds),
+            };
+            // A same-name root resource must not shadow a file declared by nested Info.
+            const decoys = {
+               'Easy.dat': strToU8('{"version":"3.0.0"}'),
+               'Nested.ogg': Uint8Array.of(1),
+               'BPMInfo.dat': timing(7),
+            };
+            for (const decoysFirst of [false, true]) {
+               const archive = zipSync(
+                  decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
+               );
+               const requestId = `${filename}-${decoysFirst}`;
+               harness.dispatch(
+                  loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
+               );
+               const response = await harness.waitFor(
+                  (message): message is MapWorkerResponse =>
+                     responseFor(requestId)(message) &&
+                     (message.type === 'prepared' || message.type === 'error'),
+               );
+               expect(
+                  response,
+                  response.type === 'error' ? response.error.message : requestId,
+               ).toMatchObject({
+                  type: 'prepared',
+                  data: {
+                     nested: true,
+                     audioInfo: { duration: seconds, bpm: [{ time: 0, bpm: 120 }] },
+                     beatmaps: [{ statsValues: { 'stats__table-settings-version': '2.0.0' } }],
+                  },
+               });
+               const audio = harness.messages
+                  .map(({ message }) => message)
+                  .find(
+                     (message): message is IMapWorkerAudio =>
+                        responseFor(requestId)(message) && message.type === 'audio',
+                  );
+               expect(audio && [...new Uint8Array(audio.audio)]).toEqual([7, 8, 9]);
+            }
+         }
+      },
+   );
+
+   it.each(['', 'First/'])(
+      'keeps canonical Info precedence when the first candidate is in %s',
+      async (preferredFolder) => {
+         harness = await createWorkerHarness();
+         const preferred = unzipSync(new Uint8Array(archiveFor('Preferred')));
+         const other = unzipSync(new Uint8Array(archiveFor('Other')));
+         const entries = (files: Record<string, Uint8Array>, folder: string) =>
+            Object.fromEntries(Object.entries(files).map(([path, file]) => [folder + path, file]));
+         const preferredFiles = {
+            [preferredFolder + 'info.json']: other['Info.dat'],
+            ...entries(preferred, preferredFolder),
+         };
+         const otherFiles = entries(other, 'Other/');
+         for (const otherFirst of [false, true]) {
+            const archive = zipSync(
+               otherFirst
+                  ? { ...otherFiles, ...preferredFiles }
+                  : { ...preferredFiles, ...otherFiles },
+            );
+            const requestId = String(otherFirst);
+            harness.dispatch(
+               loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
+            );
+            const response = await harness.waitFor(
+               (message): message is MapWorkerResponse =>
+                  responseFor(requestId)(message) &&
+                  (message.type === 'prepared' || message.type === 'error'),
+            );
+            expect(response).toMatchObject({
+               type: 'prepared',
+               data: {
+                  nested: Boolean(preferredFolder),
+                  info: { song: { title: otherFirst && preferredFolder ? 'Other' : 'Preferred' } },
+               },
+            });
+         }
+      },
+   );
+
+   it.each([
+      ['Map/', 'Lightshow.dat', 'AudioData.dat', 2],
+      ['Map Pack 日本語/', 'Lighting/Lights.dat', 'Timing/AudioData.dat', 3],
+   ] as const)(
+      'uses v4 lightshow and audio timing sidecars from %s',
+      async (folder, lightshowDataFilename, audioDataFilename, eventCount) => {
+         harness = await createWorkerHarness();
+         const bytes = (value: unknown) => strToU8(JSON.stringify(value));
+         const info = {
+            version: '4.0.0',
+            song: { title: 'Nested v4', author: 'Map Check' },
+            audio: { bpm: 120, songFilename: 'song.ogg', audioDataFilename },
+            environmentNames: ['DefaultEnvironment'],
+            difficultyBeatmaps: [
+               {
+                  characteristic: 'Standard',
+                  difficulty: 'Easy',
+                  beatmapDataFilename: 'Easy.dat',
+                  lightshowDataFilename,
+                  noteJumpMovementSpeed: 10,
+               },
+            ],
+         };
+         const lightshow = (count: number) =>
+            bytes({
+               version: '4.0.0',
+               basicEvents: Array.from({ length: count }, (_, index) => ({ b: 2 + index, i: 0 })),
+               basicEventsData: [{ t: 0, i: 1, f: 1 }],
+            });
+         const audioData = (seconds: number) =>
+            bytes({
+               songFrequency: 44100,
+               songSampleCount: seconds * 44100,
+               bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
+            });
+         const correct = {
+            [folder + 'Info.dat']: bytes(info),
+            [folder + 'Easy.dat']: bytes({
+               version: '4.0.0',
+               colorNotes: [{ b: 2, i: 0 }],
+               colorNotesData: [{ c: 0, x: 0, y: 0, d: 1 }],
+            }),
+            [folder + 'song.ogg']: Uint8Array.of(1),
+            [folder + lightshowDataFilename]: lightshow(eventCount),
+            [folder + audioDataFilename]: audioData(8),
+         };
+         const decoys = {
+            [lightshowDataFilename]: lightshow(1),
+            [audioDataFilename]: audioData(10),
+         };
+         for (const decoysFirst of [false, true]) {
+            const archive = zipSync(
+               decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
+            );
+            const requestId = String(decoysFirst);
+            harness.dispatch(
+               loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
+            );
+            const response = await harness.waitFor(
+               (message): message is MapWorkerResponse =>
+                  responseFor(requestId)(message) &&
+                  (message.type === 'prepared' || message.type === 'error'),
+            );
+            expect(response).toMatchObject({
+               type: 'prepared',
+               data: {
+                  nested: true,
+                  audioInfo: { duration: 8, bpm: [{ time: 0, bpm: 120 }] },
+                  beatmaps: [{ stats: { basicEvents: { 0: { total: eventCount } } } }],
+               },
+            });
+         }
+      },
+   );
+
+   it.each(['Info.dat', 'info.dat', 'Info.json', 'info.json'])(
+      'keeps the authored version as the first Information summary field in %s',
+      async (filename) => {
+         harness = await createWorkerHarness();
+
+         for (const version of ['2.0.0', '2.1.0', '4.0.0', '4.0.1']) {
+            const source = unzipSync(new Uint8Array(archiveFor('Versioned')));
+            const legacyInfo = JSON.parse(strFromU8(source['Info.dat']));
+            const info = version.startsWith('2.')
+               ? { ...legacyInfo, _version: version }
+               : {
+                    version,
+                    song: { title: 'Versioned', author: 'Map Check' },
+                    audio: { bpm: 120, songFilename: 'Versioned.ogg' },
+                    environmentNames: ['DefaultEnvironment'],
+                    difficultyBeatmaps: [
+                       {
+                          characteristic: 'Standard',
+                          difficulty: 'Easy',
+                          beatmapDataFilename: 'Easy.dat',
+                          noteJumpMovementSpeed: 10,
+                       },
+                    ],
+                 };
+            const prefix = filename.endsWith('.json') ? 'Map/' : '';
+            const archive = zipSync({
+               [prefix + filename]: strToU8(JSON.stringify(info)),
+               [prefix + 'Easy.dat']: source['Easy.dat'],
+               [prefix + 'Versioned.ogg']: source['Versioned.ogg'],
+            });
+            harness.dispatch(loadRequest(version, version, archive.slice().buffer as ArrayBuffer));
+            const load = await harness.waitFor(
+               (message): message is MapWorkerResponse =>
+                  responseFor(version)(message) &&
+                  (message.type === 'prepared' || message.type === 'error'),
+            );
+            expect(load.type).toBe('prepared');
+
+            const requestId = `info-${version}`;
+            harness.dispatch(informationRequest(requestId));
+            const response = await harness.waitFor(responseFor(requestId));
+            expect(response).toMatchObject({ type: 'information' });
+            if (response.type !== 'information') throw new Error('Information request failed.');
+            expect(response.data.summary?.fields[0]).toEqual({
+               id: 'info__info-version',
+               label: 'Info version',
+               values: [{ value: version }],
+            });
+         }
+      },
+   );
+
    it('selects loaded difficulties after a lenient partial load while retaining original Info for checks', async () => {
       const snapshot: IAnalysisSnapshot = {
          loadId: 'partial-load',
@@ -393,6 +635,85 @@ describe('map worker lifecycle', () => {
          },
       });
    });
+
+   it.each(['1.5.0', '2.0.0', '3.0.0', '3.1.0'])(
+      'uses the selected source order for gameplay indices in %s',
+      async (version) => {
+         harness = await createWorkerHarness();
+         const source = unzipSync(new Uint8Array(archiveFor('Unsorted')));
+
+         for (const start of [1, 8, 16]) {
+            const authored = [
+               { beat: start + 2, lane: 2 },
+               { beat: start, lane: 3 },
+               { beat: start, lane: 0 },
+               { beat: start + 1, lane: 1 },
+            ];
+            const chart =
+               version.startsWith('1.') || version.startsWith('2.')
+                  ? {
+                       _version: version,
+                       _notes: authored.map(({ beat, lane }) => ({
+                          _time: beat,
+                          _lineIndex: lane,
+                          _lineLayer: 0,
+                          _type: 0,
+                          _cutDirection: 0,
+                       })),
+                       _obstacles: [],
+                       _events: [],
+                    }
+                  : {
+                       version,
+                       colorNotes: authored.map(({ beat, lane }) => ({
+                          b: beat,
+                          x: lane,
+                          y: 0,
+                          c: 0,
+                          d: 0,
+                          a: 0,
+                       })),
+                    };
+            source['Easy.dat'] = strToU8(JSON.stringify(chart));
+            const archive = zipSync(source);
+            for (const sorting of [false, true]) {
+               const loadId = `load-${start}-${sorting}`;
+               const request = loadRequest(loadId, loadId, archive.slice().buffer as ArrayBuffer);
+               request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, sorting } };
+               harness.dispatch(request);
+               const load = await harness.waitFor(
+                  (message): message is MapWorkerResponse =>
+                     responseFor(loadId)(message) &&
+                     (message.type === 'prepared' || message.type === 'error'),
+               );
+               expect(load.type).toBe('prepared');
+
+               const requestId = `snapshot-${start}-${sorting}`;
+               harness.dispatch({
+                  type: 'gameplaySnapshot',
+                  requestId,
+                  loadId,
+                  selection: { characteristic: 'Standard', difficulty: 'Easy' },
+               });
+               const response = await harness.waitFor(responseFor(requestId));
+               expect(response.type).toBe('gameplaySnapshot');
+               if (response.type !== 'gameplaySnapshot')
+                  throw new Error('Snapshot request failed.');
+               const expected = sorting
+                  ? [authored[2], authored[1], authored[3], authored[0]]
+                  : authored;
+               expect(
+                  response.snapshot.objects.map(({ kind, index, beat, fields }) => ({
+                     kind,
+                     index,
+                     beat,
+                     lane: fields.posX,
+                  })),
+               ).toEqual(expected.map((note, index) => ({ kind: 'note', index, ...note })));
+            }
+         }
+      },
+   );
 
    it('suppresses an older load error after a newer load is prepared', async () => {
       const oldLoad = delayLoad('Old Error', 'old load failed');
@@ -500,6 +821,58 @@ describe('map worker lifecycle', () => {
       expect(complete.snapshot).toEqual(snapshot);
       expect(analysisRequests).toHaveLength(1);
       expect(analysisRequests[0]?.contexts[0]?.run.loadId).toBe('analysis-load');
+   });
+
+   it('samples loading progress and keeps full progress available to other subscribers', async () => {
+      const clock = vi.spyOn(performance, 'now');
+      vi.doMock('../../src/checks/analysisService.ts', () => ({
+         analyzeChecks: async (request: IAnalysisRequest): Promise<IAnalysisSnapshot> => {
+            const run = request.contexts[0].run;
+            const times = [0, 1, 32, 33, 34];
+            for (const [index, time] of times.entries()) {
+               clock.mockReturnValue(time);
+               request.onProgress?.({
+                  ...run,
+                  contextIndex: 0,
+                  target: 'general',
+                  status: 'completed',
+                  completed: index + 1,
+                  total: times.length,
+                  checkId: 'test',
+               });
+            }
+            return { ...run, general: [], difficulties: [], failures: [] };
+         },
+      }));
+      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+
+      harness = await createWorkerHarness();
+      harness.dispatch(
+         loadRequest('progress-load-request', 'progress-load', archiveFor('Progress')),
+      );
+      await harness.waitFor(preparedFor('progress-load-request'));
+      for (const [progressMode, expected] of [
+         [undefined, [1, 2, 3, 4, 5]],
+         ['sampled', [1, 3, 5]],
+         ['none', []],
+      ] as const) {
+         const requestId = `progress-${progressMode}`;
+         harness.dispatch({ ...analysisRequest(requestId, 'progress-load'), progressMode });
+         await harness.waitFor(
+            (message): message is IAnalysisWorkerComplete =>
+               isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
+               message.requestId === requestId,
+         );
+         const isProgress = isMessageOfType<IAnalysisWorkerProgress>('progress');
+         const actual = harness.messages
+            .map(({ message }) => message)
+            .filter(
+               (message): message is IAnalysisWorkerProgress =>
+                  isProgress(message) && message.requestId === requestId,
+            )
+            .map((message) => message.progress.completed);
+         expect(actual).toEqual(expected);
+      }
    });
 
    it('aborts active analysis when a new load starts without stale analysis responses', async () => {

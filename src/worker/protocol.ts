@@ -28,27 +28,21 @@ export interface IBeatmapDisplayStatsDto {
    readonly fxEventBoxGroups: IBeatmapContainer['stats']['fxEventBoxGroups'];
 }
 
-/**
- * Display-only note fields; the complete prepared object graph stays in the worker.
- * Positions use chart-grid coordinates; color and direction retain their source values.
- * Angle is the prepared cut angle in degrees. Color, direction and angle are undefined for bombs.
- * Nonfinite numbers are retained for malformed objects.
- */
-export interface INoteStatsDto {
-   readonly type: IBeatmapContainer['noteContainer'][number]['type'];
-   readonly data: {
-      readonly posX: number;
-      readonly posY: number;
-      readonly color?: number;
-      readonly direction?: number;
-      readonly angle?: number;
-   };
+/** One count group per object type and saber color, with chain heads and links grouped together. */
+export interface INoteDistribution {
+   readonly type: 'note' | 'bomb' | 'arc' | 'chain';
+   readonly color?: 'red' | 'blue';
+   readonly total: number;
+   readonly positions: readonly (readonly number[])[];
+   readonly rows: readonly number[];
+   readonly lanes: readonly number[];
+   readonly angles: readonly number[];
 }
 
 export interface IBeatmapDto {
    readonly info: IBeatmapContainer['info'];
    readonly timeProcessor: ITimeProcessorDto;
-   readonly noteContainer: readonly INoteStatsDto[];
+   readonly noteDistributions: readonly INoteDistribution[];
    readonly stats: IBeatmapDisplayStatsDto;
    readonly statsValues: Readonly<Record<string, string>>;
    readonly statsNoteCount: number;
@@ -90,7 +84,6 @@ export interface IMapWorkerInformationRequest extends IInformationRequest {
 export interface IMapWorkerPreloadRequest {
    readonly type: 'preload';
    readonly requestId: string;
-   readonly warmAnalysis?: boolean;
 }
 
 export interface IMapWorkerGameplaySnapshotRequest extends IGameplaySnapshotRequest {

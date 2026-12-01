@@ -230,3 +230,75 @@ it('accepts narrow synthetic geometry without claiming full preparation', () => 
       precalculated(point)[Key.SECOND_TIME];
    }
 });
+
+it('associates arc endpoints without changing unsorted note order or identity', () => {
+   const head = createColorNote({ time: 1, posX: 0, posY: 0, color: 0 });
+   const duplicateHead = createColorNote({ time: 1, posX: 0, posY: 0, color: 0 });
+   const otherPosition = createColorNote({ time: 1, posX: 3, posY: 2, color: 0 });
+   const tail = createColorNote({ time: 2, posX: 1, posY: 1, color: 0 });
+   const late = createColorNote({ time: 10, posX: 3, posY: 2, color: 1 });
+   const otherSaber = createColorNote({ time: 1, posX: 0, posY: 0, color: 1 });
+   const notes = [late, head, otherPosition, tail, duplicateHead, otherSaber];
+   const arc = createArc({
+      time: 1,
+      tailTime: 2,
+      posX: 0,
+      posY: 0,
+      tailPosX: 1,
+      tailPosY: 1,
+      color: 0,
+   });
+   const map = createBeatmap({ version: 3 });
+   map.difficulty.colorNotes = notes;
+   map.difficulty.arcs = [arc];
+   const container = createBeatmapContainer({
+      info: createInfo({ audio: { bpm: 120 } }),
+      infoBeatmap: createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert' }),
+      beatmap: map,
+      version: 3,
+   });
+   const prepared = container.data.difficulty;
+   prepared.colorNotes.forEach((note, index) => expect(note).toBe(notes[index]));
+   expect(prepared.arcs[0]).toBe(arc);
+   const endpoints = precalculated(prepared.arcs[0]);
+   expect(endpoints[Key.HEAD_NOTES]).toHaveLength(2);
+   expect(endpoints[Key.HEAD_NOTES][0]).toBe(head);
+   expect(endpoints[Key.HEAD_NOTES][1]).toBe(duplicateHead);
+   expect(endpoints[Key.TAIL_NOTES]).toHaveLength(1);
+   expect(endpoints[Key.TAIL_NOTES][0]).toBe(tail);
+});
+
+it('associates earlier arc endpoints after preparing a later arc without reordering arcs', () => {
+   const notes = [1, 2, 5, 6].map((time) => createColorNote({ time, posX: 1, posY: 1, color: 0 }));
+   const arcs = [5, 1].map((time) =>
+      createArc({
+         time,
+         tailTime: time + 1,
+         posX: 1,
+         posY: 1,
+         tailPosX: 1,
+         tailPosY: 1,
+         color: 0,
+      }),
+   );
+   const map = createBeatmap({ version: 3 });
+   map.difficulty.colorNotes = notes;
+   map.difficulty.arcs = arcs;
+   const container = createBeatmapContainer({
+      info: createInfo({ audio: { bpm: 120 } }),
+      infoBeatmap: createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert' }),
+      beatmap: map,
+      version: 3,
+   });
+   const prepared = container.data.difficulty;
+   prepared.colorNotes.forEach((note, index) => expect(note).toBe(notes[index]));
+   prepared.arcs.forEach((arc, index) => {
+      expect(arc).toBe(arcs[index]);
+      const endpoints = precalculated(arc);
+      expect(endpoints[Key.HEAD_NOTES]).toHaveLength(1);
+      expect(endpoints[Key.TAIL_NOTES]).toHaveLength(1);
+      const noteIndex = index === 0 ? 2 : 0;
+      expect(endpoints[Key.HEAD_NOTES][0]).toBe(notes[noteIndex]);
+      expect(endpoints[Key.TAIL_NOTES][0]).toBe(notes[noteIndex + 1]);
+   });
+});

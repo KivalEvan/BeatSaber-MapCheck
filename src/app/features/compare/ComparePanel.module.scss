@@ -1,5 +1,10 @@
 @use '../../../styles/formControls' as controls;
 
+// Let the results pager stick to the viewport while the page scrolls.
+:global(#panel__compare) {
+   overflow: visible;
+}
+
 .compare {
    width: 100%;
    max-width: 92rem;
@@ -117,24 +122,20 @@
    &__filters &__field {
       flex: 0 1 14rem;
    }
-   &__results--paginated {
-      padding-bottom: 4.5rem;
-   }
    &__pagination {
-      position: fixed;
+      position: sticky;
       z-index: 25;
       bottom: max(1rem, env(safe-area-inset-bottom));
-      left: 50%;
       width: max-content;
       max-width: calc(100% - 2rem);
       flex-wrap: nowrap;
       justify-content: space-between;
       padding: 0.5rem 0.75rem;
+      margin: 0.75rem auto 0;
       border: 1px solid var(--shell-border);
       background: var(--shell-surface);
       font-size: var(--type-support);
       font-variant-numeric: tabular-nums;
-      transform: translateX(-50%);
 
       span {
          min-width: 4rem;

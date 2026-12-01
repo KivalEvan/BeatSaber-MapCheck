@@ -20,23 +20,17 @@ export function createBookmarkSet(
    difficulty: string,
    color: string,
 ): IBookmarkSetDto {
-   return {
-      name: 'Map Check Auto-generated',
-      difficulty,
-      characteristic,
-      color,
-      bookmarks: results
-         .flatMap((result) =>
-            (result.locations ?? [])
-               .filter((location) => location.bookmark !== false)
-               .map((location) => ({
-                  beat: location.beat,
-                  label: richTextLabel(result) || result.checkId,
-                  text: '' as const,
-               })),
-         )
-         .toSorted((left, right) => left.beat - right.beat),
-   };
+   const bookmarks: IBookmarkElementDto[] = [];
+   results.forEach((result) => {
+      let label: string | undefined;
+      result.locations?.forEach((location) => {
+         if (location.bookmark === false) return;
+         label ??= richTextLabel(result) || result.checkId;
+         bookmarks.push({ beat: location.beat, label, text: '' });
+      });
+   });
+   bookmarks.sort((left, right) => left.beat - right.beat);
+   return { name: 'Map Check Auto-generated', difficulty, characteristic, color, bookmarks };
 }
 
 export function richTextLabel(result: ICheckResult): string {

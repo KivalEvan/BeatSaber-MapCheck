@@ -3,8 +3,7 @@ import { IObjectContainerBomb, ObjectContainerType } from '../../beatmap/contain
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection, wrapper } from 'bsmap';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { hammerHitDefinition, type IHammerHitParams } from './hammerHit.definition';
 
 function checkLegacy(args: ICheckArgs, signal: AbortSignal) {
@@ -151,22 +150,6 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'error',
-            code: 'hammer-hit',
-            label: 'Hammer hit',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length ? [timedNoteResult('error', 'hammer-hit', 'Hammer hit', result)] : [];
 }
-export const hammerHitExecutor: ICheckExecutor<IHammerHitParams> = {
-   id: hammerHitDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(hammerHitDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const hammerHitExecutor = createNoteExecutor(hammerHitDefinition, runLegacy);

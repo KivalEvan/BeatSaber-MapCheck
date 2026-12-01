@@ -1,9 +1,8 @@
 import { isSlantedWindow, NoteColor, NoteDirection, wrapper } from 'bsmap';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { improperWindowDefinition, type IImproperWindowParams } from './improperWindow.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
@@ -22,7 +21,7 @@ function check(args: ICheckArgs, signal: AbortSignal) {
       }
       const note = noteContainer[i].data as wrapper.IWrapColorNote;
       if (lastNote[note.color]) {
-         if (swing.next(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
+         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
             lastNote[note.color] = note;
             swingNoteArray[note.color] = [];
          } else if (
@@ -49,22 +48,8 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'error',
-            code: 'improper-window-snap',
-            label: 'Improper window snap',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('error', 'improper-window-snap', 'Improper window snap', result)]
+      : [];
 }
-export const improperWindowExecutor: ICheckExecutor<IImproperWindowParams> = {
-   id: improperWindowDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(improperWindowDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const improperWindowExecutor = createNoteExecutor(improperWindowDefinition, runLegacy);

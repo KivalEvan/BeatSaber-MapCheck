@@ -26,6 +26,7 @@ function offlineWorkerAssetsPlugin() {
 }
 
 export default defineConfig(({ command }) => ({
+   test: { environment: 'node' },
    plugins: [
       solid(),
       VitePWA({

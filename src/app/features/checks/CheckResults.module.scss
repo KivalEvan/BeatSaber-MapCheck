@@ -178,6 +178,8 @@
    }
 
    &-hidden {
+      // Preserve separators in copied text without laying out an inline box for each.
+      display: contents;
       color: transparent;
       font-size: 0;
    }

@@ -22,6 +22,8 @@ export function OfflineSection() {
    });
 
    const prepare = () => {
+      const current = state();
+      if (current !== 'available' && current !== 'ready') return;
       setError(null);
       setState('preparing');
       void prepareOfflineAssets().then(
@@ -90,9 +92,8 @@ export function OfflineSection() {
             <button
                class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
                type="button"
-               disabled={
-                  state() === 'checking' || state() === 'preparing' || state() === 'unavailable'
-               }
+               disabled={state() === 'checking' || state() === 'unavailable'}
+               aria-disabled={state() === 'preparing' || undefined}
                onClick={prepare}
             >
                {state() === 'preparing'
@@ -102,11 +103,13 @@ export function OfflineSection() {
                     : 'Prepare'}
             </button>
             <div role="status">
-               {state() === 'ready'
-                  ? 'Map loading and checks are available offline.'
-                  : state() === 'unavailable'
-                    ? 'Offline preparation is unavailable in this browser.'
-                    : ''}
+               {state() === 'preparing'
+                  ? 'Downloading offline assets…'
+                  : state() === 'ready'
+                    ? 'Map loading and checks are available offline.'
+                    : state() === 'unavailable'
+                      ? 'Offline preparation is unavailable in this browser.'
+                      : ''}
             </div>
             <Show when={error()}>
                {(message) => (

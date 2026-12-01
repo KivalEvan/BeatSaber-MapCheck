@@ -1,5 +1,4 @@
 import {
-   BezierPath,
    degToRad,
    EnvironmentName,
    EventKind,
@@ -87,10 +86,10 @@ export function isNoteSwingableRaw(
    );
 }
 
-// straight from source because idk
-// what the hell they did there to be different from standard implementation
-/** Returns an arc path using prepared grid positions, angles in degrees, and times in seconds. */
-export function getArcPath(arc: PreparedArc): BezierPath {
+type ArcPathSegment = readonly [Vector3, Vector3, Vector3, Vector3];
+
+/** Returns cubic segments in prepared grid coordinates and relative seconds. */
+export function getArcPathSegments(arc: PreparedArc): ArcPathSegment[] {
    const controlPointDistancePerSqrtNotesDistance = 3.5;
    const midAnchorOffset = 3.5;
    const midControlPointZModifier = 0.15;
@@ -98,122 +97,94 @@ export function getArcPath(arc: PreparedArc): BezierPath {
    const midControlPointXModifier = 0.25;
    const noteSize = 0.5;
 
-   const bezierPath = new BezierPath();
+   const data = precalculated(arc);
    const size = 0.45 * noteSize * 0.5;
-   const zTime =
-      precalculated(arc)[PrecalculateKey.TAIL_SECOND_TIME] -
-      precalculated(arc)[PrecalculateKey.SECOND_TIME];
-   const f = degToRad(precalculated(arc)[PrecalculateKey.ANGLE]);
-   const f2 = degToRad(precalculated(arc)[PrecalculateKey.TAIL_ANGLE]);
+   const zTime = data[PrecalculateKey.TAIL_SECOND_TIME] - data[PrecalculateKey.SECOND_TIME];
+   const f = degToRad(data[PrecalculateKey.ANGLE]);
+   const f2 = degToRad(data[PrecalculateKey.TAIL_ANGLE]);
    const headDirection: Vector2 = [Math.sin(f), 0 - Math.cos(f)];
    const tailDirection: Vector2 = [Math.sin(f2), 0 - Math.cos(f2)];
    let initialAnchor: Vector2 = vectorMul(headDirection, size);
    let endAnchor: Vector2 = vectorMul(vectorMul(tailDirection, size), -1);
-   if (!precalculated(arc)[PrecalculateKey.HEAD_NOTES].length) {
+   if (!data[PrecalculateKey.HEAD_NOTES].length) {
       initialAnchor = vectorMul(initialAnchor, 0.1);
    }
-   if (!precalculated(arc)[PrecalculateKey.TAIL_NOTES].length) {
+   if (!data[PrecalculateKey.TAIL_NOTES].length) {
       endAnchor = vectorMul(endAnchor, 0.1);
    }
 
    const initialPoint: Vector3 = [
-      precalculated(arc)[PrecalculateKey.POSITION][0] + initialAnchor[0],
-      precalculated(arc)[PrecalculateKey.POSITION][1] + initialAnchor[1],
+      data[PrecalculateKey.POSITION][0] + initialAnchor[0],
+      data[PrecalculateKey.POSITION][1] + initialAnchor[1],
       size,
    ];
    const endPoint: Vector3 = [
-      precalculated(arc)[PrecalculateKey.TAIL_POSITION][0] + endAnchor[0],
-      precalculated(arc)[PrecalculateKey.TAIL_POSITION][1] + endAnchor[1],
+      data[PrecalculateKey.TAIL_POSITION][0] + endAnchor[0],
+      data[PrecalculateKey.TAIL_POSITION][1] + endAnchor[1],
       zTime + size,
    ];
 
-   let midPoint: Vector3 = vectorMul(vectorAdd(initialPoint, endPoint), 0.5);
-   let rads = 0;
-   let allowMidAnchor =
-      nearEqual(
-         lowestDifferenceMod(
-            precalculated(arc)[PrecalculateKey.ANGLE],
-            precalculated(arc)[PrecalculateKey.TAIL_ANGLE],
-            180,
-         ),
-         0,
-      ) &&
-      precalculated(arc)[PrecalculateKey.POSITION][0] ===
-         precalculated(arc)[PrecalculateKey.TAIL_POSITION][0];
-   if (allowMidAnchor) {
-      if (arc.midAnchor == SliderMidAnchorMode.CLOCKWISE) {
-         rads = -Math.PI / 2;
-      } else if (arc.midAnchor == SliderMidAnchorMode.COUNTER_CLOCKWISE) {
-         rads = Math.PI / 2;
-      } else {
-         allowMidAnchor = false;
-      }
-   }
-   const midAnchor: Vector3 = [...vectorRotate(headDirection, rads), 0];
-   midPoint = vectorAdd(midPoint, vectorMul(midAnchor, midAnchorOffset));
-
-   const anchorList = [];
-   anchorList.push(initialPoint);
-   if (allowMidAnchor) {
-      anchorList.push(midPoint);
-   }
-   anchorList.push(endPoint);
-   bezierPath.updateByAnchorPoints(anchorList);
-
    const initialDirection: Vector3 = vectorMul(
-      cutDirectionToControlPointPosition(arc.direction, precalculated(arc)[PrecalculateKey.ANGLE]),
+      cutDirectionToControlPointPosition(arc.direction, data[PrecalculateKey.ANGLE]),
       controlPointDistancePerSqrtNotesDistance * arc.lengthMultiplier,
    );
    const endDirection: Vector3 = vectorMul(
       vectorMul(
-         cutDirectionToControlPointPosition(
-            arc.tailDirection,
-            precalculated(arc)[PrecalculateKey.TAIL_ANGLE],
-         ),
+         cutDirectionToControlPointPosition(arc.tailDirection, data[PrecalculateKey.TAIL_ANGLE]),
          controlPointDistancePerSqrtNotesDistance * arc.tailLengthMultiplier,
       ),
       -1,
    );
-   let initialVector: Vector3 = vectorAdd(initialPoint, initialDirection);
-   let endVector: Vector3 = vectorAdd(endPoint, endDirection);
-   if (allowMidAnchor) {
-      const midPoint1: Vector3 = vectorSub(initialVector, midPoint);
-      const midPoint2: Vector3 = vectorSub(endVector, midPoint);
-      const zOffset = (Math.abs(midPoint1[2]) + Math.abs(midPoint2[2])) * midControlPointZModifier;
-      const yOffset = (Math.abs(midPoint1[1]) + Math.abs(midPoint2[1])) * midControlPointYModifier;
-      const xOffset = (Math.abs(midPoint1[0]) + Math.abs(midPoint2[0])) * midControlPointXModifier;
-      let yStart = yOffset;
-      let yEnd = 0 - yOffset;
-      if (initialVector[1] < endVector[1]) {
-         yStart = 0 - yStart;
-         yEnd = 0 - yEnd;
-      }
-      if (nearEqual(initialVector[1], endVector[1])) {
-         yStart = 0;
-         yEnd = 0;
-      }
-      let xStart = xOffset;
-      let xEnd = 0 - xOffset;
-      if (initialVector[0] < endVector[0]) {
-         xStart = 0 - xStart;
-         xEnd = 0 - xEnd;
-      }
-      if (nearEqual(initialVector[0], endVector[0])) {
-         xStart = 0;
-         xEnd = 0;
-      }
-      const midVector1: Vector3 = vectorAdd(midPoint, [xStart, yStart, 0 - zOffset]);
-      const midVector2: Vector3 = vectorAdd(midPoint, [xEnd, yEnd, zOffset]);
+   const initialVector: Vector3 = vectorAdd(initialPoint, initialDirection);
+   const endVector: Vector3 = vectorAdd(endPoint, endDirection);
+   const allowMidAnchor =
+      (arc.midAnchor == SliderMidAnchorMode.CLOCKWISE ||
+         arc.midAnchor == SliderMidAnchorMode.COUNTER_CLOCKWISE) &&
+      data[PrecalculateKey.POSITION][0] === data[PrecalculateKey.TAIL_POSITION][0] &&
+      nearEqual(
+         lowestDifferenceMod(data[PrecalculateKey.ANGLE], data[PrecalculateKey.TAIL_ANGLE], 180),
+         0,
+      );
+   if (!allowMidAnchor) return [[initialPoint, initialVector, endVector, endPoint]];
 
-      bezierPath.updateControlPoints([initialVector, midVector1, midVector2, endVector]);
-      bezierPath.setAnchorNormalAngle(2, 0);
-   } else {
-      bezierPath.updateControlPoints([initialVector, endVector]);
+   const rotation = arc.midAnchor == SliderMidAnchorMode.CLOCKWISE ? -Math.PI / 2 : Math.PI / 2;
+   const midAnchor: Vector3 = [...vectorRotate(headDirection, rotation), 0];
+   const midPoint = vectorAdd(
+      vectorMul(vectorAdd(initialPoint, endPoint), 0.5),
+      vectorMul(midAnchor, midAnchorOffset),
+   );
+   const midPoint1: Vector3 = vectorSub(initialVector, midPoint);
+   const midPoint2: Vector3 = vectorSub(endVector, midPoint);
+   const zOffset = (Math.abs(midPoint1[2]) + Math.abs(midPoint2[2])) * midControlPointZModifier;
+   const yOffset = (Math.abs(midPoint1[1]) + Math.abs(midPoint2[1])) * midControlPointYModifier;
+   const xOffset = (Math.abs(midPoint1[0]) + Math.abs(midPoint2[0])) * midControlPointXModifier;
+   let yStart = yOffset;
+   let yEnd = 0 - yOffset;
+   if (initialVector[1] < endVector[1]) {
+      yStart = 0 - yStart;
+      yEnd = 0 - yEnd;
    }
-   bezierPath.setAnchorNormalAngle(0, 0);
-   bezierPath.setAnchorNormalAngle(1, 0);
+   if (nearEqual(initialVector[1], endVector[1])) {
+      yStart = 0;
+      yEnd = 0;
+   }
+   let xStart = xOffset;
+   let xEnd = 0 - xOffset;
+   if (initialVector[0] < endVector[0]) {
+      xStart = 0 - xStart;
+      xEnd = 0 - xEnd;
+   }
+   if (nearEqual(initialVector[0], endVector[0])) {
+      xStart = 0;
+      xEnd = 0;
+   }
+   const midVector1: Vector3 = vectorAdd(midPoint, [xStart, yStart, 0 - zOffset]);
+   const midVector2: Vector3 = vectorAdd(midPoint, [xEnd, yEnd, zOffset]);
 
-   return bezierPath;
+   return [
+      [initialPoint, initialVector, midVector1, midPoint],
+      [midPoint, midVector2, endVector, endPoint],
+   ];
 }
 
 export function cutDirectionToControlPointPosition(cutDirection: number, angle: number): Vector3 {

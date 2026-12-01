@@ -2,10 +2,9 @@ import { NoteColor, NoteDirection, NoteDirectionAngle, PosX, PosY, wrapper } fro
 import { ICheckArgs, IBeatmapContainer } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
 import * as placement from 'bsmap/extensions/placement';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import {
    doubleDirectionalDefinition,
    type IDoubleDirectionalParams,
@@ -28,7 +27,7 @@ function check(beatmapItem: IBeatmapContainer, signal: AbortSignal) {
       const note = noteContainer[i];
       if (note.type === ObjectContainerType.COLOR && lastNote[note.data.color]) {
          if (
-            swing.next(
+            nextNoteSwing(
                note.data,
                lastNote[note.data.color],
                timeProcessor,
@@ -108,28 +107,8 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args.beatmap, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'warning',
-            code: 'double-directional',
-            label: 'Double-directional',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('warning', 'double-directional', 'Double-directional', result)]
+      : [];
 }
-export const doubleDirectionalExecutor: ICheckExecutor<IDoubleDirectionalParams> = {
-   id: doubleDirectionalDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(
-         doubleDirectionalDefinition.id,
-         context,
-         params,
-         signal,
-         runLegacy,
-      );
-   },
-};
+export const doubleDirectionalExecutor = createNoteExecutor(doubleDirectionalDefinition, runLegacy);

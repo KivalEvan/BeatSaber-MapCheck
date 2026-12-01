@@ -1,5 +1,6 @@
-import type { ICheckDefinition, IJsonObject } from '../../types/checks/contracts';
-import { CheckInputOrder, CheckOutputOrder } from '../../types/checks/order';
+import { toggleControl } from '../../types/checks/controls';
+import type { IJsonObject } from '../../types/checks/contracts';
+import { defineCheck } from '../../types/checks/order';
 
 export interface IAngleOffsetParams extends IJsonObject {
    readonly enabled: boolean;
@@ -9,16 +10,12 @@ export interface IAngleOffsetParams extends IJsonObject {
    readonly 'Ignore Snap': boolean;
 }
 
-export const angleOffsetDefinition: ICheckDefinition<IAngleOffsetParams> = {
+export const angleOffsetDefinition = defineCheck<IAngleOffsetParams>({
    id: 'angleOffset',
    version: 1,
    category: 'note',
    title: 'Angle Offset',
    description: 'Check for unusual angle offset including for rankable criteria.',
-   order: {
-      input: CheckInputOrder.NOTES_ANGLE_OFFSET,
-      output: CheckOutputOrder.NOTES_ANGLE_OFFSET,
-   },
    defaults: {
       enabled: false,
       Unrankable: false,
@@ -31,44 +28,29 @@ export const angleOffsetDefinition: ICheckDefinition<IAngleOffsetParams> = {
          type: 'group',
          label: '',
          controls: [
-            {
-               type: 'toggle',
-               key: 'enabled',
-               label: 'Angle Offset',
+            toggleControl('enabled', 'Angle Offset', {
                description: 'Check for unusual angle offset including for rankable criteria.',
-            },
+            }),
             {
                type: 'group',
                label: '',
                container: 'list',
                controls: [
-                  {
-                     type: 'toggle',
-                     key: 'Unrankable',
-                     label: 'Unrankable',
+                  toggleControl('Unrankable', 'Unrankable', {
                      description: 'Check for Unrankable angle offset.',
-                  },
-                  {
-                     type: 'toggle',
-                     key: 'Negative',
-                     label: 'Negative',
+                  }),
+                  toggleControl('Negative', 'Negative', {
                      description: 'Check for Negative angle offset.',
-                  },
-                  {
-                     type: 'toggle',
-                     key: 'Excess',
-                     label: 'Excess',
+                  }),
+                  toggleControl('Excess', 'Excess', {
                      description: 'Check for Excess angle offset.',
-                  },
-                  {
-                     type: 'toggle',
-                     key: 'Ignore Snap',
-                     label: 'Ignore Snap',
+                  }),
+                  toggleControl('Ignore Snap', 'Ignore Snap', {
                      description: 'Check for Ignore Snap angle offset.',
-                  },
+                  }),
                ],
             },
          ],
       },
    ],
-};
+});

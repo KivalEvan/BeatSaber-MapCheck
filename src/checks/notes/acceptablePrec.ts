@@ -1,8 +1,7 @@
 import { sortObjectFn } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { acceptablePrecDefinition, type IAcceptablePrecParams } from './acceptablePrec.definition';
 
 export function runLegacy(
@@ -20,20 +19,7 @@ export function runLegacy(
          result.push(note);
    }
    return result.length
-      ? [
-           {
-              severity: 'warning',
-              code: 'off-beat-precision',
-              label: 'Off-beat precision',
-              kind: 'time',
-              values: result,
-           },
-        ]
+      ? [timedNoteResult('warning', 'off-beat-precision', 'Off-beat precision', result)]
       : [];
 }
-export const acceptablePrecExecutor: ICheckExecutor<IAcceptablePrecParams> = {
-   id: acceptablePrecDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(acceptablePrecDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const acceptablePrecExecutor = createNoteExecutor(acceptablePrecDefinition, runLegacy);

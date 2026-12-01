@@ -51,7 +51,7 @@ const UNZIP_OUTPUT_CHUNK_SIZE = 64 * 1024;
 let crcSlices: Uint32Array | undefined;
 
 function createCrcSlices(): Uint32Array {
-   const tables = new Uint32Array(4 * 256);
+   const tables = new Uint32Array(8 * 256);
    for (let index = 0; index < 256; index++) {
       let crc = index;
       for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
@@ -66,19 +66,21 @@ function createCrcSlices(): Uint32Array {
 
 function updateCrc(crc: number, chunk: Uint8Array): number {
    const tables = (crcSlices ??= createCrcSlices());
+   const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
    let index = 0;
-   // Slicing by four removes the byte-by-byte dependency without changing the CRC.
-   for (; index + 4 <= chunk.length; index += 4) {
-      crc ^=
-         chunk[index]! |
-         (chunk[index + 1]! << 8) |
-         (chunk[index + 2]! << 16) |
-         (chunk[index + 3]! << 24);
+   // Slicing by eight removes the byte-by-byte dependency without changing the CRC.
+   for (; index + 8 <= chunk.length; index += 8) {
+      crc ^= view.getUint32(index, true);
+      const next = view.getUint32(index + 4, true);
       crc =
-         tables[768 + (crc & 255)]! ^
-         tables[512 + ((crc >>> 8) & 255)]! ^
-         tables[256 + ((crc >>> 16) & 255)]! ^
-         tables[crc >>> 24]!;
+         tables[1792 + (crc & 255)]! ^
+         tables[1536 + ((crc >>> 8) & 255)]! ^
+         tables[1280 + ((crc >>> 16) & 255)]! ^
+         tables[1024 + (crc >>> 24)]! ^
+         tables[768 + (next & 255)]! ^
+         tables[512 + ((next >>> 8) & 255)]! ^
+         tables[256 + ((next >>> 16) & 255)]! ^
+         tables[next >>> 24]!;
    }
    for (; index < chunk.length; index++) {
       crc = (crc >>> 8) ^ tables[(crc ^ chunk[index]!) & 255]!;
@@ -136,7 +138,7 @@ function toError(error: unknown, message: string): Error {
    return error instanceof Error ? error : new Error(message);
 }
 
-function isInfoFile(path: string): boolean {
+export function isInfoFile(path: string): boolean {
    const segments = path.split('/');
    return (
       segments.length <= 2 &&

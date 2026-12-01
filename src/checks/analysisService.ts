@@ -1,3 +1,4 @@
+import { indexTimingForBatch } from '../beatmap/timingIndex.ts';
 import type {
    IAnalysisFailure,
    IAnalysisProgress,
@@ -12,7 +13,6 @@ import type {
    IJsonObject,
 } from '../types/checks/contracts';
 
-const DEFAULT_BATCH_SIZE = 64;
 const DEFAULT_BATCH_DURATION_MS = 32;
 
 export interface IAnalysisRequest {
@@ -22,6 +22,8 @@ export interface IAnalysisRequest {
    readonly signal: AbortSignal;
    readonly onProgress?: (progress: IAnalysisProgress) => void;
    readonly batchSize?: number;
+   /** Writes display times during the worker's result copy. */
+   readonly includeLocationTimes?: boolean;
 }
 
 export interface IAnalysisCheck {
@@ -37,9 +39,13 @@ export interface IAnalysisRegistry {
 
 interface IPlannedCheck {
    readonly check: IAnalysisCheck;
-   readonly context: CheckContext;
-   readonly contextIndex: number;
    readonly params: ICheckParameterSnapshot[string];
+}
+
+interface IPlannedContext {
+   readonly context: CheckContext;
+   readonly checks: readonly IPlannedCheck[];
+   readonly results: ICheckResult[];
 }
 
 type ICheckOutcome =
@@ -152,39 +158,30 @@ function isAbortError(error: unknown): boolean {
 }
 
 function planChecks(
-   contexts: readonly CheckContext[],
-   parameters: ICheckParameterSnapshot,
+   { contexts, parameters, scope }: IAnalysisRequest,
    registry: IAnalysisRegistry,
-): IPlannedCheck[] {
-   const planned: IPlannedCheck[] = [];
-   for (const [contextIndex, context] of contexts.entries()) {
-      for (const check of registry.checks) {
-         const params = parameters[check.id];
-         if (!params?.enabled) continue;
-         if (context.target !== check.target) continue;
-         planned.push({ check, context, contextIndex, params });
-      }
+): IPlannedContext[] {
+   const checksByTarget: Record<CheckContext['target'], IPlannedCheck[]> = {
+      general: [],
+      difficulty: [],
+   };
+   const target = scope === 'general' ? 'general' : 'difficulty';
+   for (const check of registry.checks) {
+      if (scope !== 'initial' && check.target !== target) continue;
+      const params = parameters[check.id];
+      if (params?.enabled) checksByTarget[check.target].push({ check, params });
    }
-   return planned;
+   return contexts.map((context) => ({
+      context,
+      checks: checksByTarget[context.target],
+      results: [],
+   }));
 }
 
-function serializeFailure(error: unknown, planned: IPlannedCheck): IAnalysisFailure {
-   if (error instanceof Error) {
-      return {
-         checkId: planned.check.id,
-         contextIndex: planned.contextIndex,
-         target: planned.context.target,
-         name: error.name,
-         message: error.message,
-      };
-   }
-   return {
-      checkId: planned.check.id,
-      contextIndex: planned.contextIndex,
-      target: planned.context.target,
-      name: 'Error',
-      message: String(error),
-   };
+function describeFailure(error: unknown): Pick<IAnalysisFailure, 'name' | 'message'> {
+   return error instanceof Error
+      ? { name: error.name, message: error.message }
+      : { name: 'Error', message: String(error) };
 }
 
 function difficultySnapshot(
@@ -200,6 +197,7 @@ function difficultySnapshot(
 }
 
 type IAnalysisRichTextPart = ICheckResult['message'][number];
+type ILocationTiming = CheckContext['allDifficulties'][number]['timeProcessor'];
 
 function cloneAndFreezeRichTextGraph(
    value: object,
@@ -253,7 +251,7 @@ function cloneAndFreezeNumbers(numbers: readonly number[]): readonly number[] {
    return Object.freeze([...numbers]);
 }
 
-function cloneAndFreezeLocation(location: ILocationRef): ILocationRef {
+function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming): ILocationRef {
    const clone = {
       source: location.source,
       index: location.index,
@@ -264,32 +262,30 @@ function cloneAndFreezeLocation(location: ILocationRef): ILocationRef {
       beat: number;
       seconds?: number;
       bookmark?: boolean;
+      adjustedBeat?: number;
    };
    if (location.seconds !== undefined) clone.seconds = location.seconds;
    if (location.bookmark !== undefined) clone.bookmark = location.bookmark;
+   if (timing) {
+      clone.adjustedBeat = timing.adjustTime(clone.beat);
+      clone.seconds ??= timing.toRealTime(clone.beat);
+   }
    return Object.freeze(clone);
 }
 
-function cloneAndFreezeLocations(locations: readonly ILocationRef[]): readonly ILocationRef[] {
-   return Object.freeze(locations.map(cloneAndFreezeLocation));
-}
-
-function cloneAndFreezeGroupLocation(location: IGroupLocationRef): IGroupLocationRef {
+function cloneAndFreezeGroupLocation(
+   location: IGroupLocationRef,
+   timing?: ILocationTiming,
+): IGroupLocationRef {
    return Object.freeze({
-      group: cloneAndFreezeLocation(location.group),
+      group: cloneAndFreezeLocation(location.group, timing),
       groupId: location.groupId,
       boxIndex: location.boxIndex,
-      item: cloneAndFreezeLocation(location.item),
+      item: cloneAndFreezeLocation(location.item, timing),
    });
 }
 
-function cloneAndFreezeGroupLocations(
-   locations: readonly IGroupLocationRef[],
-): readonly IGroupLocationRef[] {
-   return Object.freeze(locations.map(cloneAndFreezeGroupLocation));
-}
-
-function cloneAndFreezeResult(result: ICheckResult): ICheckResult {
+function cloneAndFreezeResult(result: ICheckResult, timing?: ILocationTiming): ICheckResult {
    const clone = {
       id: result.id,
       checkId: result.checkId,
@@ -307,30 +303,59 @@ function cloneAndFreezeResult(result: ICheckResult): ICheckResult {
    if (result.severity !== undefined) clone.severity = result.severity;
    clone.message = cloneAndFreezeRichText(result.message);
    if (result.numbers !== undefined) clone.numbers = cloneAndFreezeNumbers(result.numbers);
-   if (result.locations !== undefined) clone.locations = cloneAndFreezeLocations(result.locations);
+   if (result.locations !== undefined)
+      clone.locations = Object.freeze(
+         result.locations.map((location) => cloneAndFreezeLocation(location, timing)),
+      );
    if (result.groupLocations !== undefined)
-      clone.groupLocations = cloneAndFreezeGroupLocations(result.groupLocations);
+      clone.groupLocations = Object.freeze(
+         result.groupLocations.map((location) => cloneAndFreezeGroupLocation(location, timing)),
+      );
    return Object.freeze(clone);
 }
 
-function cloneAndFreezeResults(results: readonly ICheckResult[]): readonly ICheckResult[] {
-   return Object.freeze(results.map(cloneAndFreezeResult));
-}
-
-function cloneAndFreezeDifficulty(
-   difficulty: IDifficultyAnalysisSnapshot,
-): IDifficultyAnalysisSnapshot {
-   return Object.freeze({
-      characteristic: difficulty.characteristic,
-      difficulty: difficulty.difficulty,
-      results: cloneAndFreezeResults(difficulty.results),
-   });
+function cloneAndFreezeResults(
+   results: readonly ICheckResult[],
+   timing?: ILocationTiming,
+): readonly ICheckResult[] {
+   const stopIndexingTiming =
+      timing &&
+      results.some(({ locations, groupLocations }) => locations?.length || groupLocations?.length)
+         ? indexTimingForBatch(timing)
+         : undefined;
+   try {
+      return Object.freeze(results.map((result) => cloneAndFreezeResult(result, timing)));
+   } finally {
+      stopIndexingTiming?.();
+   }
 }
 
 function cloneAndFreezeDifficulties(
    difficulties: readonly IDifficultyAnalysisSnapshot[],
+   timedBeatmaps?: CheckContext['allDifficulties'],
 ): readonly IDifficultyAnalysisSnapshot[] {
-   return Object.freeze(difficulties.map(cloneAndFreezeDifficulty));
+   const difficultyKey = (characteristic: string, difficulty: string) =>
+      JSON.stringify([characteristic, difficulty]);
+   const timings =
+      timedBeatmaps &&
+      new Map<string, ILocationTiming>(
+         timedBeatmaps.map(({ info, timeProcessor }) => [
+            difficultyKey(info.characteristic, info.difficulty),
+            timeProcessor,
+         ]),
+      );
+   return Object.freeze(
+      difficulties.map(({ characteristic, difficulty, results }) =>
+         Object.freeze({
+            characteristic,
+            difficulty,
+            results: cloneAndFreezeResults(
+               results,
+               timings?.get(difficultyKey(characteristic, difficulty)),
+            ),
+         }),
+      ),
+   );
 }
 
 function cloneAndFreezeFailure(failure: IAnalysisFailure): IAnalysisFailure {
@@ -349,13 +374,16 @@ function cloneAndFreezeFailures(
    return Object.freeze(failures.map(cloneAndFreezeFailure));
 }
 
-function freezeSnapshot(snapshot: IAnalysisSnapshot): IAnalysisSnapshot {
+function freezeSnapshot(
+   snapshot: IAnalysisSnapshot,
+   timedBeatmaps?: CheckContext['allDifficulties'],
+): IAnalysisSnapshot {
    return Object.freeze({
       loadId: snapshot.loadId,
       runId: snapshot.runId,
       scope: snapshot.scope,
       general: cloneAndFreezeResults(snapshot.general),
-      difficulties: cloneAndFreezeDifficulties(snapshot.difficulties),
+      difficulties: cloneAndFreezeDifficulties(snapshot.difficulties, timedBeatmaps),
       failures: cloneAndFreezeFailures(snapshot.failures),
    });
 }
@@ -367,101 +395,105 @@ export async function analyzeChecks(
    throwIfAborted(request.signal);
    validateContexts(request);
 
-   const planned = planChecks(request.contexts, request.parameters, registry);
-   const resultsByContext = request.contexts.map(() => [] as ICheckResult[]);
+   const planned = planChecks(request, registry);
+   const total = planned.reduce((sum, { checks }) => sum + checks.length, 0);
    const failures: IAnalysisFailure[] = [];
    const difficultyOutcomes = new Map<IAnalysisCheck, WeakMap<object, ICheckOutcome>>();
-   const batchSize = request.batchSize ?? DEFAULT_BATCH_SIZE;
-   if (!Number.isInteger(batchSize) || batchSize < 1)
+   const batchSize = request.batchSize;
+   if (batchSize !== undefined && (!Number.isInteger(batchSize) || batchSize < 1))
       throw new Error('Batch size must be a positive integer.');
 
    let batchStarted = performance.now();
-   for (let index = 0; index < planned.length; index++) {
-      throwIfAborted(request.signal);
-      const current = planned[index];
-      let status: IAnalysisProgress['status'] = 'completed';
-      let outcome: ICheckOutcome | undefined;
-      let outcomeCache: WeakMap<object, ICheckOutcome> | undefined;
-      let difficultyData: object | undefined;
-      if (current.context.target === 'difficulty') {
-         difficultyData = current.context.beatmap.data;
-         outcomeCache = difficultyOutcomes.get(current.check);
-         if (!outcomeCache) {
-            outcomeCache = new WeakMap<object, ICheckOutcome>();
-            difficultyOutcomes.set(current.check, outcomeCache);
-         }
-         outcome = outcomeCache.get(difficultyData);
-      }
-      const hasCachedOutcome = outcome !== undefined;
-      if (!outcome) {
-         try {
-            const results = await current.check.executor.run(
-               current.context,
-               current.params,
-               request.signal,
-            );
-            throwIfAborted(request.signal);
-            resultsByContext[current.contextIndex].push(...results);
-            outcome = { status: 'completed', results };
-         } catch (error) {
-            if (isAbortError(error)) throw error;
-            throwIfAborted(request.signal);
-            const failure = serializeFailure(error, current);
-            outcome = { status: 'failed', name: failure.name, message: failure.message };
-         }
-         if (outcomeCache && difficultyData) outcomeCache.set(difficultyData, outcome);
-      }
-      throwIfAborted(request.signal);
-      if (outcome.status === 'completed') {
-         if (hasCachedOutcome) resultsByContext[current.contextIndex].push(...outcome.results);
-      } else {
-         failures.push({
-            checkId: current.check.id,
-            contextIndex: current.contextIndex,
-            target: current.context.target,
-            name: outcome.name,
-            message: outcome.message,
-         });
-         status = 'failed';
-      }
-
-      request.onProgress?.({
-         loadId: current.context.run.loadId,
-         runId: current.context.run.runId,
-         scope: request.scope,
-         completed: index + 1,
-         total: planned.length,
-         checkId: current.check.id,
-         contextIndex: current.contextIndex,
-         target: current.context.target,
-         status,
-      });
-
-      if (
-         ((index + 1) % batchSize === 0 ||
-            performance.now() - batchStarted >= DEFAULT_BATCH_DURATION_MS) &&
-         index + 1 < planned.length
-      ) {
-         await yieldToEventLoop();
+   let completed = 0;
+   for (const [contextIndex, { context, checks, results }] of planned.entries()) {
+      for (const { check, params } of checks) {
          throwIfAborted(request.signal);
-         batchStarted = performance.now();
+         let status: IAnalysisProgress['status'] = 'completed';
+         let outcome: ICheckOutcome | undefined;
+         let outcomeCache: WeakMap<object, ICheckOutcome> | undefined;
+         let difficultyData: object | undefined;
+         if (context.target === 'difficulty') {
+            difficultyData = context.beatmap.data;
+            outcomeCache = difficultyOutcomes.get(check);
+            if (!outcomeCache) {
+               outcomeCache = new WeakMap<object, ICheckOutcome>();
+               difficultyOutcomes.set(check, outcomeCache);
+            }
+            outcome = outcomeCache.get(difficultyData);
+         }
+         const hasCachedOutcome = outcome !== undefined;
+         if (!outcome) {
+            try {
+               const checkResults = await check.executor.run(context, params, request.signal);
+               throwIfAborted(request.signal);
+               results.push(...checkResults);
+               outcome = { status: 'completed', results: checkResults };
+            } catch (error) {
+               if (isAbortError(error)) throw error;
+               throwIfAborted(request.signal);
+               outcome = { status: 'failed', ...describeFailure(error) };
+            }
+            if (outcomeCache && difficultyData) outcomeCache.set(difficultyData, outcome);
+         }
+         throwIfAborted(request.signal);
+         if (outcome.status === 'completed') {
+            if (hasCachedOutcome) results.push(...outcome.results);
+         } else {
+            failures.push({
+               checkId: check.id,
+               contextIndex,
+               target: context.target,
+               name: outcome.name,
+               message: outcome.message,
+            });
+            status = 'failed';
+         }
+
+         completed++;
+         request.onProgress?.({
+            loadId: context.run.loadId,
+            runId: context.run.runId,
+            scope: request.scope,
+            completed,
+            total,
+            checkId: check.id,
+            contextIndex,
+            target: context.target,
+            status,
+         });
+
+         if (
+            completed < total &&
+            ((batchSize !== undefined && completed % batchSize === 0) ||
+               performance.now() - batchStarted >= DEFAULT_BATCH_DURATION_MS)
+         ) {
+            await yieldToEventLoop();
+            throwIfAborted(request.signal);
+            batchStarted = performance.now();
+         }
       }
    }
 
    const general: ICheckResult[] = [];
    const difficulties: IDifficultyAnalysisSnapshot[] = [];
    for (const [index, context] of request.contexts.entries()) {
-      if (context.target === 'general') general.push(...resultsByContext[index]);
-      else difficulties.push(difficultySnapshot(context, resultsByContext[index]));
+      const { results } = planned[index];
+      if (context.target === 'general') general.push(...results);
+      else difficulties.push(difficultySnapshot(context, results));
    }
 
    const run = request.contexts[0].run;
-   return freezeSnapshot({
-      loadId: run.loadId,
-      runId: run.runId,
-      scope: request.scope,
-      general,
-      difficulties,
-      failures,
-   });
+   return freezeSnapshot(
+      {
+         loadId: run.loadId,
+         runId: run.runId,
+         scope: request.scope,
+         general,
+         difficulties,
+         failures,
+      },
+      request.includeLocationTimes && difficulties.length
+         ? request.contexts[0].allDifficulties
+         : undefined,
+   );
 }

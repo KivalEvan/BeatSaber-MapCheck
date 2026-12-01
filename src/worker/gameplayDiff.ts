@@ -14,18 +14,14 @@ import type {
 
 const CHANGE_DETAIL_LIMIT = 1_000;
 
-type GameplayObject =
-   | wrapper.IWrapColorNote
-   | wrapper.IWrapBombNote
-   | wrapper.IWrapObstacle
-   | wrapper.IWrapArc
-   | wrapper.IWrapChain
-   | wrapper.IWrapNJSEvent;
-
-interface IUnmatchedEntry {
-   readonly entry: IGameplaySnapshotEntry;
-   matched: boolean;
-}
+type GameplayObjects = {
+   note: wrapper.IWrapColorNote;
+   bomb: wrapper.IWrapBombNote;
+   obstacle: wrapper.IWrapObstacle;
+   arc: wrapper.IWrapArc;
+   chain: wrapper.IWrapChain;
+   njs: wrapper.IWrapNJSEvent;
+};
 
 function canonicalJson(value: unknown): JsonValue {
    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
@@ -42,99 +38,54 @@ function canonicalJson(value: unknown): JsonValue {
    return result;
 }
 
-function canonicalFields(fields: Record<string, unknown>): Readonly<Record<string, JsonValue>> {
-   return canonicalJson(fields) as Readonly<Record<string, JsonValue>>;
-}
+const noteFields = ['color', 'customData', 'direction', 'laneRotation', 'posX', 'posY'] as const;
+const sliderFields = [
+   ...noteFields,
+   'tailLaneRotation',
+   'tailPosX',
+   'tailPosY',
+   'tailTime',
+] as const;
+const snapshotFields: {
+   [K in GameplayObjectKind]: readonly (keyof GameplayObjects[K] & string)[];
+} = {
+   note: [...noteFields, 'angleOffset'],
+   bomb: ['customData', 'laneRotation', 'posX', 'posY'],
+   obstacle: ['customData', 'duration', 'height', 'laneRotation', 'posX', 'posY', 'width'],
+   arc: [...sliderFields, 'lengthMultiplier', 'midAnchor', 'tailDirection', 'tailLengthMultiplier'],
+   chain: [...sliderFields, 'sliceCount', 'squish'],
+   njs: ['customData', 'easing', 'previous', 'value'],
+};
 
-function commonNoteFields(note: wrapper.IWrapBaseNote): Record<string, unknown> {
-   return {
-      color: note.color,
-      customData: note.customData,
-      direction: note.direction,
-      laneRotation: note.laneRotation,
-      posX: note.posX,
-      posY: note.posY,
-   };
-}
+// Preserve wrapper field access order while sorting the fixed output keys only once.
+const canonicalFieldIndices = new Map(
+   Object.values(snapshotFields).map((fields: readonly string[]) => [
+      fields,
+      [...fields].sort().map((key) => fields.indexOf(key)),
+   ]),
+);
 
-function commonSliderFields(slider: wrapper.IWrapBaseSlider): Record<string, unknown> {
-   return {
-      ...commonNoteFields(slider),
-      tailLaneRotation: slider.tailLaneRotation,
-      tailPosX: slider.tailPosX,
-      tailPosY: slider.tailPosY,
-      tailTime: slider.tailTime,
-   };
-}
-
-function objectFields(kind: GameplayObjectKind, object: GameplayObject): Record<string, unknown> {
-   switch (kind) {
-      case 'note': {
-         const note = object as wrapper.IWrapColorNote;
-         return { ...commonNoteFields(note), angleOffset: note.angleOffset };
-      }
-      case 'bomb': {
-         const bomb = object as wrapper.IWrapBombNote;
-         return {
-            customData: bomb.customData,
-            laneRotation: bomb.laneRotation,
-            posX: bomb.posX,
-            posY: bomb.posY,
-         };
-      }
-      case 'obstacle': {
-         const obstacle = object as wrapper.IWrapObstacle;
-         return {
-            customData: obstacle.customData,
-            duration: obstacle.duration,
-            height: obstacle.height,
-            laneRotation: obstacle.laneRotation,
-            posX: obstacle.posX,
-            posY: obstacle.posY,
-            width: obstacle.width,
-         };
-      }
-      case 'arc': {
-         const arc = object as wrapper.IWrapArc;
-         return {
-            ...commonSliderFields(arc),
-            lengthMultiplier: arc.lengthMultiplier,
-            midAnchor: arc.midAnchor,
-            tailDirection: arc.tailDirection,
-            tailLengthMultiplier: arc.tailLengthMultiplier,
-         };
-      }
-      case 'chain': {
-         const chain = object as wrapper.IWrapChain;
-         return {
-            ...commonSliderFields(chain),
-            sliceCount: chain.sliceCount,
-            squish: chain.squish,
-         };
-      }
-      case 'njs': {
-         const event = object as wrapper.IWrapNJSEvent;
-         return {
-            customData: event.customData,
-            easing: event.easing,
-            previous: event.previous,
-            value: event.value,
-         };
-      }
-   }
-}
-
-function appendObjects(
+function appendObjects<K extends GameplayObjectKind>(
    target: IGameplaySnapshotEntry[],
-   kind: GameplayObjectKind,
-   objects: readonly GameplayObject[],
+   kind: K,
+   objects: readonly GameplayObjects[K][],
 ): void {
+   const fieldKeys = snapshotFields[kind];
+   const canonicalIndices = canonicalFieldIndices.get(fieldKeys)!;
    objects.forEach((object, index) => {
+      const beat = object.time;
+      const values = fieldKeys.map((key) => object[key]);
+      const fields = Object.create(null) as Record<string, JsonValue>;
+      for (const fieldIndex of canonicalIndices) {
+         const item = values[fieldIndex];
+         if (item !== undefined && typeof item !== 'function')
+            fields[fieldKeys[fieldIndex]] = canonicalJson(item);
+      }
       target.push({
          kind,
          index,
-         beat: object.time,
-         fields: canonicalFields(objectFields(kind, object)),
+         beat,
+         fields,
       });
    });
 }
@@ -162,6 +113,18 @@ function identity(entry: IGameplaySnapshotEntry): string {
 
 function beatIdentity(entry: IGameplaySnapshotEntry): string {
    return JSON.stringify([entry.kind, entry.beat]);
+}
+
+function uniqueEntriesByBeat(
+   entries: readonly IGameplaySnapshotEntry[],
+): ReadonlyMap<string, IGameplaySnapshotEntry | null> {
+   // A null entry marks a key with several unmatched objects.
+   const unique = new Map<string, IGameplaySnapshotEntry | null>();
+   for (const entry of entries) {
+      const key = beatIdentity(entry);
+      unique.set(key, unique.has(key) ? null : entry);
+   }
+   return unique;
 }
 
 function changedFields(
@@ -212,55 +175,38 @@ export function compareGameplaySnapshots(
    beforeSnapshot: IGameplaySnapshot,
    afterSnapshot: IGameplaySnapshot,
 ): IGameplayDiff {
-   const before = beforeSnapshot.objects.map<IUnmatchedEntry>((entry) => ({
-      entry,
-      matched: false,
-   }));
-   const exact = new Map<string, number[]>();
-   before.forEach(({ entry }, index) => {
+   const noPreviousMatch = -1;
+   const matched = -2;
+   // One stack per identity. Each entry points to the previous index with that identity.
+   const latestByIdentity = new Map<string, number>();
+   const previous = new Int32Array(beforeSnapshot.objects.length);
+   beforeSnapshot.objects.forEach((entry, index) => {
       const key = identity(entry);
-      const indexes = exact.get(key);
-      if (indexes) indexes.push(index);
-      else exact.set(key, [index]);
+      previous[index] = latestByIdentity.get(key) ?? noPreviousMatch;
+      latestByIdentity.set(key, index);
    });
 
    let unchanged = 0;
    const afterRemaining: IGameplaySnapshotEntry[] = [];
    for (const entry of afterSnapshot.objects) {
-      const indexes = exact.get(identity(entry));
-      const beforeIndex = indexes?.pop();
-      if (beforeIndex === undefined) afterRemaining.push(entry);
+      const key = identity(entry);
+      const beforeIndex = latestByIdentity.get(key) ?? noPreviousMatch;
+      if (beforeIndex === noPreviousMatch) afterRemaining.push(entry);
       else {
-         before[beforeIndex].matched = true;
+         latestByIdentity.set(key, previous[beforeIndex]);
+         previous[beforeIndex] = matched;
          unchanged++;
       }
    }
-   const beforeRemaining = before.filter(({ matched }) => !matched).map(({ entry }) => entry);
+   const beforeRemaining = beforeSnapshot.objects.filter((_, index) => previous[index] !== matched);
 
-   const beforeByBeat = new Map<string, IGameplaySnapshotEntry[]>();
-   const afterByBeat = new Map<string, IGameplaySnapshotEntry[]>();
-   for (const entry of beforeRemaining) {
-      const key = beatIdentity(entry);
-      const entries = beforeByBeat.get(key);
-      if (entries) entries.push(entry);
-      else beforeByBeat.set(key, [entry]);
-   }
-   for (const entry of afterRemaining) {
-      const key = beatIdentity(entry);
-      const entries = afterByBeat.get(key);
-      if (entries) entries.push(entry);
-      else afterByBeat.set(key, [entry]);
-   }
-
-   const modifiedBefore = new Set<IGameplaySnapshotEntry>();
+   const beforeByBeat = uniqueEntriesByBeat(beforeRemaining);
+   const afterByBeat = uniqueEntriesByBeat(afterRemaining);
    const modifiedAfter = new Set<IGameplaySnapshotEntry>();
    const modificationPairs = new Map<IGameplaySnapshotEntry, IGameplaySnapshotEntry>();
-   for (const [key, beforeEntries] of beforeByBeat) {
-      const afterEntries = afterByBeat.get(key);
-      if (beforeEntries.length !== 1 || afterEntries?.length !== 1) continue;
-      const oldEntry = beforeEntries[0];
-      const newEntry = afterEntries[0];
-      modifiedBefore.add(oldEntry);
+   for (const [key, oldEntry] of beforeByBeat) {
+      const newEntry = afterByBeat.get(key);
+      if (!oldEntry || !newEntry) continue;
       modifiedAfter.add(newEntry);
       modificationPairs.set(oldEntry, newEntry);
    }
@@ -270,45 +216,30 @@ export function compareGameplaySnapshots(
    const added = afterRemaining.length - modified;
    const totalChanges = added + removed + modified;
 
-   const groups = new Map<number, { before: boolean; after: boolean; objectChanges: number }>();
-   const groupFor = (beat: number) => {
-      let group = groups.get(beat);
+   const groups = new Map<number, { status: GameplayChangeStatus; objectChanges: number }>();
+   const recordGroupChange = (beat: number, status: GameplayChangeStatus) => {
+      const group = groups.get(beat);
       if (!group) {
-         group = { before: false, after: false, objectChanges: 0 };
-         groups.set(beat, group);
+         groups.set(beat, { status, objectChanges: 1 });
+      } else {
+         if (group.status !== status) group.status = 'modified';
+         group.objectChanges++;
       }
-      return group;
    };
-   for (const entry of beforeRemaining) {
-      const group = groupFor(entry.beat);
-      group.before = true;
-      group.objectChanges++;
-      if (modifiedBefore.has(entry)) group.after = true;
-   }
+   for (const entry of beforeRemaining)
+      recordGroupChange(entry.beat, modificationPairs.has(entry) ? 'modified' : 'removed');
    for (const entry of afterRemaining) {
-      if (modifiedAfter.has(entry)) continue;
-      const group = groupFor(entry.beat);
-      group.after = true;
-      group.objectChanges++;
+      if (!modifiedAfter.has(entry)) recordGroupChange(entry.beat, 'added');
    }
-   const groupStatus = new Map<number, GameplayChangeStatus>();
    const groupCounts = { added: 0, removed: 0, modified: 0 };
-   for (const [beat, group] of groups) {
-      const status: GameplayChangeStatus = group.before
-         ? group.after
-            ? 'modified'
-            : 'removed'
-         : 'added';
-      groupStatus.set(beat, status);
-      groupCounts[status]++;
-   }
+   for (const group of groups.values()) groupCounts[group.status]++;
 
    beforeRemaining.sort((left, right) =>
       compareDetailOrder(
          left,
-         modifiedBefore.has(left) ? 'modified' : 'removed',
+         modificationPairs.has(left) ? 'modified' : 'removed',
          right,
-         modifiedBefore.has(right) ? 'modified' : 'removed',
+         modificationPairs.has(right) ? 'modified' : 'removed',
       ),
    );
    afterRemaining.sort((left, right) => compareDetailOrder(left, 'added', right, 'added'));
@@ -323,8 +254,7 @@ export function compareGameplaySnapshots(
    while (changes.length < CHANGE_DETAIL_LIMIT) {
       const oldEntry = beforeRemaining[beforeIndex];
       const newEntry = nextAddition();
-      if (!oldEntry && !newEntry) break;
-      const oldStatus = oldEntry && modifiedBefore.has(oldEntry) ? 'modified' : 'removed';
+      const oldStatus = oldEntry && modificationPairs.has(oldEntry) ? 'modified' : 'removed';
       if (
          newEntry &&
          (!oldEntry || compareDetailOrder(newEntry, 'added', oldEntry, oldStatus) < 0)
@@ -375,15 +305,11 @@ export function compareGameplaySnapshots(
       afterCount: afterSnapshot.objects.length,
       changes,
       groupCounts,
-      timeGroups: [...new Set(changes.map((change) => change.beat))]
-         .sort((left, right) => left - right)
-         .map((beat) => {
+      timeGroups: [...displayedByBeat]
+         .sort(([left], [right]) => left - right)
+         .map(([beat, displayed]) => {
             const group = groups.get(beat)!;
-            return {
-               beat,
-               status: groupStatus.get(beat)!,
-               omittedChanges: group.objectChanges - displayedByBeat.get(beat)!,
-            };
+            return { beat, status: group.status, omittedChanges: group.objectChanges - displayed };
          }),
       omittedChanges: Math.max(0, totalChanges - changes.length),
    };

@@ -119,7 +119,9 @@ export function StatsOverviewColumn() {
             </table>
          </div>
          <div class={statsPanelStyles.stats__card}>
-            <table class={statsPanelStyles.stats__table}>
+            <table
+               class={`${statsPanelStyles.stats__table} ${statsPanelStyles['stats__table--sps']}`}
+            >
                <caption class={statsPanelStyles['stats__table-caption']}>
                   Swings per Second (SPS)
                </caption>

@@ -1,10 +1,9 @@
 import type { PreparedColorNote } from '../../beatmap/precalculate';
 import { isInline, NoteColor } from 'bsmap';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { hitboxInlineDefinition, type IHitboxInlineParams } from './hitboxInline.definition';
 
 const constant = 0;
@@ -23,7 +22,7 @@ function check(args: ICheckArgs, signal: AbortSignal) {
       if (signal.aborted) return [];
       const note = args.beatmap.data.difficulty.colorNotes[i];
       if (lastNote[note.color]) {
-         if (swing.next(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
+         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
             swingNoteArray[note.color] = [];
          }
       }
@@ -56,22 +55,6 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'rank',
-            code: 'hitbox-inline',
-            label: 'Hitbox inline',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length ? [timedNoteResult('rank', 'hitbox-inline', 'Hitbox inline', result)] : [];
 }
-export const hitboxInlineExecutor: ICheckExecutor<IHitboxInlineParams> = {
-   id: hitboxInlineDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(hitboxInlineDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const hitboxInlineExecutor = createNoteExecutor(hitboxInlineDefinition, runLegacy);

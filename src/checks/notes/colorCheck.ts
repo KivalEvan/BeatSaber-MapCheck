@@ -9,8 +9,7 @@ import {
 } from 'bsmap';
 import { ICheckArgs, ObjectContainerType } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
 import { colorCheckDefinition, type IColorCheckParams } from './colorCheck.definition';
 
 const arrowColor: ColorArray = [1, 1, 1];
@@ -143,9 +142,4 @@ export function runLegacy(
 
    return results;
 }
-export const colorCheckExecutor: ICheckExecutor<IColorCheckParams> = {
-   id: colorCheckDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(colorCheckDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const colorCheckExecutor = createNoteExecutor(colorCheckDefinition, runLegacy);

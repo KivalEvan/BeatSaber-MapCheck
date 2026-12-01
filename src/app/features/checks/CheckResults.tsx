@@ -186,21 +186,27 @@ function CoordinateList<T>(props: {
 }) {
    // Coordinates share presentation settings. Update them in one list-level effect,
    // rather than allocating formatting effects and separator controls per coordinate.
+   const chipTemplate = (
+      <span class={checkResultsStyles['checks__output-time']} role="listitem" tabIndex={-1} />
+   ) as HTMLSpanElement;
+   chipTemplate.append(document.createTextNode(''));
+   const separatorTemplate = (
+      <span class={checkResultsStyles['checks__output-hidden']} aria-hidden="true">
+         ,{' '}
+      </span>
+   ) as HTMLSpanElement;
    const entries = createMemo(
       mapArray(props.locations, (location) => {
-         const node = (
-            <span class={checkResultsStyles['checks__output-time']} role="listitem" />
-         ) as HTMLSpanElement;
+         const node = chipTemplate.cloneNode(true) as HTMLSpanElement;
          node.id = props.id(location);
-         node.tabIndex = -1;
-         const text = document.createTextNode('');
-         node.append(text);
-         const separator = (
-            <span class={checkResultsStyles['checks__output-hidden']} aria-hidden="true">
-               ,{' '}
-            </span>
-         );
-         return { location, node, text, separator, title: '', label: '' };
+         return {
+            location,
+            node,
+            text: node.firstChild as Text,
+            separator: separatorTemplate.cloneNode(true),
+            title: '',
+            label: '',
+         };
       }),
    );
    createRenderEffect(() => {
@@ -215,13 +221,15 @@ function CoordinateList<T>(props: {
          }
       }
    });
-   return (
-      <span role="list">
-         {entries().flatMap((entry, index) =>
-            index ? [entry.separator, entry.node] : [entry.node],
-         )}
-      </span>
-   );
+   const nodes = () => {
+      const nodes: Node[] = [];
+      for (const entry of entries()) {
+         if (nodes.length) nodes.push(entry.separator);
+         nodes.push(entry.node);
+      }
+      return nodes;
+   };
+   return <span role="list">{nodes()}</span>;
 }
 
 function LocationList(props: {
@@ -421,9 +429,6 @@ export function OutputBox({ general }: { general: boolean }) {
             : null;
       return chip && box.contains(chip) ? chip : null;
    };
-   const chips = () => [
-      ...box.querySelectorAll<HTMLElement>(`.${checkResultsStyles['checks__output-time']}`),
-   ];
    const hasLocations = () =>
       output().available &&
       output().results.some((result) => result.locations?.length || result.groupLocations?.length);
@@ -431,17 +436,20 @@ export function OutputBox({ general }: { general: boolean }) {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const current = chipFrom(event.target);
       if (event.target !== box && !current) return;
-      const items = chips();
-      if (!items.length) return;
-      event.preventDefault();
-      const index = current ? items.indexOf(current) : -1;
-      const next =
-         event.key === 'ArrowRight'
-            ? (index + 1) % items.length
-            : index < 0
-              ? items.length - 1
-              : (index + items.length - 1) % items.length;
-      items[next].focus();
+      const chips = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT, (node) =>
+         (node as Element).classList.contains(checkResultsStyles['checks__output-time'])
+            ? NodeFilter.FILTER_ACCEPT
+            : NodeFilter.FILTER_SKIP,
+      );
+      const backwards = event.key === 'ArrowLeft';
+      chips.currentNode = current ?? box;
+      const adjacent = backwards ? chips.previousNode() : chips.nextNode();
+      chips.currentNode = box;
+      const next = adjacent ?? (backwards ? chips.lastChild() : chips.firstChild());
+      if (next instanceof HTMLElement) {
+         event.preventDefault();
+         next.focus();
+      }
    };
    const dismissTooltip = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || tooltip.hidden) return;

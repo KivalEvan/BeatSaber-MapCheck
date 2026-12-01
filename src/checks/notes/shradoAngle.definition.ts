@@ -1,5 +1,6 @@
-import type { ICheckDefinition, IJsonObject } from '../../types/checks/contracts';
-import { CheckInputOrder, CheckOutputOrder } from '../../types/checks/order';
+import { numberControl, tempoControl } from '../../types/checks/controls';
+import type { IJsonObject } from '../../types/checks/contracts';
+import { defineCheckWithToggle } from '../../types/checks/order';
 
 export interface IShradoAngleParams extends IJsonObject {
    readonly enabled: boolean;
@@ -7,42 +8,20 @@ export interface IShradoAngleParams extends IJsonObject {
    maxTime: number;
 }
 
-export const shradoAngleDefinition: ICheckDefinition<IShradoAngleParams> = {
+export const shradoAngleDefinition = defineCheckWithToggle<IShradoAngleParams>({
    id: 'shradoAngle',
    version: 1,
    category: 'note',
    title: 'shrado Angle',
    description: 'Look for common negative curvature pattern.',
-   order: {
-      input: CheckInputOrder.NOTES_SHRADO_ANGLE,
-      output: CheckOutputOrder.NOTES_SHRADO_ANGLE,
-   },
    defaults: { enabled: false, distance: 1, maxTime: 0.15 },
    controls: [
-      {
-         type: 'toggle',
-         key: 'enabled',
-         label: 'shrado Angle',
-         description: 'Look for common negative curvature pattern.',
-      },
-      {
-         type: 'number',
-         key: 'distance',
-         label: 'min distance: ',
+      numberControl('distance', 'min distance: ', {
          min: 0,
          integer: true,
          breakBefore: true,
          clampMin: true,
-      },
-      {
-         type: 'tempo',
-         key: 'maxTime',
-         label: 'max time (ms): ',
-         beatLabel: ' (beat): ',
-         storedUnit: 'seconds',
-         min: 0,
-         beatMin: 0,
-         beatStep: 0.1,
-      },
+      }),
+      tempoControl('maxTime', 'max time (ms): ', ' (beat): ', { beatStep: 0.1 }),
    ],
-};
+});

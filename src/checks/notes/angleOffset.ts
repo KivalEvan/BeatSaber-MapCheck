@@ -1,8 +1,7 @@
 import { NoteDirection, wrapper } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { angleOffsetDefinition, type IAngleOffsetParams } from './angleOffset.definition';
 
 export function runLegacy(
@@ -37,38 +36,26 @@ export function runLegacy(
    }
 
    if (params.Unrankable && directionalAngles.length) {
-      results.push({
-         severity: 'rank',
-         code: 'unrankable-angle-offset',
-         label: 'Unrankable angle offset',
-         kind: 'time',
-         values: directionalAngles,
-      });
+      results.push(
+         timedNoteResult(
+            'rank',
+            'unrankable-angle-offset',
+            'Unrankable angle offset',
+            directionalAngles,
+         ),
+      );
    }
    if (params.Negative && negativeAngles.length) {
-      results.push({
-         severity: 'info',
-         code: 'negative-angle-offset',
-         label: 'Negative angle offset',
-         kind: 'time',
-         values: negativeAngles,
-      });
+      results.push(
+         timedNoteResult('info', 'negative-angle-offset', 'Negative angle offset', negativeAngles),
+      );
    }
    if (params.Excess && excessAngles.length) {
-      results.push({
-         severity: 'info',
-         code: 'excess-angle-offset',
-         label: 'Excess angle offset',
-         kind: 'time',
-         values: excessAngles,
-      });
+      results.push(
+         timedNoteResult('info', 'excess-angle-offset', 'Excess angle offset', excessAngles),
+      );
    }
 
    return results;
 }
-export const angleOffsetExecutor: ICheckExecutor<IAngleOffsetParams> = {
-   id: angleOffsetDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(angleOffsetDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const angleOffsetExecutor = createNoteExecutor(angleOffsetDefinition, runLegacy);

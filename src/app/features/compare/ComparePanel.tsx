@@ -67,6 +67,7 @@ function DifficultySelect(props: {
 
 export function ComparePanel() {
    const app = useApp();
+   let uploadInput: HTMLInputElement | undefined;
    const [source, setSource] = createSignal<'current' | 'upload'>('upload');
    const [baselineKey, setBaselineKey] = createSignal('');
    const [targetKey, setTargetKey] = createSignal('');
@@ -240,6 +241,10 @@ export function ComparePanel() {
       return session.kind === 'error' ? session.error.message : null;
    };
 
+   const clearComparisonFile = () => {
+      clearUpload();
+      uploadInput?.focus();
+   };
    return (
       <section class={comparePanelStyles.compare} aria-labelledby="compare-heading">
          <h2 id="compare-heading">Gameplay diff</h2>
@@ -274,6 +279,7 @@ export function ComparePanel() {
                   <div class={comparePanelStyles['compare__upload-control']}>
                      <input
                         id="compare-file"
+                        ref={uploadInput}
                         class="visually-hidden"
                         type="file"
                         accept=".zip,.bsl"
@@ -306,7 +312,7 @@ export function ComparePanel() {
                      <button
                         class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${comparePanelStyles['compare__toolbar-action']}`}
                         type="button"
-                        onClick={clearUpload}
+                        onClick={clearComparisonFile}
                      >
                         Cancel upload
                      </button>
@@ -316,7 +322,7 @@ export function ComparePanel() {
                         class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${comparePanelStyles['compare__toolbar-action']}`}
                         type="button"
                         aria-label="Remove comparison map"
-                        onClick={clearUpload}
+                        onClick={clearComparisonFile}
                      >
                         Remove
                      </button>

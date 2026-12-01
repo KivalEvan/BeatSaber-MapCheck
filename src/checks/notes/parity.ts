@@ -1,10 +1,9 @@
 import { NoteColor, wrapper } from 'bsmap';
 import * as parity from 'bsmap/extensions/parity';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { parityDefinition, type IParityParams } from './parity.definition';
 
 export function runLegacy(
@@ -53,7 +52,7 @@ export function runLegacy(
       if (signal.aborted) return [];
       if (item.type === ObjectContainerType.COLOR && last[item.data.color]) {
          if (
-            swing.next(
+            nextNoteSwing(
                item.data,
                last[item.data.color],
                args.beatmap.timeProcessor,
@@ -85,26 +84,8 @@ export function runLegacy(
    }
    const output: NoteResult[] = [];
    if (warning.length)
-      output.push({
-         severity: 'warning',
-         code: 'parity-warning',
-         label: 'Parity warning',
-         kind: 'time',
-         values: warning,
-      });
-   if (error.length)
-      output.push({
-         severity: 'error',
-         code: 'parity-error',
-         label: 'Parity error',
-         kind: 'time',
-         values: error,
-      });
+      output.push(timedNoteResult('warning', 'parity-warning', 'Parity warning', warning));
+   if (error.length) output.push(timedNoteResult('error', 'parity-error', 'Parity error', error));
    return output;
 }
-export const parityExecutor: ICheckExecutor<IParityParams> = {
-   id: parityDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(parityDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const parityExecutor = createNoteExecutor(parityDefinition, runLegacy);

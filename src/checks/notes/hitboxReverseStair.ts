@@ -2,11 +2,10 @@ import type { PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteColor, NoteDirection, wrapper } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import { IObjectContainerColor, ObjectContainerType } from '../../beatmap/container';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import {
    hitboxReverseStairDefinition,
    type IHitboxReverseStairParams,
@@ -33,7 +32,7 @@ function checkLegacy(args: ICheckArgs, signal: AbortSignal) {
       const note = noteContainer[i] as IObjectContainerColor;
       if (lastNote[note.data.color]) {
          if (
-            swing.next(
+            nextNoteSwing(
                note.data,
                lastNote[note.data.color],
                timeProcessor,
@@ -107,7 +106,7 @@ function checkOptimized(args: ICheckArgs, signal: AbortSignal) {
       const note = noteContainer[i] as IObjectContainerColor;
       if (lastNote[note.data.color]) {
          if (
-            swing.next(
+            nextNoteSwing(
                note.data,
                lastNote[note.data.color],
                timeProcessor,
@@ -219,28 +218,11 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'rank',
-            code: 'hitbox-reverse-staircase',
-            label: 'Hitbox reverse staircase',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('rank', 'hitbox-reverse-staircase', 'Hitbox reverse staircase', result)]
+      : [];
 }
-export const hitboxReverseStairExecutor: ICheckExecutor<IHitboxReverseStairParams> = {
-   id: hitboxReverseStairDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(
-         hitboxReverseStairDefinition.id,
-         context,
-         params,
-         signal,
-         runLegacy,
-      );
-   },
-};
+export const hitboxReverseStairExecutor = createNoteExecutor(
+   hitboxReverseStairDefinition,
+   runLegacy,
+);

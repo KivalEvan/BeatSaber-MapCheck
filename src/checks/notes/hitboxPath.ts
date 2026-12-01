@@ -3,8 +3,7 @@ import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection, wrapper } from 'bsmap';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { hitboxPathDefinition, type IHitboxPathParams } from './hitboxPath.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
@@ -62,22 +61,6 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'error',
-            code: 'hitbox-path',
-            label: 'Hitbox path',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length ? [timedNoteResult('error', 'hitbox-path', 'Hitbox path', result)] : [];
 }
-export const hitboxPathExecutor: ICheckExecutor<IHitboxPathParams> = {
-   id: hitboxPathDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(hitboxPathDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const hitboxPathExecutor = createNoteExecutor(hitboxPathDefinition, runLegacy);

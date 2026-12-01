@@ -6,12 +6,11 @@ import {
    resolveGridDistance,
    wrapper,
 } from 'bsmap';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { shradoAngleDefinition, type IShradoAngleParams } from './shradoAngle.definition';
 
 function isShrado(current: PreparedColorNote, previousAngle: number | undefined) {
@@ -72,7 +71,9 @@ export function runLegacy(
       if (container.type !== ObjectContainerType.COLOR) continue;
       const note = container.data;
       if (last[note.color]) {
-         if (swing.next(note, last[note.color], args.beatmap.timeProcessor, swings[note.color])) {
+         if (
+            nextNoteSwing(note, last[note.color], args.beatmap.timeProcessor, swings[note.color])
+         ) {
             if (dot[note.color]) {
                dot[note.color] = null;
                // An unresolved dot swing reverses the last known swing direction.
@@ -112,21 +113,6 @@ export function runLegacy(
       last[note.color] = note;
       swings[note.color].push(note);
    }
-   return result.length
-      ? [
-           {
-              severity: 'warning',
-              code: 'shrado-angle',
-              label: 'Shrado angle',
-              kind: 'time',
-              values: result,
-           },
-        ]
-      : [];
+   return result.length ? [timedNoteResult('warning', 'shrado-angle', 'Shrado angle', result)] : [];
 }
-export const shradoAngleExecutor: ICheckExecutor<IShradoAngleParams> = {
-   id: shradoAngleDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(shradoAngleDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const shradoAngleExecutor = createNoteExecutor(shradoAngleDefinition, runLegacy);

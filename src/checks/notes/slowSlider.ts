@@ -1,7 +1,6 @@
 import { round } from 'bsmap';
 import { ICheckArgs } from '../../types';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { slowSliderDefinition, type ISlowSliderParams } from './slowSlider.definition';
 
 export function runLegacy(
@@ -17,19 +16,13 @@ export function runLegacy(
    }
    return result.length
       ? [
-           {
-              severity: 'warning',
-              code: 'slow-slider',
-              label: `Slow slider (>${round(params.minSpeed * 1000, 1)}ms)`,
-              kind: 'time',
-              values: result,
-           },
+           timedNoteResult(
+              'warning',
+              'slow-slider',
+              `Slow slider (>${round(params.minSpeed * 1000, 1)}ms)`,
+              result,
+           ),
         ]
       : [];
 }
-export const slowSliderExecutor: ICheckExecutor<ISlowSliderParams> = {
-   id: slowSliderDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(slowSliderDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const slowSliderExecutor = createNoteExecutor(slowSliderDefinition, runLegacy);

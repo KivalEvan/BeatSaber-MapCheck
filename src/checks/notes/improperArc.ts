@@ -5,7 +5,7 @@ import { nearEqual, normalize, NoteColor, NoteDirection, Vector3, vectorDistance
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { vectorLerp } from '../../utils/vector';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
+import { NoteResult, runTransitionalNote, timedNoteResult } from './transitionalNoteResults';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { improperArcDefinition, type IImproperArcParams } from './improperArc.definition';
 
@@ -200,18 +200,26 @@ function arcIntersect(noteContainer: ICheckArgs['beatmap']['noteContainer'], sig
 
 function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
    const arcs = args.beatmap.data.difficulty.arcs;
-   let actives: PreparedArc[] = [];
+   const overlapLimit = 5;
+   const tailsByColor: [number[], number[]] = [[], []];
    const result = [];
-   for (let i = 0; i < arcs.length; i++) {
+   for (const arc of arcs) {
       if (signal.aborted) return [];
-      const arc = arcs[i];
-      actives.push(arc);
-      actives = actives.filter((a) => a.tailTime > arc.time);
-      const blueArcCount = actives.filter((a) => a.color === NoteColor.BLUE).length;
-      const redArcCount = actives.length - blueArcCount;
+      for (const tails of tailsByColor) {
+         while (tails.length && !(tails[tails.length - 1] > arc.time)) tails.pop();
+      }
+      if (arc.tailTime > arc.time) {
+         // A discarded tail expires no later than the six retained for its color.
+         const tails = tailsByColor[arc.color === NoteColor.BLUE ? 1 : 0];
+         let index = tails.length;
+         while (index > 0 && tails[index - 1] < arc.tailTime) index--;
+         if (index <= overlapLimit) {
+            if (tails.length > overlapLimit) tails.pop();
+            tails.splice(index, 0, arc.tailTime);
+         }
+      }
       if (
-         blueArcCount > 5 ||
-         redArcCount > 5 ||
+         tailsByColor.some((tails) => tails.length > overlapLimit) ||
          (precalculated(arc)[PrecalculateKey.HEAD_NOTES].length &&
             arc.direction === NoteDirection.ANY) ||
          arc.lengthMultiplier < 0.1 ||
@@ -245,43 +253,21 @@ export function runLegacy(
 
    const results: NoteResult[] = [];
    if (improper.length) {
-      results.push({
-         severity: 'error',
-         code: 'improper-arc',
-         label: 'Improper arc',
-         kind: 'time',
-         values: improper,
-      });
+      results.push(timedNoteResult('error', 'improper-arc', 'Improper arc', improper));
    }
 
    if (disconnected.length) {
-      results.push({
-         severity: 'warning',
-         code: 'disconnected-arc',
-         label: 'Disconnected arc',
-         kind: 'time',
-         values: disconnected,
-      });
+      results.push(
+         timedNoteResult('warning', 'disconnected-arc', 'Disconnected arc', disconnected),
+      );
    }
 
    if (intersect.length) {
-      results.push({
-         severity: 'warning',
-         code: 'intersecting-arc',
-         label: 'Intersecting arc',
-         kind: 'time',
-         values: intersect,
-      });
+      results.push(timedNoteResult('warning', 'intersecting-arc', 'Intersecting arc', intersect));
    }
 
    if (unrankable.length) {
-      results.push({
-         severity: 'rank',
-         code: 'unrankable-arc',
-         label: 'Unrankable arc',
-         kind: 'time',
-         values: unrankable,
-      });
+      results.push(timedNoteResult('rank', 'unrankable-arc', 'Unrankable arc', unrankable));
    }
 
    return results;

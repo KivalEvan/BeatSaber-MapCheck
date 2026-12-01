@@ -86,16 +86,21 @@
     },
     {
       "beat" : 21,
-      "label" : "1",
-      "text" : "1"
+      "label" : "12",
+      "text" : "12"
     },
     {
       "beat" : 22,
-      "label" : "1",
-      "text" : "1"
+      "label" : "12",
+      "text" : "12"
     },
     {
       "beat" : 24,
+      "label" : "2",
+      "text" : "2"
+    },
+    {
+      "beat" : 25,
       "label" : "2",
       "text" : "2"
     },
@@ -121,6 +126,11 @@
     },
     {
       "beat" : 30,
+      "label" : "2",
+      "text" : "2"
+    },
+    {
+      "beat" : 32,
       "label" : "2",
       "text" : "2"
     }

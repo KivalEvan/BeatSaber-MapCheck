@@ -3,8 +3,7 @@ import { IChainLink, IObjectContainer, ObjectContainerType } from '../../beatmap
 import { NoteDirection, lowestDifferenceMod, vectorDistance } from 'bsmap';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { PrecalculateKey, precalculated, type PreparedChain } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { improperChainDefinition, type IImproperChainParams } from './improperChain.definition';
 
 function chainTailPoint(chain: PreparedChain) {
@@ -135,28 +134,25 @@ export function runLegacy(
 
    const results: NoteResult[] = [];
    if (improper.length) {
-      results.push({
-         severity: 'error',
-         code: 'improper-chain',
-         label: 'Improper chain',
-         kind: 'time',
-         values: improper.map((n) => n.data),
-      });
+      results.push(
+         timedNoteResult(
+            'error',
+            'improper-chain',
+            'Improper chain',
+            improper.map((n) => n.data),
+         ),
+      );
    }
    if (unrankable.length) {
-      results.push({
-         severity: 'rank',
-         code: 'unrankable-chain',
-         label: 'Unrankable chain',
-         kind: 'time',
-         values: unrankable.map((n) => n.data),
-      });
+      results.push(
+         timedNoteResult(
+            'rank',
+            'unrankable-chain',
+            'Unrankable chain',
+            unrankable.map((n) => n.data),
+         ),
+      );
    }
    return results;
 }
-export const improperChainExecutor: ICheckExecutor<IImproperChainParams> = {
-   id: improperChainDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(improperChainDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const improperChainExecutor = createNoteExecutor(improperChainDefinition, runLegacy);

@@ -1,8 +1,7 @@
 import { ICheckArgs, IBeatmapContainer } from '../../types';
 import { isInline, wrapper } from 'bsmap';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { stackedNoteDefinition, type IStackedNoteParams } from './stackedNote.definition';
 
 function checkNote(map: IBeatmapContainer, signal: AbortSignal) {
@@ -33,33 +32,44 @@ function checkNote(map: IBeatmapContainer, signal: AbortSignal) {
    return result;
 }
 
-function checkBomb(map: IBeatmapContainer, signal: AbortSignal) {
-   const njs = map.njs;
-   const bombNotes = map.data.difficulty.bombNotes;
+const BOMB_LOOKAHEAD_SECONDS = 1;
+const BOMB_NEAR_SECONDS = 0.02;
+const BOMB_NJS_SCALE = 2;
 
+function checkBomb(map: IBeatmapContainer, signal: AbortSignal) {
+   const { value: njs } = map.njs;
+   const bombNotes = map.data.difficulty.bombNotes;
    const result: wrapper.IWrapBaseObject[] = [];
+   const canLimitWindow =
+      njs >= BOMB_LOOKAHEAD_SECONDS * BOMB_NJS_SCALE &&
+      bombNotes.every((bomb, index) => {
+         const time = precalculated(bomb)[PrecalculateKey.SECOND_TIME];
+         return (
+            typeof bomb.posX === 'number' &&
+            typeof bomb.posY === 'number' &&
+            Number.isFinite(time) &&
+            (index === 0 ||
+               time >= precalculated(bombNotes[index - 1])[PrecalculateKey.SECOND_TIME])
+         );
+      });
    for (let i = 0, len = bombNotes.length; i < len; i++) {
       if (signal.aborted) return [];
+      const bomb = bombNotes[i];
+      const time = precalculated(bomb)[PrecalculateKey.SECOND_TIME];
+      const futureLimit = time + BOMB_LOOKAHEAD_SECONDS;
+      const nearLimit = time + BOMB_NEAR_SECONDS;
+      const onlyNearby = canLimitWindow && njs >= (futureLimit - time) * BOMB_NJS_SCALE;
       for (let j = i + 1; j < len; j++) {
          if (signal.aborted) return [];
-         // arbitrary break after 1s to not loop too much often
+         const other = bombNotes[j];
+         const otherTime = precalculated(other)[PrecalculateKey.SECOND_TIME];
+         // When the complete scan window is too short for an NJS match, the near limit is enough.
+         if (otherTime > futureLimit || (onlyNearby && otherTime >= nearLimit)) break;
          if (
-            precalculated(bombNotes[j])[PrecalculateKey.SECOND_TIME] >
-            precalculated(bombNotes[i])[PrecalculateKey.SECOND_TIME] + 1
-         ) {
-            break;
-         }
-         if (
-            isInline(bombNotes[i], bombNotes[j]) &&
-            (njs.value <
-               (precalculated(bombNotes[j])[PrecalculateKey.SECOND_TIME] -
-                  precalculated(bombNotes[i])[PrecalculateKey.SECOND_TIME]) *
-                  2 ||
-               precalculated(bombNotes[j])[PrecalculateKey.SECOND_TIME] <
-                  precalculated(bombNotes[i])[PrecalculateKey.SECOND_TIME] + 0.02)
-         ) {
-            result.push(bombNotes[i]);
-         }
+            isInline(bomb, other) &&
+            (njs < (otherTime - time) * BOMB_NJS_SCALE || otherTime < nearLimit)
+         )
+            result.push(bomb);
       }
    }
    return result;
@@ -75,29 +85,12 @@ export function runLegacy(
 
    const results: NoteResult[] = [];
    if (resultNote.length) {
-      results.push({
-         severity: 'error',
-         code: 'stacked-note',
-         label: 'Stacked note',
-         kind: 'time',
-         values: resultNote,
-      });
+      results.push(timedNoteResult('error', 'stacked-note', 'Stacked note', resultNote));
    }
    if (resultBomb.length) {
-      results.push({
-         severity: 'error',
-         code: 'stacked-bomb',
-         label: 'Stacked bomb',
-         kind: 'time',
-         values: resultBomb,
-      });
+      results.push(timedNoteResult('error', 'stacked-bomb', 'Stacked bomb', resultBomb));
    }
 
    return results;
 }
-export const stackedNoteExecutor: ICheckExecutor<IStackedNoteParams> = {
-   id: stackedNoteDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(stackedNoteDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const stackedNoteExecutor = createNoteExecutor(stackedNoteDefinition, runLegacy);

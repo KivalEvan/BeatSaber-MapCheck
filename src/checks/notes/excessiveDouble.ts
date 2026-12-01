@@ -1,7 +1,6 @@
 import { NoteColor, round } from 'bsmap';
 import { ICheckArgs } from '../../types';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
 import {
    excessiveDoubleDefinition,
    type IExcessiveDoubleParams,
@@ -40,9 +39,4 @@ export function runLegacy(
    }
    return [];
 }
-export const excessiveDoubleExecutor: ICheckExecutor<IExcessiveDoubleParams> = {
-   id: excessiveDoubleDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(excessiveDoubleDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const excessiveDoubleExecutor = createNoteExecutor(excessiveDoubleDefinition, runLegacy);

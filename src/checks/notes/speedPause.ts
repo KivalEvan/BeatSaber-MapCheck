@@ -1,9 +1,8 @@
 import { NoteColor, wrapper } from 'bsmap';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { speedPauseDefinition, type ISpeedPauseParams } from './speedPause.definition';
 
 export function runLegacy(
@@ -26,7 +25,7 @@ export function runLegacy(
       if (signal.aborted) return [];
       if (lastNote[note.color]) {
          if (
-            swing.next(
+            nextNoteSwing(
                note,
                lastNote[note.color],
                args.beatmap.timeProcessor,
@@ -57,21 +56,6 @@ export function runLegacy(
       } else lastNote[note.color] = note;
       swingNotes[note.color].push(note);
    }
-   return result.length
-      ? [
-           {
-              severity: 'warning',
-              code: 'speed-pause',
-              label: 'Speed pause',
-              kind: 'time',
-              values: result,
-           },
-        ]
-      : [];
+   return result.length ? [timedNoteResult('warning', 'speed-pause', 'Speed pause', result)] : [];
 }
-export const speedPauseExecutor: ICheckExecutor<ISpeedPauseParams> = {
-   id: speedPauseDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(speedPauseDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const speedPauseExecutor = createNoteExecutor(speedPauseDefinition, runLegacy);

@@ -3,8 +3,7 @@ import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { lowestDifferenceMod, NoteDirection, wrapper } from 'bsmap';
 import { isNoteSwingable } from '../../beatmap/objects';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { parallelNotesDefinition, type IParallelNotesParams } from './parallelNotes.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
@@ -65,22 +64,8 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'error',
-            code: 'parallel-notes',
-            label: 'Parallel notes',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('error', 'parallel-notes', 'Parallel notes', result)]
+      : [];
 }
-export const parallelNotesExecutor: ICheckExecutor<IParallelNotesParams> = {
-   id: parallelNotesDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(parallelNotesDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const parallelNotesExecutor = createNoteExecutor(parallelNotesDefinition, runLegacy);

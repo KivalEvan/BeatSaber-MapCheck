@@ -1,5 +1,10 @@
 import { ICheckArgs, CheckContext, ICheckResult } from '../../types';
-import { ILocationRef } from '../../types/checks/contracts';
+import type {
+   ICheckDefinition,
+   ICheckExecutor,
+   IJsonObject,
+   ILocationRef,
+} from '../../types/checks/contracts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 export interface INoteResultTime {
@@ -19,6 +24,15 @@ export interface INoteResultString {
 }
 
 export type NoteResult = INoteResultTime | INoteResultString;
+
+export function timedNoteResult(
+   severity: INoteResultTime['severity'],
+   code: string,
+   label: string,
+   values: readonly object[],
+): INoteResultTime {
+   return { severity, code, label, kind: 'time', values };
+}
 
 export type TransitionalNoteRunner<P> = (
    args: ICheckArgs,
@@ -109,4 +123,16 @@ export function runTransitionalNote<P>(
          ? { locations: output.values.map((value) => location(lookup!, value)) }
          : {}),
    }));
+}
+
+export function createNoteExecutor<P extends IJsonObject>(
+   definition: ICheckDefinition<P>,
+   runner: TransitionalNoteRunner<P>,
+): ICheckExecutor<P> {
+   return {
+      id: definition.id,
+      run(context, params, signal) {
+         return runTransitionalNote(definition.id, context, params, signal, runner);
+      },
+   };
 }

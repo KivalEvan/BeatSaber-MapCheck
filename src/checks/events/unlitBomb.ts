@@ -18,6 +18,27 @@ const enum LightState {
    ON = 2,
 }
 
+interface ILightTimeline {
+   state: LightState;
+   localPointer: number;
+   readonly transitions: [time: number, lit: boolean][];
+}
+
+function orderedLightEvents<T extends { type: number }>(
+   events: readonly T[],
+   timelines: ReadonlyMap<number, ILightTimeline>,
+): T[] {
+   if (events.length <= timelines.size)
+      return events.filter((event) => timelines.has(event.type)).sort((a, b) => a.type - b.type);
+
+   // The track table lists numeric keys in ascending order. Bucket events without reordering ties.
+   const tracks = new Map<number, T[]>();
+   for (const type of timelines.keys()) tracks.set(type, []);
+   events.forEach((event) => tracks.get(event.type)?.push(event));
+   const ordered: T[] = [];
+   return ordered.concat(...tracks.values());
+}
+
 export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
    id: unlitBombDefinition.id,
    run(context, _params, signal): ICheckResult[] {
@@ -30,77 +51,43 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
       const environment: EnvironmentName = context.beatmap.environment;
       if (isV2Environment(environment) || !events.length || signal.aborted) return [];
 
-      const commonEvent = Object.keys(
-         BasicTrackDefinitions[environment] ?? BasicTrackDefinitions['DefaultEnvironment'],
-      ).map(Number);
-      const eventsLight = events
-         .filter(
-            (event) => isLightEvent(event.type, environment) && commonEvent.includes(event.type),
-         )
-         .sort((a, b) => a.type - b.type);
-      const eventState: Record<number, { state: LightState; time: number; fadeTime: number }> =
-         Object.fromEntries(
-            commonEvent.map((event) => [event, { state: LightState.OFF, time: 0, fadeTime: 0 }]),
-         );
-      const eventLitTime: Record<
-         number,
-         { last: [number, boolean]; states: [number, boolean][]; localPointer: number }
-      > = {};
-      commonEvent.forEach((event) => {
-         const state = [0, false] as [number, boolean];
-         eventLitTime[event] = { last: state, states: [state], localPointer: -1 };
-      });
+      const tracks = BasicTrackDefinitions[environment] ?? BasicTrackDefinitions.DefaultEnvironment;
+      const timelines = new Map<number, ILightTimeline>();
+      for (const key of Object.keys(tracks)) {
+         const type = Number(key);
+         if (isLightEvent(type, environment))
+            timelines.set(type, {
+               state: LightState.OFF,
+               transitions: [[0, false]],
+               localPointer: -1,
+            });
+      }
+      const eventsLight = orderedLightEvents(events, timelines);
       const fadeTime = 1;
       const reactTime = 0.25;
       for (const event of eventsLight) {
          if (signal.aborted) return [];
+         const timeline = timelines.get(event.type)!;
+         const { transitions } = timeline;
+         const time = precalculated(event)[PrecalculateKey.SECOND_TIME];
 
          if (
             (isOnEventValue(event.value) || isFlashEventValue(event.value)) &&
-            eventState[event.type].state !== LightState.ON
+            timeline.state !== LightState.ON
          ) {
-            eventState[event.type] = {
-               state: LightState.ON,
-               time: precalculated(event)[PrecalculateKey.SECOND_TIME],
-               fadeTime: 0,
-            };
-            if (
-               eventLitTime[event.type].last[0] >= precalculated(event)[PrecalculateKey.SECOND_TIME]
-            ) {
-               const lightTime = eventLitTime[event.type].last;
-               lightTime[0] = precalculated(event)[PrecalculateKey.SECOND_TIME];
-               lightTime[1] = true;
-            } else {
-               eventLitTime[event.type].last = [
-                  precalculated(event)[PrecalculateKey.SECOND_TIME],
-                  true,
-               ];
-               eventLitTime[event.type].states.push(eventLitTime[event.type].last);
-            }
+            const last = transitions.at(-1)!;
+            if (last[0] >= time) {
+               last[0] = time;
+               last[1] = true;
+            } else transitions.push([time, true]);
+            timeline.state = LightState.ON;
          }
          if (isFadeEventValue(event.value)) {
-            eventState[event.type] = {
-               state: LightState.OFF,
-               time: precalculated(event)[PrecalculateKey.SECOND_TIME],
-               fadeTime,
-            };
-            if (
-               eventLitTime[event.type].last[0] >= precalculated(event)[PrecalculateKey.SECOND_TIME]
-            ) {
-               const lightTime = eventLitTime[event.type].last;
-               lightTime[1] = true;
-            } else {
-               eventLitTime[event.type].last = [
-                  precalculated(event)[PrecalculateKey.SECOND_TIME],
-                  true,
-               ];
-               eventLitTime[event.type].states.push(eventLitTime[event.type].last);
-            }
-            eventLitTime[event.type].last = [
-               precalculated(event)[PrecalculateKey.SECOND_TIME] + fadeTime,
-               false,
-            ];
-            eventLitTime[event.type].states.push(eventLitTime[event.type].last);
+            const last = transitions.at(-1)!;
+            if (last[0] >= time) last[1] = true;
+            else transitions.push([time, true]);
+            transitions.push([time + fadeTime, false]);
+            timeline.state = LightState.FADE;
          }
          if (
             ((event.floatValue ?? 1) < 0.25 ||
@@ -121,24 +108,16 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
                         event.customData.color[1],
                         event.customData.color[2],
                      ) < 0.25))) &&
-            eventState[event.type].state !== LightState.OFF
+            timeline.state !== LightState.OFF
          ) {
-            eventState[event.type] = {
-               state: LightState.OFF,
-               time: precalculated(event)[PrecalculateKey.SECOND_TIME],
-               fadeTime:
-                  eventState[event.type].state === LightState.ON
-                     ? reactTime
-                     : Math.min(reactTime, eventState[event.type].fadeTime),
-            };
-            eventLitTime[event.type].last = [
-               precalculated(event)[PrecalculateKey.SECOND_TIME] +
-                  (eventState[event.type].state === LightState.ON
-                     ? reactTime
-                     : Math.min(reactTime, eventState[event.type].fadeTime)),
-               false,
-            ];
-            eventLitTime[event.type].states.push(eventLitTime[event.type].last);
+            let darkAt = time + reactTime;
+            if (timeline.state === LightState.FADE) {
+               darkAt = Math.min(darkAt, transitions.at(-1)![0]);
+               // Another fade can leave a redundant lit transition after this new end.
+               while (transitions.length > 1 && transitions.at(-1)![0] >= darkAt) transitions.pop();
+            }
+            transitions.push([darkAt, false]);
+            timeline.state = LightState.OFF;
          }
       }
 
@@ -147,20 +126,15 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
          if (signal.aborted) return [];
 
          const bomb = bombs[index];
+         const time = precalculated(bomb)[PrecalculateKey.SECOND_TIME] - reactTime;
          let isLit = false;
-         for (const event in eventLitTime) {
-            const light = eventLitTime[event];
-            while (light.localPointer + 1 < light.states.length) {
-               if (
-                  precalculated(bomb)[PrecalculateKey.SECOND_TIME] - reactTime <
-                  light.states[light.localPointer + 1][0]
-               ) {
-                  break;
-               }
+         for (const light of timelines.values()) {
+            while (light.localPointer + 1 < light.transitions.length) {
+               if (time < light.transitions[light.localPointer + 1][0]) break;
                light.localPointer++;
             }
             // Keep the current state when no transition occurs before the next bomb.
-            if (light.localPointer >= 0 && light.states[light.localPointer][1]) {
+            if (light.localPointer >= 0 && light.transitions[light.localPointer][1]) {
                isLit = true;
                break;
             }

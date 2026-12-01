@@ -1,5 +1,6 @@
-import type { ICheckDefinition, IJsonObject } from '../../types/checks/contracts';
-import { CheckInputOrder, CheckOutputOrder } from '../../types/checks/order';
+import { toggleControl } from '../../types/checks/controls';
+import type { IJsonObject } from '../../types/checks/contracts';
+import { defineCheck } from '../../types/checks/order';
 
 export interface IImproperArcParams extends IJsonObject {
    readonly enabled: boolean;
@@ -8,54 +9,38 @@ export interface IImproperArcParams extends IJsonObject {
    readonly Intersected: boolean;
 }
 
-export const improperArcDefinition: ICheckDefinition<IImproperArcParams> = {
+export const improperArcDefinition = defineCheck<IImproperArcParams>({
    id: 'improperArc',
    version: 1,
    category: 'note',
    title: 'Improper Arc',
    description: 'Check for correct use of arc.',
-   order: {
-      input: CheckInputOrder.NOTES_IMPROPER_ARC,
-      output: CheckOutputOrder.NOTES_IMPROPER_ARC,
-   },
    defaults: { enabled: true, Unrankable: false, Disconnected: true, Intersected: true },
    controls: [
       {
          type: 'group',
          label: '',
          controls: [
-            {
-               type: 'toggle',
-               key: 'enabled',
-               label: 'Improper Arc',
+            toggleControl('enabled', 'Improper Arc', {
                description: 'Check for correct use of arc.',
-            },
+            }),
             {
                type: 'group',
                label: '',
                container: 'list',
                controls: [
-                  {
-                     type: 'toggle',
-                     key: 'Unrankable',
-                     label: 'Unrankable',
+                  toggleControl('Unrankable', 'Unrankable', {
                      description: 'Check for Unrankable angle offset.',
-                  },
-                  {
-                     type: 'toggle',
-                     key: 'Disconnected',
-                     label: 'Disconnected',
+                  }),
+                  toggleControl('Disconnected', 'Disconnected', {
                      description: 'Check for Disconnected angle offset.',
-                  },
-                  {
-                     type: 'toggle',
-                     key: 'Intersected',
-                     label: 'Intersected',
+                  }),
+                  toggleControl('Intersected', 'Intersected', {
                      description: 'Check for Intersected angle offset.',
-                  },
+                  }),
                ],
             },
          ],
       },
    ],
-};
+});

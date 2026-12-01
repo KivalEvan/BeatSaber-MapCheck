@@ -3,8 +3,7 @@ import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection, wrapper } from 'bsmap';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { handclapDefinition, type IHandclapParams } from './handclap.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
@@ -70,22 +69,8 @@ export function runLegacy(
 ): NoteResult[] {
    const result = check(args, signal);
 
-   if (result.length) {
-      return [
-         {
-            severity: 'error',
-            code: 'handclap-pattern',
-            label: 'Handclap pattern',
-            kind: 'time',
-            values: result,
-         },
-      ];
-   }
-   return [];
+   return result.length
+      ? [timedNoteResult('error', 'handclap-pattern', 'Handclap pattern', result)]
+      : [];
 }
-export const handclapExecutor: ICheckExecutor<IHandclapParams> = {
-   id: handclapDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(handclapDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const handclapExecutor = createNoteExecutor(handclapDefinition, runLegacy);

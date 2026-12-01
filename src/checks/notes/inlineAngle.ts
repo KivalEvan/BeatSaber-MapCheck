@@ -1,13 +1,12 @@
 import type { PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteColor, NoteDirection, NoteDirectionAngle, PosX, PosY, wrapper } from 'bsmap';
 import * as placement from 'bsmap/extensions/placement';
-import * as swing from 'bsmap/extensions/swing';
+import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { noteDistance } from '../../beatmap/objects';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { inlineAngleDefinition, type IInlineAngleParams } from './inlineAngle.definition';
 
 function checkInline(
@@ -61,7 +60,12 @@ export function runLegacy(
       }
       if (note.type === ObjectContainerType.COLOR && lastNote[note.data.color]) {
          if (
-            swing.next(note.data, lastNote[note.data.color], timeProcessor, swings[note.data.color])
+            nextNoteSwing(
+               note.data,
+               lastNote[note.data.color],
+               timeProcessor,
+               swings[note.data.color],
+            )
          ) {
             if (startDot[note.data.color]) {
                startDot[note.data.color] = null;
@@ -117,20 +121,7 @@ export function runLegacy(
       }
    }
    return result.length
-      ? [
-           {
-              severity: 'warning',
-              code: 'inline-sharp-angle',
-              label: 'Inline sharp angle',
-              kind: 'time',
-              values: result,
-           },
-        ]
+      ? [timedNoteResult('warning', 'inline-sharp-angle', 'Inline sharp angle', result)]
       : [];
 }
-export const inlineAngleExecutor: ICheckExecutor<IInlineAngleParams> = {
-   id: inlineAngleDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(inlineAngleDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const inlineAngleExecutor = createNoteExecutor(inlineAngleDefinition, runLegacy);

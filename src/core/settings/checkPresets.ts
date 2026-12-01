@@ -118,12 +118,7 @@ export function resolvePresetInput(
    custom: ICheckParameterInput,
 ): ICheckParameterInput {
    if (preset === 'Custom') return custom;
-   if (
-      preset === 'Default' ||
-      preset === 'Beginner' ||
-      preset === 'BeatLeader' ||
-      preset === 'ScoreSaber'
-   )
-      return BUILT_IN_PRESET_INPUTS[preset];
-   return {};
+   return typeof preset === 'string' && Object.hasOwn(BUILT_IN_PRESET_INPUTS, preset)
+      ? BUILT_IN_PRESET_INPUTS[preset as BuiltInPresetName]
+      : {};
 }

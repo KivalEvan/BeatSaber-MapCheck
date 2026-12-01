@@ -460,6 +460,35 @@
    }
 
    @media (max-width: 480px) {
+      &__table--sps th:first-child {
+         width: 32%;
+         overflow-wrap: anywhere;
+      }
+
+      &__table--event-groups {
+         th {
+            padding-inline: 0.125rem;
+            font-size: var(--type-compact);
+            overflow-wrap: anywhere;
+         }
+
+         th:first-child {
+            width: 10%;
+         }
+
+         th:nth-child(3) {
+            width: 24%;
+         }
+
+         th:nth-child(4) {
+            width: 19%;
+         }
+
+         th:nth-child(n + 5) {
+            width: 15%;
+         }
+      }
+
       &__filters fieldset {
          grid-template-columns: minmax(0, 1fr);
          gap: 0.3rem;

@@ -33,6 +33,7 @@ const CATEGORIES = [
 const CATEGORY_TABS = [['all', 'All'], ...CATEGORIES] as const;
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES) as Readonly<Record<string, string>>;
 type CheckSort = 'default' | 'title-ascending' | 'title-descending';
+type CheckSettingsVisibility = 'unopened' | 'hidden' | 'visible';
 
 function findEnableControl(controls: readonly ControlSpec[]): IToggleControlSpec | undefined {
    for (const control of controls) {
@@ -65,12 +66,22 @@ export function ChecksPanel() {
    const [exporting, setExporting] = createSignal(false);
    let disposed = false;
    onCleanup(() => (disposed = true));
-   const [settingsVisible, setSettingsVisible] = createSignal(
-      !window.matchMedia('(max-width: 760px)').matches,
+   const compactViewport = window.matchMedia('(max-width: 760px)');
+   const [settingsVisibility, setSettingsVisibility] = createSignal<CheckSettingsVisibility>(
+      compactViewport.matches ? 'unopened' : 'visible',
    );
+   const settingsVisible = () => settingsVisibility() === 'visible';
+   // After the first reveal, collapse keeps the controls mounted to retain drafts.
+   const settingsOpened = createMemo(() => settingsVisibility() !== 'unopened');
+   const revealSettingsOnDesktop = (event: MediaQueryListEvent) => {
+      if (!event.matches) setSettingsVisibility('visible');
+   };
+   compactViewport.addEventListener('change', revealSettingsOnDesktop);
+   onCleanup(() => compactViewport.removeEventListener('change', revealSettingsOnDesktop));
    const [checkSearch, setCheckSearch] = createSignal('');
    const [checkSort, setCheckSort] = createSignal<CheckSort>('default');
    const visibleDefinitions = createMemo(() => {
+      if (!settingsOpened()) return [];
       const category = app.activeCheckCategory();
       const query = checkSearch().trim().toLocaleLowerCase();
       const definitions = checkDefinitions.filter(
@@ -160,7 +171,7 @@ export function ChecksPanel() {
                type="button"
                aria-expanded={settingsVisible()}
                aria-controls="checks-settings"
-               onClick={() => setSettingsVisible((visible) => !visible)}
+               onClick={() => setSettingsVisibility(settingsVisible() ? 'hidden' : 'visible')}
             >
                <Icon name="tune" />
                <span>Settings</span>
@@ -224,113 +235,122 @@ export function ChecksPanel() {
                aria-label="Check settings"
                hidden={!settingsVisible()}
             >
-               <nav
-                  class={`${tabsStyles.tabs__nav} ${checksPanelStyles['checks__category-tabs']}`}
-                  aria-label="Check categories"
-                  role="tablist"
-                  onKeyDown={handleTabListKeyDown}
-               >
-                  <For each={CATEGORY_TABS}>
-                     {([category, label]) => (
-                        <button
-                           class={`${tabsStyles.tabs__label} ${tabsStyles['tabs__label-text']} ${checksPanelStyles['checks__category-tab']} unselectable`}
-                           id={`tabs__${category}`}
-                           type="button"
-                           role="tab"
-                           aria-selected={app.activeCheckCategory() === category}
-                           aria-controls="panel__checks-settings"
-                           tabIndex={app.activeCheckCategory() === category ? 0 : -1}
-                           onClick={() => app.setActiveCheckCategory(category)}
-                        >
-                           {label}
-                        </button>
-                     )}
-                  </For>
-               </nav>
-               <div class={checksPanelStyles['checks__settings-tools']}>
-                  <label class={checksPanelStyles['checks__search-field']} for="checks__search">
-                     <span>Search</span>
-                     <input
-                        id="checks__search"
-                        type="search"
-                        placeholder="Search checks"
-                        value={checkSearch()}
-                        onInput={(event) => setCheckSearch(event.currentTarget.value)}
-                     />
-                  </label>
-                  <label class={checksPanelStyles['checks__sort-field']} for="checks__sort">
-                     <span>Sort</span>
-                     <select
-                        id="checks__sort"
-                        value={checkSort()}
-                        onChange={(event) => setCheckSort(event.currentTarget.value as CheckSort)}
-                     >
-                        <option value="default">Default</option>
-                        <option value="title-ascending">Name: A-Z</option>
-                        <option value="title-descending">Name: Z-A</option>
-                     </select>
-                  </label>
-               </div>
-               <div
-                  class={`${tabsStyles.tabs__tab} ${checksPanelStyles['checks__category-panel']}`}
-                  data-category={app.activeCheckCategory()}
-                  id="panel__checks-settings"
-                  role="tabpanel"
-                  aria-labelledby={`tabs__${app.activeCheckCategory()}`}
-               >
-                  <div class="visually-hidden" aria-live="polite">
-                     {`${visibleDefinitions().length} checks shown.`}
-                  </div>
-                  <For
-                     each={visibleDefinitions()}
-                     fallback={
-                        <p class={checksPanelStyles.checks__empty}>No checks match your search.</p>
-                     }
+               <Show when={settingsOpened()}>
+                  <nav
+                     class={`${tabsStyles.tabs__nav} ${checksPanelStyles['checks__category-tabs']}`}
+                     aria-label="Check categories"
+                     role="tablist"
+                     onKeyDown={handleTabListKeyDown}
                   >
-                     {(definition) => (
-                        <div
-                           class={checkControlsStyles.checks__control}
-                           data-check-id={definition.id}
+                     <For each={CATEGORY_TABS}>
+                        {([category, label]) => (
+                           <button
+                              class={`${tabsStyles.tabs__label} ${tabsStyles['tabs__label-text']} ${checksPanelStyles['checks__category-tab']} unselectable`}
+                              id={`tabs__${category}`}
+                              type="button"
+                              role="tab"
+                              aria-selected={app.activeCheckCategory() === category}
+                              aria-controls="panel__checks-settings"
+                              tabIndex={app.activeCheckCategory() === category ? 0 : -1}
+                              onClick={() => app.setActiveCheckCategory(category)}
+                           >
+                              {label}
+                           </button>
+                        )}
+                     </For>
+                  </nav>
+                  <div class={checksPanelStyles['checks__settings-tools']}>
+                     <label class={checksPanelStyles['checks__search-field']} for="checks__search">
+                        <span>Search</span>
+                        <input
+                           id="checks__search"
+                           type="search"
+                           placeholder="Search checks"
+                           value={checkSearch()}
+                           onInput={(event) => setCheckSearch(event.currentTarget.value)}
+                        />
+                     </label>
+                     <label class={checksPanelStyles['checks__sort-field']} for="checks__sort">
+                        <span>Sort</span>
+                        <select
+                           id="checks__sort"
+                           value={checkSort()}
+                           onChange={(event) =>
+                              setCheckSort(event.currentTarget.value as CheckSort)
+                           }
                         >
-                           <div class={checkControlsStyles['checks__control-title-row']}>
-                              <div class={checkControlsStyles['checks__control-heading']}>
-                                 <h3 id={`checks__control-title-${definition.id}`}>
-                                    {definition.title}
-                                 </h3>
-                                 <Show when={app.activeCheckCategory() === 'all'}>
-                                    <span class={checkControlsStyles['checks__category-label']}>
-                                       {CATEGORY_LABELS[definition.category]}
-                                    </span>
+                           <option value="default">Default</option>
+                           <option value="title-ascending">Name: A-Z</option>
+                           <option value="title-descending">Name: Z-A</option>
+                        </select>
+                     </label>
+                  </div>
+                  <div
+                     class={`${tabsStyles.tabs__tab} ${checksPanelStyles['checks__category-panel']}`}
+                     data-category={app.activeCheckCategory()}
+                     id="panel__checks-settings"
+                     role="tabpanel"
+                     aria-labelledby={`tabs__${app.activeCheckCategory()}`}
+                  >
+                     <div class="visually-hidden" aria-live="polite">
+                        {`${visibleDefinitions().length} checks shown.`}
+                     </div>
+                     <For
+                        each={visibleDefinitions()}
+                        fallback={
+                           <p class={checksPanelStyles.checks__empty}>
+                              No checks match your search.
+                           </p>
+                        }
+                     >
+                        {(definition) => (
+                           <div
+                              class={checkControlsStyles.checks__control}
+                              data-check-id={definition.id}
+                           >
+                              <div class={checkControlsStyles['checks__control-title-row']}>
+                                 <div class={checkControlsStyles['checks__control-heading']}>
+                                    <h3 id={`checks__control-title-${definition.id}`}>
+                                       {definition.title}
+                                    </h3>
+                                    <Show when={app.activeCheckCategory() === 'all'}>
+                                       <span class={checkControlsStyles['checks__category-label']}>
+                                          {CATEGORY_LABELS[definition.category]}
+                                       </span>
+                                    </Show>
+                                 </div>
+                                 <Show when={findEnableControl(definition.controls)}>
+                                    {(control) => (
+                                       <div
+                                          class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles['checks__control-part--toggle']}`}
+                                       >
+                                          <CheckControl
+                                             definition={definition}
+                                             control={control()}
+                                          />
+                                       </div>
+                                    )}
                                  </Show>
                               </div>
-                              <Show when={findEnableControl(definition.controls)}>
-                                 {(control) => (
-                                    <div
-                                       class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles['checks__control-part--toggle']}`}
-                                    >
-                                       <CheckControl definition={definition} control={control()} />
-                                    </div>
-                                 )}
-                              </Show>
+                              <div class={checkControlsStyles['checks__control-copy']}>
+                                 <p>{definition.description}</p>
+                              </div>
+                              <div class={checkControlsStyles['checks__control-fields']}>
+                                 <For each={withoutEnableControl(definition.controls)}>
+                                    {(control) => (
+                                       <div
+                                          class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${control.type}`] ?? ''}`}
+                                       >
+                                          <CheckControl definition={definition} control={control} />
+                                       </div>
+                                    )}
+                                 </For>
+                              </div>
                            </div>
-                           <div class={checkControlsStyles['checks__control-copy']}>
-                              <p>{definition.description}</p>
-                           </div>
-                           <div class={checkControlsStyles['checks__control-fields']}>
-                              <For each={withoutEnableControl(definition.controls)}>
-                                 {(control) => (
-                                    <div
-                                       class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${control.type}`] ?? ''}`}
-                                    >
-                                       <CheckControl definition={definition} control={control} />
-                                    </div>
-                                 )}
-                              </For>
-                           </div>
-                        </div>
-                     )}
-                  </For>
-               </div>
+                        )}
+                     </For>
+                  </div>
+               </Show>
             </section>
             <Show
                when={app.session().kind === 'ready'}

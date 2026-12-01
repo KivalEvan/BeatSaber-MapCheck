@@ -11,18 +11,13 @@ export interface ICheckParameterSnapshotInput {
    readonly [checkId: string]: unknown;
 }
 
-interface IJsonRecord {
-   [key: string]: JsonValue;
-}
+type IJsonRecord = Record<string, JsonValue>;
 
 interface IControlRules {
    readonly selectableValues: Map<string, JsonPrimitive[]>;
    readonly numericControls: Map<string, Extract<ControlSpec, { type: 'number' | 'tempo' }>>;
    readonly positiveIntegerArrayKeys: Set<string>;
 }
-
-const hasOwn = (value: object, key: string): boolean =>
-   Object.prototype.hasOwnProperty.call(value, key);
 
 function isJsonObject(value: unknown): value is IJsonObject {
    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -49,12 +44,9 @@ function validateJsonValue(value: unknown, path: string): asserts value is JsonV
 
 function matchesJsonShape(value: JsonValue, shape: JsonValue): boolean {
    if (shape === null || value === null) return value === shape;
-   if (typeof shape === 'number' || typeof value === 'number')
-      return typeof value === 'number' && typeof shape === 'number';
-   if (typeof shape === 'string' || typeof value === 'string')
-      return typeof value === 'string' && typeof shape === 'string';
-   if (typeof shape === 'boolean' || typeof value === 'boolean')
-      return typeof value === 'boolean' && typeof shape === 'boolean';
+   const type = typeof shape;
+   if (type !== typeof value) return false;
+   if (type === 'number' || type === 'string' || type === 'boolean') return true;
    if (Array.isArray(shape) || Array.isArray(value)) {
       if (!Array.isArray(shape) || !Array.isArray(value)) return false;
       return (
@@ -66,7 +58,9 @@ function matchesJsonShape(value: JsonValue, shape: JsonValue): boolean {
    const shapeKeys = Object.keys(shape);
    return (
       shapeKeys.length === Object.keys(value).length &&
-      shapeKeys.every((key) => hasOwn(value, key) && matchesJsonShape(value[key], shape[key]))
+      shapeKeys.every(
+         (key) => Object.hasOwn(value, key) && matchesJsonShape(value[key], shape[key]),
+      )
    );
 }
 
@@ -161,7 +155,7 @@ function validateControlValues(
    rules: IControlRules,
 ): void {
    for (const [key, values] of rules.selectableValues) {
-      if (!hasOwn(params, key))
+      if (!Object.hasOwn(params, key))
          throw new Error(`Selectable parameter "${key}" is missing from check "${definition.id}".`);
       if (!values.some((value) => Object.is(value, params[key])))
          throw new Error(
@@ -192,7 +186,7 @@ function validateControlValues(
 
 function validateDefinition(definition: ICheckDefinition<IJsonObject>): IValidatedDefinition {
    validateJsonValue(definition.defaults, `Defaults for check "${definition.id}"`);
-   if (!isJsonObject(definition.defaults) || !hasOwn(definition.defaults, 'enabled'))
+   if (!isJsonObject(definition.defaults) || !Object.hasOwn(definition.defaults, 'enabled'))
       throw new Error(`Check "${definition.id}" must define an enabled parameter.`);
    if (typeof definition.defaults.enabled !== 'boolean')
       throw new Error(`Check "${definition.id}" must have a boolean enabled parameter.`);
@@ -230,11 +224,11 @@ export function createParameterSnapshot(
    >;
    for (const definition of definitions) {
       const { rules, defaults } = validateDefinition(definition);
-      const supplied = hasOwn(input, definition.id) ? input[definition.id] : undefined;
+      const supplied = Object.hasOwn(input, definition.id) ? input[definition.id] : undefined;
       const suppliedNumericKeys = supplied === undefined ? undefined : new Set<string>();
       if (supplied !== undefined) {
          for (const key of Object.keys(supplied as IJsonObject)) {
-            if (!hasOwn(definition.defaults, key))
+            if (!Object.hasOwn(definition.defaults, key))
                throw new Error(`Unknown parameter "${key}" for check "${definition.id}".`);
             const value = (supplied as IJsonObject)[key];
             validateJsonShape(value, definition.defaults[key], `Parameter "${key}"`);

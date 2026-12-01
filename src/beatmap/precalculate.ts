@@ -46,36 +46,46 @@ interface IPrecalculatedFields {
 export type IPrecalculatedDraft = Partial<IPrecalculatedFields>;
 
 type Fields<K extends keyof IPrecalculatedFields> = Pick<IPrecalculatedFields, K>;
-export type TimeData = Fields<PrecalculateKey.SECOND_TIME | PrecalculateKey.BEAT_TIME>;
-export type PositionData = Fields<PrecalculateKey.POSITION>;
-export type DirectedData = PositionData & Fields<PrecalculateKey.ANGLE>;
-type NoteData = TimeData & DirectedData & Fields<PrecalculateKey.COLOR | PrecalculateKey.SNAPPED>;
-type SliderData = NoteData &
-   Fields<
-      | PrecalculateKey.TAIL_POSITION
-      | PrecalculateKey.TAIL_SECOND_TIME
-      | PrecalculateKey.TAIL_BEAT_TIME
-   >;
+const time = [PrecalculateKey.SECOND_TIME, PrecalculateKey.BEAT_TIME] as const;
+const position = [PrecalculateKey.POSITION] as const;
+const directed = [...position, PrecalculateKey.ANGLE] as const;
+const note = [...time, ...directed, PrecalculateKey.COLOR, PrecalculateKey.SNAPPED] as const;
+const slider = [
+   ...note,
+   PrecalculateKey.TAIL_POSITION,
+   PrecalculateKey.TAIL_SECOND_TIME,
+   PrecalculateKey.TAIL_BEAT_TIME,
+] as const;
+const requiredFields = {
+   event: time,
+   bomb: [...time, ...position],
+   note,
+   obstacle: [
+      ...time,
+      ...position,
+      PrecalculateKey.DURATION_SECOND_TIME,
+      PrecalculateKey.DURATION_BEAT_TIME,
+   ],
+   arc: [
+      ...slider,
+      PrecalculateKey.TAIL_ANGLE,
+      PrecalculateKey.HEAD_NOTES,
+      PrecalculateKey.TAIL_NOTES,
+      PrecalculateKey.BEZIER_PATH,
+   ],
+   chain: [...slider, PrecalculateKey.CHAIN_LINKS],
+   link: [...time, ...directed],
+} as const satisfies Record<string, readonly (keyof IPrecalculatedFields)[]>;
+
+export type TimeData = Fields<(typeof time)[number]>;
+export type PositionData = Fields<(typeof position)[number]>;
+export type DirectedData = Fields<(typeof directed)[number]>;
 export type ObstacleTimeData = Fields<
    PrecalculateKey.SECOND_TIME | PrecalculateKey.DURATION_SECOND_TIME
 >;
-export interface PrecalculatedByKind {
-   event: TimeData;
-   bomb: TimeData & PositionData;
-   note: NoteData;
-   obstacle: TimeData &
-      PositionData &
-      Fields<PrecalculateKey.DURATION_SECOND_TIME | PrecalculateKey.DURATION_BEAT_TIME>;
-   arc: SliderData &
-      Fields<
-         | PrecalculateKey.TAIL_ANGLE
-         | PrecalculateKey.HEAD_NOTES
-         | PrecalculateKey.TAIL_NOTES
-         | PrecalculateKey.BEZIER_PATH
-      >;
-   chain: SliderData & Fields<PrecalculateKey.CHAIN_LINKS>;
-   link: TimeData & DirectedData;
-}
+export type PrecalculatedByKind = {
+   -readonly [K in keyof typeof requiredFields]: Fields<(typeof requiredFields)[K][number]>;
+};
 /** Wrapper-owned, enumerable metadata. The explicit kind survives structured clone. */
 export type Prepared<T, K extends keyof PrecalculatedByKind> = T & {
    precalculated: PrecalculatedByKind[K] & { readonly kind: K };
@@ -88,7 +98,9 @@ export type PreparedObstacle = Prepared<wrapper.IWrapObstacle, 'obstacle'>;
 export type TimedObject = wrapper.IWrapBaseObject & { precalculated: TimeData };
 export type PositionedObject = { precalculated: PositionData };
 export type DirectedObject = { precalculated: DirectedData };
-type EventGroup<T extends wrapper.IWrapEventBoxGroup> = Prepared<
+export type PreparedEventBoxGroup<
+   T extends wrapper.IWrapEventBoxGroup = wrapper.IWrapEventBoxGroup,
+> = Prepared<
    Omit<T, 'boxes'> & {
       boxes: (Omit<T['boxes'][number], 'events'> & {
          events: Prepared<T['boxes'][number]['events'][number], 'event'>[];
@@ -96,48 +108,33 @@ type EventGroup<T extends wrapper.IWrapEventBoxGroup> = Prepared<
    },
    'event'
 >;
-export type PreparedEventBoxGroup<
-   T extends wrapper.IWrapEventBoxGroup = wrapper.IWrapEventBoxGroup,
-> = EventGroup<T>;
+type WithPreparedObjects<T, Objects> = Omit<T, keyof Objects> & Objects;
 export type PreparedBeatmap = Omit<wrapper.IWrapBeatmap, 'difficulty' | 'lightshow'> & {
-   difficulty: Omit<
+   difficulty: WithPreparedObjects<
       wrapper.IWrapDifficulty,
-      | 'colorNotes'
-      | 'bombNotes'
-      | 'arcs'
-      | 'chains'
-      | 'obstacles'
-      | 'bpmEvents'
-      | 'njsEvents'
-      | 'rotationEvents'
-   > & {
-      colorNotes: PreparedColorNote[];
-      bombNotes: PreparedBombNote[];
-      arcs: PreparedArc[];
-      chains: PreparedChain[];
-      obstacles: PreparedObstacle[];
-      bpmEvents: Prepared<wrapper.IWrapBPMEvent, 'event'>[];
-      njsEvents: Prepared<wrapper.IWrapNJSEvent, 'event'>[];
-      rotationEvents: Prepared<wrapper.IWrapRotationEvent, 'event'>[];
-   };
-   lightshow: Omit<
+      {
+         colorNotes: PreparedColorNote[];
+         bombNotes: PreparedBombNote[];
+         arcs: PreparedArc[];
+         chains: PreparedChain[];
+         obstacles: PreparedObstacle[];
+         bpmEvents: Prepared<wrapper.IWrapBPMEvent, 'event'>[];
+         njsEvents: Prepared<wrapper.IWrapNJSEvent, 'event'>[];
+         rotationEvents: Prepared<wrapper.IWrapRotationEvent, 'event'>[];
+      }
+   >;
+   lightshow: WithPreparedObjects<
       wrapper.IWrapLightshow,
-      | 'waypoints'
-      | 'basicEvents'
-      | 'colorBoostEvents'
-      | 'lightColorEventBoxGroups'
-      | 'lightRotationEventBoxGroups'
-      | 'lightTranslationEventBoxGroups'
-      | 'fxEventBoxGroups'
-   > & {
-      waypoints: Prepared<wrapper.IWrapWaypoint, 'event'>[];
-      basicEvents: Prepared<wrapper.IWrapBasicEvent, 'event'>[];
-      colorBoostEvents: Prepared<wrapper.IWrapColorBoostEvent, 'event'>[];
-      lightColorEventBoxGroups: EventGroup<wrapper.IWrapLightColorEventBoxGroup>[];
-      lightRotationEventBoxGroups: EventGroup<wrapper.IWrapLightRotationEventBoxGroup>[];
-      lightTranslationEventBoxGroups: EventGroup<wrapper.IWrapLightTranslationEventBoxGroup>[];
-      fxEventBoxGroups: EventGroup<wrapper.IWrapFxEventBoxGroup>[];
-   };
+      {
+         waypoints: Prepared<wrapper.IWrapWaypoint, 'event'>[];
+         basicEvents: Prepared<wrapper.IWrapBasicEvent, 'event'>[];
+         colorBoostEvents: Prepared<wrapper.IWrapColorBoostEvent, 'event'>[];
+         lightColorEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightColorEventBoxGroup>[];
+         lightRotationEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightRotationEventBoxGroup>[];
+         lightTranslationEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapLightTranslationEventBoxGroup>[];
+         fxEventBoxGroups: PreparedEventBoxGroup<wrapper.IWrapFxEventBoxGroup>[];
+      }
+   >;
 };
 
 /**
@@ -176,55 +173,6 @@ export function resetPrecalculated(object: object): IPrecalculatedDraft {
    });
    return data;
 }
-
-const time = [PrecalculateKey.SECOND_TIME, PrecalculateKey.BEAT_TIME] as const;
-const position = [PrecalculateKey.POSITION] as const;
-const note = [
-   ...time,
-   ...position,
-   PrecalculateKey.ANGLE,
-   PrecalculateKey.COLOR,
-   PrecalculateKey.SNAPPED,
-] as const;
-const slider = [
-   ...note,
-   PrecalculateKey.TAIL_POSITION,
-   PrecalculateKey.TAIL_SECOND_TIME,
-   PrecalculateKey.TAIL_BEAT_TIME,
-] as const;
-const requiredFieldLists = {
-   event: time,
-   bomb: [...time, ...position],
-   note,
-   obstacle: [
-      ...time,
-      ...position,
-      PrecalculateKey.DURATION_SECOND_TIME,
-      PrecalculateKey.DURATION_BEAT_TIME,
-   ],
-   arc: [
-      ...slider,
-      PrecalculateKey.TAIL_ANGLE,
-      PrecalculateKey.HEAD_NOTES,
-      PrecalculateKey.TAIL_NOTES,
-      PrecalculateKey.BEZIER_PATH,
-   ],
-   chain: [...slider, PrecalculateKey.CHAIN_LINKS],
-   link: [...time, ...position, PrecalculateKey.ANGLE],
-} as const satisfies {
-   [K in keyof PrecalculatedByKind]: readonly (keyof PrecalculatedByKind[K])[];
-};
-
-// Each list permits only its kind's keys above and must include every required key below.
-// Adding a required metadata field without its validator entry makes that list unassignable.
-const requiredFields: {
-   [K in keyof PrecalculatedByKind]: Exclude<
-      keyof PrecalculatedByKind[K],
-      (typeof requiredFieldLists)[K][number]
-   > extends never
-      ? (typeof requiredFieldLists)[K]
-      : never;
-} = requiredFieldLists;
 
 function isNumericVector(value: unknown, size: number): boolean {
    if (!Array.isArray(value) || value.length !== size) return false;

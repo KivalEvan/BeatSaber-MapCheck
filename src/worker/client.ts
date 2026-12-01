@@ -496,7 +496,7 @@ export class MapWorkerClient {
       if (this.warmupOperation?.worker === worker) return this.warmupOperation.promise;
 
       const requestId = `${Date.now()}-${++requestSequence}`;
-      const request: IMapWorkerRequest = { type: 'preload', requestId, warmAnalysis: true };
+      const request: IMapWorkerRequest = { type: 'preload', requestId };
       const promise = this.request<void>({
          worker,
          requestId,
@@ -609,6 +609,7 @@ export class MapWorkerClient {
          load: request.load,
          facts: request.facts,
          batchSize: request.batchSize,
+         progressMode: request.onProgress ? request.progressMode : 'none',
       };
       return this.request<IAnalysisSnapshot>({
          worker,

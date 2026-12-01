@@ -1,7 +1,6 @@
 import { isBlueNoteColor, isRedNoteColor } from 'bsmap';
 import { ICheckArgs } from '../../types';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { oneSaberDefinition, type IOneSaberParams } from './oneSaber.definition';
 
 export function runLegacy(
@@ -29,13 +28,7 @@ export function runLegacy(
 
    if (notOneSaberNote!?.length) {
       return [
-         {
-            severity: 'error',
-            code: 'wrong-one-saber-note',
-            label: 'Wrong One Saber Note',
-            kind: 'time',
-            values: notOneSaberNote!,
-         },
+         timedNoteResult('error', 'wrong-one-saber-note', 'Wrong One Saber Note', notOneSaberNote!),
       ];
    } else if (whyisthisonesaber) {
       return [
@@ -50,9 +43,4 @@ export function runLegacy(
    }
    return [];
 }
-export const oneSaberExecutor: ICheckExecutor<IOneSaberParams> = {
-   id: oneSaberDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(oneSaberDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const oneSaberExecutor = createNoteExecutor(oneSaberDefinition, runLegacy);

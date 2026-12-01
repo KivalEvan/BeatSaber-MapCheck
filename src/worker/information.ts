@@ -13,6 +13,7 @@ import {
 } from 'bsmap';
 import { EnvironmentRename } from 'bsmap/environment';
 import * as renamer from 'bsmap/extensions/renamer';
+import { indexTimingForBatch } from '../beatmap/timingIndex.ts';
 import type { IPreparedMap } from './protocol.ts';
 import type {
    IInformationData,
@@ -24,6 +25,28 @@ import type {
 interface IColorValues {
    readonly values: string[];
    readonly colors: string[];
+}
+
+const environmentFields = new Set([
+   'id',
+   '_id',
+   'geometry',
+   '_geometry',
+   'lookupMethod',
+   '_lookupMethod',
+]);
+const eventFields = new Set(['_duration', '_easing', '_track', 'duration', 'easing', 'track']);
+
+function abbreviateFields(
+   source: object,
+   abbreviations: Readonly<Record<string, string>>,
+   excluded: ReadonlySet<string>,
+): string {
+   let fields = '';
+   for (const [key, value] of Object.entries(source)) {
+      if (value != null && !excluded.has(key)) fields += abbreviations[key] ?? key;
+   }
+   return fields;
 }
 
 interface IEditor {
@@ -252,9 +275,31 @@ export function createInformationRows(
    );
    if (!selected)
       throw new Error('Select a loaded characteristic and difficulty before viewing information.');
+   const stopIndexingTiming = indexTimingForBatch(selected.timeProcessor);
+   try {
+      return createSelectedInformationRows(prepared, selected, request);
+   } finally {
+      stopIndexingTiming?.();
+   }
+}
+
+function createSelectedInformationRows(
+   prepared: IPreparedMap,
+   selected: IPreparedMap['beatmaps'][number],
+   request: IInformationRequest,
+): readonly IInformationRow[] {
    const custom = selected.info.customData;
    const difficulty = selected.data.difficulty.customData;
    const time = selected.timeProcessor;
+   let lastBeat: number | undefined;
+   let lastTime = '';
+   const formatBeat = (beat: number): string => {
+      if (beat !== lastBeat || lastBeat === undefined) {
+         lastTime = `${round(time.adjustTime(beat), request.rounding)} | ${secToMmss(time.toRealTime(beat))}`;
+         lastBeat = beat;
+      }
+      return lastTime;
+   };
    const bookmarks: readonly IInformationBookmark[] = difficulty.bookmarks
       ? difficulty.bookmarks.map((bookmark) => ({
            time: bookmark.b,
@@ -390,8 +435,7 @@ export function createInformationRows(
          id: 'info__bookmarks',
          label: 'Bookmarks',
          values: bookmarks.map((bookmark) => {
-            const adjusted = time.adjustTime(bookmark.time);
-            return `${round(adjusted, request.rounding)} | ${secToMmss(time.toRealTime(bookmark.time))} -- ${bookmark.name !== '' ? bookmark.name : '**EMPTY NAME**'}`;
+            return `${formatBeat(bookmark.time)} -- ${bookmark.name !== '' ? bookmark.name : '**EMPTY NAME**'}`;
          }),
          colors: bookmarks.map((bookmark) => {
             return colorHex(bookmark.color) ?? '#333333ff';
@@ -408,25 +452,11 @@ export function createInformationRows(
          id: 'info__environment-enhancement',
          label: 'Environment',
          values: environments.map((environment, index) => {
-            const fields = Object.entries(environment.source)
-               .filter(
-                  ([key, fieldValue]) =>
-                     ![
-                        'id',
-                        '_id',
-                        'geometry',
-                        '_geometry',
-                        'lookupMethod',
-                        '_lookupMethod',
-                     ].includes(key) && fieldValue != null,
-               )
-               .map(
-                  ([key]) =>
-                     renamer.ChromaEnvironmentAbbreviation[
-                        key as keyof typeof renamer.ChromaEnvironmentAbbreviation
-                     ] ?? key,
-               )
-               .join('');
+            const fields = abbreviateFields(
+               environment.source,
+               renamer.ChromaEnvironmentAbbreviation,
+               environmentFields,
+            );
             return environment.id || environment.geometry
                ? `${environment.geometry ? 'Geometry' : environment.lookupMethod} [${fields}]${environment.track ? `(${environment.track})` : ''} -> ${environment.geometry && typeof environment.geometry === 'object' ? ('type' in environment.geometry ? environment.geometry.type : '_type' in environment.geometry ? environment.geometry._type : 'Unknown') : environment.id}`
                : `Error parsing environment[${index}]`;
@@ -450,27 +480,15 @@ export function createInformationRows(
          id: 'info__custom-events',
          label: 'Custom Events',
          values: events.map((event) => {
-            const adjusted = time.adjustTime(event.time);
-            const fields = Object.entries(event.data)
-               .filter(
-                  ([key, fieldValue]) =>
-                     !['_duration', '_easing', '_track', 'duration', 'easing', 'track'].includes(
-                        key,
-                     ) && fieldValue != null,
-               )
-               .map(
-                  ([key]) =>
-                     renamer.NEDataAbbreviation[key as keyof typeof renamer.NEDataAbbreviation] ??
-                     key,
-               )
-               .join('');
+            const at = formatBeat(event.time);
+            const fields = abbreviateFields(event.data, renamer.NEDataAbbreviation, eventFields);
             const track =
                'track' in event.data
                   ? event.data.track
                   : '_track' in event.data
                     ? event.data._track
                     : null;
-            return `${round(adjusted, request.rounding)} | ${secToMmss(time.toRealTime(event.time))} -- ${event.type} -> [${fields}]${track ? `(${track})` : ''}`;
+            return `${at} -- ${event.type} -> [${fields}]${track ? `(${track})` : ''}`;
          }),
          paginate: true,
       },

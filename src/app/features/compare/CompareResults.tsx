@@ -186,10 +186,7 @@ export function CompareResults(props: {
       props.result.groupCounts.removed +
       props.result.groupCounts.modified;
    return (
-      <section
-         classList={{ [comparePanelStyles['compare__results--paginated']]: pages() > 1 }}
-         aria-label="Comparison results"
-      >
+      <section aria-label="Comparison results">
          <dl class={comparePanelStyles.compare__counts} aria-label="Changed beat counts">
             <div class={comparePanelStyles['compare__count--added']}>
                <dt>Added</dt>
@@ -249,52 +246,54 @@ export function CompareResults(props: {
                </label>
             </div>
             <Show when={timeGroups().length} fallback={<p role="status">No matching changes.</p>}>
-               <table class={comparePanelStyles.compare__table} ref={resultsTable}>
-                  <caption class="visually-hidden">Gameplay changes</caption>
-                  <thead>
-                     <tr>
-                        <th scope="col">
-                           Before
-                           <span class={comparePanelStyles['compare__map-label']}>
-                              {props.beforeLabel}
-                           </span>
-                        </th>
-                        <th scope="col">
-                           After
-                           <span class={comparePanelStyles['compare__map-label']}>
-                              {props.afterLabel}
-                           </span>
-                        </th>
-                     </tr>
-                  </thead>
-                  <For each={visible()}>{(group) => <TimeGroupRows group={group} />}</For>
-               </table>
-               <Show when={pages() > 1}>
-                  <nav
-                     class={comparePanelStyles.compare__pagination}
-                     aria-label="Comparison result pages"
-                  >
-                     <button
-                        type="button"
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
-                        disabled={page() === 0}
-                        onClick={(event) => changePage(page() - 1, event.currentTarget)}
+               <div>
+                  <table class={comparePanelStyles.compare__table} ref={resultsTable}>
+                     <caption class="visually-hidden">Gameplay changes</caption>
+                     <thead>
+                        <tr>
+                           <th scope="col">
+                              Before
+                              <span class={comparePanelStyles['compare__map-label']}>
+                                 {props.beforeLabel}
+                              </span>
+                           </th>
+                           <th scope="col">
+                              After
+                              <span class={comparePanelStyles['compare__map-label']}>
+                                 {props.afterLabel}
+                              </span>
+                           </th>
+                        </tr>
+                     </thead>
+                     <For each={visible()}>{(group) => <TimeGroupRows group={group} />}</For>
+                  </table>
+                  <Show when={pages() > 1}>
+                     <nav
+                        class={comparePanelStyles.compare__pagination}
+                        aria-label="Comparison result pages"
                      >
-                        Previous
-                     </button>
-                     <span role="status">
-                        {page() + 1} / {pages()}
-                     </span>
-                     <button
-                        type="button"
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
-                        disabled={page() + 1 >= pages()}
-                        onClick={(event) => changePage(page() + 1, event.currentTarget)}
-                     >
-                        Next
-                     </button>
-                  </nav>
-               </Show>
+                        <button
+                           type="button"
+                           class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
+                           disabled={page() === 0}
+                           onClick={(event) => changePage(page() - 1, event.currentTarget)}
+                        >
+                           Previous
+                        </button>
+                        <span role="status">
+                           {page() + 1} / {pages()}
+                        </span>
+                        <button
+                           type="button"
+                           class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
+                           disabled={page() + 1 >= pages()}
+                           onClick={(event) => changePage(page() + 1, event.currentTarget)}
+                        >
+                           Next
+                        </button>
+                     </nav>
+                  </Show>
+               </div>
             </Show>
          </Show>
       </section>

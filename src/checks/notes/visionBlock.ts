@@ -2,8 +2,7 @@ import { PosX, PosY } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { type IVisionBlockParams, visionBlockDefinition } from './visionBlock.definition';
 
 const difficultyTimes: { [key: string]: { min: number; max: number } } = {
@@ -52,19 +51,13 @@ export function runLegacy(
    }
    return result.length
       ? [
-           {
-              severity: 'warning',
-              code: 'vision-block',
-              label: 'Vision block',
-              kind: 'time',
-              values: result.map((item) => item.data),
-           },
+           timedNoteResult(
+              'warning',
+              'vision-block',
+              'Vision block',
+              result.map((item) => item.data),
+           ),
         ]
       : [];
 }
-export const visionBlockExecutor: ICheckExecutor<IVisionBlockParams> = {
-   id: visionBlockDefinition.id,
-   run(context, params, signal): ICheckResult[] {
-      return runTransitionalNote(visionBlockDefinition.id, context, params, signal, runLegacy);
-   },
-};
+export const visionBlockExecutor = createNoteExecutor(visionBlockDefinition, runLegacy);

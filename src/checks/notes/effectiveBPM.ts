@@ -1,5 +1,5 @@
 import { ICheckArgs } from '../../types';
-import { NoteResult, runTransitionalNote } from './transitionalNoteResults';
+import { NoteResult, runTransitionalNote, timedNoteResult } from './transitionalNoteResults';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import {
    adjustEffectiveBPMParams,
@@ -26,21 +26,18 @@ export function runLegacy(
    }
    const results: NoteResult[] = [];
    if (base.length)
-      results.push({
-         severity: 'warning',
-         code: 'effective-bpm',
-         label: `>${params.ebpmThres}EBPM warning`,
-         kind: 'time',
-         values: base,
-      });
+      results.push(
+         timedNoteResult('warning', 'effective-bpm', `>${params.ebpmThres}EBPM warning`, base),
+      );
    if (swing.length)
-      results.push({
-         severity: 'warning',
-         code: 'effective-bpm-swing',
-         label: `>${params.ebpmsThres}EBPM (swing) warning`,
-         kind: 'time',
-         values: swing,
-      });
+      results.push(
+         timedNoteResult(
+            'warning',
+            'effective-bpm-swing',
+            `>${params.ebpmsThres}EBPM (swing) warning`,
+            swing,
+         ),
+      );
    return results;
 }
 export const effectiveBPMExecutor: ICheckExecutor<IEffectiveBPMParams> = {

@@ -259,13 +259,16 @@ export function AppProvider(props: ParentProps) {
                audioDuration: map.metadata.duration,
                load: loadFacts,
                facts,
-               onProgress: (progress: IAnalysisProgress) => {
-                  if (!isCurrentAnalysis(loadId, runId, signal, phase) || !reportProgress) return;
-                  reportProgress(
-                     progress.total === 0 ? 1 : progress.completed / progress.total,
-                     `Analysing ${progress.checkId}`,
-                  );
-               },
+               progressMode: 'sampled',
+               onProgress: reportProgress
+                  ? (progress: IAnalysisProgress) => {
+                       if (!isCurrentAnalysis(loadId, runId, signal, phase)) return;
+                       reportProgress(
+                          progress.total === 0 ? 1 : progress.completed / progress.total,
+                          `Analysing ${progress.checkId}`,
+                       );
+                    }
+                  : undefined,
             },
             signal,
          );
