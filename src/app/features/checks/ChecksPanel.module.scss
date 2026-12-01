@@ -87,7 +87,6 @@
       border: 1px solid var(--shell-border);
       border-radius: 0.2rem;
       background: var(--shell-surface);
-      box-shadow: 0 0.9rem 2.5rem var(--shell-shadow);
    }
 
    &__settings,
@@ -97,6 +96,12 @@
 
    &__settings {
       overflow: hidden;
+   }
+
+   &__settings:not([hidden]) {
+      display: flex;
+      min-height: 0;
+      flex-direction: column;
    }
 
    &__category-tabs {
@@ -169,7 +174,9 @@
    &__category-panel {
       container: checks-panel / inline-size;
       contain: paint;
-      max-height: 38rem;
+      min-height: 0;
+      max-height: none;
+      flex: 1 1 38rem;
       padding: 0 0.75rem;
       overflow: auto;
 
@@ -200,7 +207,10 @@
       padding: 0.75rem;
       border: 1px solid var(--shell-border-soft);
       color: var(--shell-text-muted);
-      background: color-mix(in srgb, var(--shell-accent) 5%, var(--shell-surface-raised));
+      background: var(
+         --shell-guidance-surface,
+         color-mix(in srgb, var(--shell-accent) 5%, var(--shell-surface-raised))
+      );
 
       strong {
          display: block;
@@ -213,6 +223,10 @@
          margin: 0.2rem 0 0;
          font-size: var(--type-support);
          line-height: 1.45;
+      }
+
+      p + p {
+         margin-top: 0.75rem;
       }
    }
 
@@ -317,6 +331,10 @@
          contain: inline-size;
          max-height: none;
          overflow: visible;
+      }
+
+      &__settings:not([hidden]) {
+         display: block;
       }
 
       &__layout,

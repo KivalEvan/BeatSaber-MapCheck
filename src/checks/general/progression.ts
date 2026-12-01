@@ -1,77 +1,112 @@
 import { DifficultyRename, round } from 'bsmap';
-import * as swing from 'bsmap/extensions/swing';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { progressionDefinition, type IProgressionParams } from './progression.definition';
 import { textCheckResult } from '../textCheckResult';
+
+const SPS_TOLERANCE = 1e-9;
+
+function result(
+   code: string,
+   text: string,
+   detail: string,
+   severity: 'rank' | 'warning' = 'rank',
+): ICheckResult {
+   return textCheckResult(progressionDefinition.id, code, severity, [text, detail]);
+}
 
 export const progressionExecutor: ICheckExecutor<IProgressionParams> = {
    id: progressionDefinition.id,
    run(context, params, signal): ICheckResult[] {
-      const audioDuration = context.audioDuration;
-      if (signal.aborted || !audioDuration) return [];
+      if (signal.aborted) return [];
+      const difficulties = context.allDifficulties.filter(
+            (beatmap) =>
+               beatmap.info.characteristic === 'Standard' &&
+               params[beatmap.info.difficulty] &&
+               beatmap.swingAnalysis.total.total > 0,
+         );
+      if (difficulties.some(({ playableRange }) => !playableRange || playableRange.last <= playableRange.first))
+         return [result(
+            'unavailable-sps',
+            'Difficulty progression needs measurable swing rates',
+            'A selected difficulty has no positive playable time span.',
+            'warning',
+         )];
+      const analyses = difficulties
+         .map((beatmap) => beatmap.swingAnalysis)
+         .sort((a, b) => b.total.perSecond - a.total.perSecond);
+      if (!analyses.length) return [];
+      const songDuration = params.songDuration || context.audioDuration;
+      if (!songDuration)
+         return [
+            result(
+               'unknown-duration',
+               'Difficulty progression needs the song length',
+               'Load the audio or enter the official song length in the progression settings.',
+               'warning',
+            ),
+         ];
+      const results: ICheckResult[] = params.songDuration
+         ? []
+         : [
+              result(
+                 'estimated-song-length',
+                 'Progression uses the audio file length',
+                 'Enter the official song length in the progression settings when added silence or padding changes the length category.',
+                 'warning',
+              ),
+           ];
+      if (songDuration >= 360) return results;
+      const highestSps = analyses[0].total.perSecond;
+      const needsOneDownmap = songDuration >= 240;
+      if (needsOneDownmap && highestSps < 5.2 - SPS_TOLERANCE) return results;
 
-      const standardSpsAry = [] as (typeof context.allDifficulties)[number]['swingAnalysis'][];
-      for (const beatmap of context.allDifficulties) {
+      const minimumSps = songDuration < 120 ? 3.2 : 4.2;
+      const meetsLowestRequirement = (sps: number) =>
+         sps < minimumSps - SPS_TOLERANCE || sps <= highestSps * 0.4 + SPS_TOLERANCE;
+      if (!needsOneDownmap && meetsLowestRequirement(highestSps)) return results;
+      let reachedLowest = false;
+      for (let index = 1; index < analyses.length; index++) {
          if (signal.aborted) return [];
-         if (beatmap.info.characteristic !== 'Standard') continue;
-         const analysis = beatmap.swingAnalysis;
-         if (params[analysis.difficulty] && analysis.total.total > 0) standardSpsAry.push(analysis);
+         const previous = analyses[index - 1];
+         const current = analyses[index];
+         const previousSps = previous.total.perSecond;
+         const currentSps = current.total.perSecond;
+         const detail = `${DifficultyRename[current.difficulty]}: ${round(currentSps, 2)} SPS after ${DifficultyRename[previous.difficulty]}: ${round(previousSps, 2)} SPS.`;
+         if (currentSps < previousSps * 0.6 - SPS_TOLERANCE) {
+            results.push(result('maximum-drop', 'More than 40% SPS drop', detail));
+         } else if (currentSps > previousSps * 0.9 + SPS_TOLERANCE) {
+            results.push(
+               result(
+                  'minimum-drop',
+                  'Less than 10% SPS drop needs review',
+                  `${detail} This is allowed only when the highest effective-BPM sections decrease by more than 40%.`,
+                  'warning',
+               ),
+            );
+         }
+         if (needsOneDownmap || meetsLowestRequirement(currentSps)) {
+            reachedLowest = true;
+            break;
+         }
       }
-      standardSpsAry.sort((a, b) => b.total.perSecond - a.total.perSecond);
-      if (!standardSpsAry.length || signal.aborted) return [];
-
-      const targetMinSps = Math.max(
-         audioDuration < 120 ? 3.2 : audioDuration < 240 ? 4.2 : 5.2,
-         round(swing.getSpsHighest(standardSpsAry) * 0.4, 2),
-      );
-      const results: ICheckResult[] = [];
-      if (audioDuration < 360 && swing.getSpsLowest(standardSpsAry) > targetMinSps) {
-         results.push(
-            textCheckResult(progressionDefinition.id, 'minimum-sps', 'rank', [
-               `Minimum SPS not met (<${targetMinSps})`,
-               `lowest SPS is ${round(swing.getSpsLowest(standardSpsAry), 2)}, ${round(
-                  swing.calcSpsTotalPercDrop(standardSpsAry),
-                  2,
-               )}% drop from highest SPS (${round(swing.getSpsHighest(standardSpsAry), 2)})`,
-            ]),
-         );
-      }
-      if (signal.aborted) return [];
-
-      const progMax = swing.getProgressionMax(standardSpsAry, targetMinSps);
-      const progMin = swing.getProgressionMin(standardSpsAry, targetMinSps);
-      if (progMax && audioDuration < 360) {
-         results.push(
-            textCheckResult(progressionDefinition.id, 'maximum-drop', 'rank', [
-               'Violates progression',
-               `${DifficultyRename[progMax.result.difficulty]} exceeded 40% SPS drop, ${round(
-                  progMax.result.total.perSecond,
-                  2,
-               )} from ${round(progMax.comparedTo?.total?.perSecond || 0, 2)} ${
-                  DifficultyRename[progMax.comparedTo!.difficulty]
-               }, acceptable range (${round(
-                  (progMax.comparedTo?.total?.perSecond || 0) * 0.6,
-                  2,
-               )}-${round((progMax.comparedTo?.total.perSecond || 0) * 0.9, 2)})`,
-            ]),
-         );
-      }
-      if (signal.aborted) return [];
-      if (progMin && audioDuration < 360) {
-         results.push(
-            textCheckResult(progressionDefinition.id, 'minimum-drop', 'rank', [
-               'Violates progression',
-               `${DifficultyRename[progMin.result.difficulty]} has less than 10% SPS drop, ${round(
-                  progMin.result.total.perSecond,
-                  2,
-               )} from ${round(progMin.comparedTo?.total.perSecond || 0, 2)} ${
-                  DifficultyRename[progMin.comparedTo!.difficulty]
-               }, acceptable range (${round(
-                  (progMin.comparedTo?.total?.perSecond || 0) * 0.6,
-                  2,
-               )}-${round((progMin.comparedTo?.total.perSecond || 0) * 0.9, 2)})`,
-            ]),
-         );
+      if (!reachedLowest) {
+         if (needsOneDownmap) {
+            results.push(
+               result(
+                  'missing-downmap',
+                  'A lower difficulty is required',
+                  'Songs from four to six minutes with a top difficulty of at least 5.20 SPS need one progressing downmap.',
+               ),
+            );
+         } else {
+            results.push(
+               result(
+                  'minimum-sps',
+                  'Lowest difficulty requirement not met',
+                  `Provide a progressing spread below ${minimumSps.toFixed(2)} SPS or at least 60% below the highest difficulty (${round(highestSps, 2)} SPS).`,
+               ),
+            );
+         }
       }
       return results;
    },

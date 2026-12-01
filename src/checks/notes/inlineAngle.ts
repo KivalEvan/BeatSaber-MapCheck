@@ -1,5 +1,5 @@
 import type { PreparedColorNote } from '../../beatmap/precalculate';
-import * as placement from 'bsmap/extensions/placement';
+import { lowestDifferenceMod, NoteDirection } from 'bsmap';
 import { collectSwingAngleNotes } from './swingAngleNotes';
 import { ICheckArgs } from '../../types';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
@@ -30,6 +30,14 @@ function checkInline(
       if (Math.sqrt(Math.pow(dx, 2) + Math.pow(dy, 2)) < inlineDistance) return true;
    }
 }
+
+function isSharpAngle(note: PreparedColorNote, previousAngle: number) {
+   return (
+      note.direction !== NoteDirection.ANY &&
+      lowestDifferenceMod(precalculated(note)[PrecalculateKey.ANGLE], previousAngle, 360) <= 90
+   );
+}
+
 export function runLegacy(
    args: ICheckArgs,
    params: IInlineAngleParams,
@@ -60,7 +68,7 @@ export function runLegacy(
       signal,
       (note, angle) =>
          checkInline(note, noteContainer, lastIndex, time, params.maxTime, signal) &&
-         placement.checkDirection(note, angle, 90, true),
+         isSharpAngle(note, angle),
       'inline',
       (entry, index) => {
          time = precalculated(entry.data)[PrecalculateKey.SECOND_TIME];

@@ -47,7 +47,8 @@ export function BeatmapLoadingSection() {
             id="settings__data-check"
             type="checkbox"
             checked={app.settings.dataCheck}
-            label="Data check"
+            label="Validate map data"
+            descriptionId="settings__data-check-hint"
             onChange={toggle('dataCheck')}
          />
          <SettingsCheck
@@ -56,10 +57,12 @@ export function BeatmapLoadingSection() {
             checked={app.settings.dataError}
             disabled={!app.settings.dataCheck}
             label="Stop on data errors"
+            descriptionId="settings__data-check-hint"
             onChange={toggle('dataError')}
          />
-         <p class={settingsPanelStyles['settings__hint']}>
-            Disabling these options makes loading faster. Check results can be incomplete.
+         <p id="settings__data-check-hint" class={settingsPanelStyles['settings__hint']}>
+            To try loading a map with data errors, turn off Stop on data errors. Validation remains
+            active, but check results can be incomplete.
          </p>
          <SettingsCheck
             id="settings__archive-safety-checks"
@@ -71,8 +74,8 @@ export function BeatmapLoadingSection() {
          />
          <p id="settings__archive-safety-hint" class={settingsPanelStyles['settings__hint']}>
             Advanced: verify ZIP checksums and scan JSON value and nesting limits. Off by default.
-            Slower on large maps. Applies to the next map or comparison upload, separately from Data
-            check.
+            Slower on large maps. Applies to the next map or comparison upload, separately from
+            Validate map data.
          </p>
       </SettingsSection>
    );

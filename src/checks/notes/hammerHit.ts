@@ -31,7 +31,7 @@ function check(args: ICheckArgs, signal: AbortSignal) {
         );
    const candidates = sortedBySecondTime ? bombNotes : relevant;
    const result: PreparedColorNote[] = [];
-   let lastTime = 0;
+   let lastTime = -Infinity;
    let start = 0;
    for (const current of relevant) {
       if (signal.aborted) return [];

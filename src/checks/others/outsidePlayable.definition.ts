@@ -6,5 +6,5 @@ export const outsidePlayableDefinition = defineToggleCheck({
    id: 'outsidePlayable',
    category: 'other',
    title: 'Outside Playable Object',
-   description: 'Look for any object starting before and after song timer.',
+   description: 'Look for objects starting before or ending after the song.',
 });

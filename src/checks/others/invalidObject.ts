@@ -5,8 +5,10 @@ import {
    hasMappingExtensionsNote,
    hasMappingExtensionsObstacleV2,
    hasMappingExtensionsObstacleV3,
+   isBlueNoteColor,
    isInverseSlider,
    isNegativeValueObstacle,
+   isRedNoteColor,
    isValidEventType,
    isZeroValueObstacle,
    wrapper,
@@ -134,6 +136,9 @@ const invalidObjects = {
    'light-rotation-event': ['lightRotationEventBoxGroup', 'Invalid light rotation event'],
    'light-translation-event': ['lightTranslationEventBoxGroup', 'Invalid light translation event'],
    'fx-event': ['fxEventBoxGroup', 'Invalid FX event'],
+   'note-saber': ['colorNote', 'Unsupported saber color'],
+   'arc-saber': ['arc', 'Unsupported saber color'],
+   'chain-saber': ['chain', 'Unsupported saber color'],
 } as const;
 
 type InvalidObjectCode = keyof typeof invalidObjects;
@@ -152,8 +157,9 @@ export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
          throw new Error('Invalid Object requires a difficulty beatmap.');
       const difficulty = context.beatmap.data.difficulty;
       const lightshow = context.beatmap.data.lightshow;
-      const requirements = context.beatmap.info.customData._requirements;
-      const noMappingExtensions = !requirements?.includes('Mapping Extensions');
+      const { requirements, orderedDifficulty } = context.beatmap;
+      const noMappingExtensions =
+         requirements !== null && !requirements.includes('Mapping Extensions');
       const noodleExtensions = requirements?.includes('Noodle Extensions');
       const results: ICheckResult[] = [];
       function appendInvalid<T extends wrapper.IWrapBaseObject>(
@@ -173,6 +179,21 @@ export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
          return true;
       }
 
+      for (const [code, values, ordered] of [
+         ['note-saber', difficulty.colorNotes, orderedDifficulty.colorNotes],
+         ['arc-saber', difficulty.arcs, orderedDifficulty.arcs],
+         ['chain-saber', difficulty.chains, orderedDifficulty.chains],
+      ] as const) {
+         if (
+            values.length !== ordered.length &&
+            !appendInvalid<wrapper.IWrapBaseObject & { color: number }>(
+               code,
+               values,
+               ({ color }) => isRedNoteColor(color) || isBlueNoteColor(color),
+            )
+         )
+            return [];
+      }
       if (noMappingExtensions) {
          const invalidNoodleObstacle =
             noodleExtensions &&

@@ -3,6 +3,7 @@ import inputStyles from '../../components/Input.module.scss';
 import { For, type ParentProps } from 'solid-js';
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { useApp } from '../../context.tsx';
+import { MAX_DISPLAY_ROUNDING } from '../../../core/settings/repository.ts';
 import { SettingsCheck, SettingsSection } from './SettingsControls.tsx';
 import settingsPanelStyles from './SettingsPanel.module.scss';
 
@@ -92,6 +93,7 @@ export function PreferencesSection() {
                type="number"
                step="1"
                min="0"
+               max={MAX_DISPLAY_ROUNDING}
                value={app.settings.rounding}
                onChange={(event) => setNumber('rounding', event.currentTarget)}
             />

@@ -1,10 +1,11 @@
-import { toggleControl } from '../../types/checks/controls';
+import { numberControl, toggleControl } from '../../types/checks/controls';
 import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 import { controlList } from '../groupedControls';
 
 export interface IProgressionParams extends IJsonObject {
    readonly enabled: boolean;
+   readonly songDuration: number;
    readonly ExpertPlus: boolean;
    readonly Expert: boolean;
    readonly Hard: boolean;
@@ -14,11 +15,14 @@ export interface IProgressionParams extends IJsonObject {
 
 export const progressionDefinition = defineCheck<IProgressionParams>({
    id: 'progression',
+   version: 2,
    category: 'general',
    title: 'Difficulty Progression',
-   description: 'Evaluate difficulty progression against rankability criteria.',
+   description:
+      'Check the numerical ScoreSaber difficulty spread requirements. Musical difficulty and the effective-BPM exception need manual review.',
    defaults: {
       enabled: false,
+      songDuration: 0,
       ExpertPlus: true,
       Expert: true,
       Hard: true,
@@ -27,7 +31,7 @@ export const progressionDefinition = defineCheck<IProgressionParams>({
    },
    controls: [
       toggleControl('enabled', 'Difficulty Progression', {
-         description: 'Evaluate difficulty progression against rankability criteria.',
+         description: 'Check the numerical ScoreSaber difficulty spread requirements.',
          container: 'block',
       }),
       controlList(
@@ -47,5 +51,11 @@ export const progressionDefinition = defineCheck<IProgressionParams>({
             description: 'Toggle check progression for Standard Easy',
          }),
       ),
+      numberControl('songDuration', 'Song length (s; 0 = audio)', {
+         description:
+            'Use the official song length, or the span from the first to last significant musical element when no official length is available.',
+         min: 0,
+         decimals: 2,
+      }),
    ],
 });

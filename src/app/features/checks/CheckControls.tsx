@@ -1,5 +1,5 @@
 import { round } from 'bsmap';
-import { For, Show } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { toBeatTime, toRealTime } from '../../../beatmap/timeProcessor.ts';
 import type {
@@ -29,7 +29,36 @@ export function CheckControl({
    const key = 'key' in control ? control.key : '';
    const id = (suffix: string) => `checks__control-${definition.id}-${control.type}-${suffix}`;
    const setValue = (next: JsonValue) => app.updateCheckParameter(definition.id, key, next);
-   const value = () => app.checkParameters()[definition.id]?.[key] ?? null;
+   const [fieldError, setFieldError] = createSignal<{ id: string; message: string }>();
+   const commitNumber = (input: HTMLInputElement, next: number) => {
+      try {
+         setValue(next);
+         setFieldError(undefined);
+      } catch (error) {
+         setFieldError({
+            id: input.id,
+            message: error instanceof Error ? error.message : String(error),
+         });
+      }
+   };
+   const invalid = (inputId: string) => fieldError()?.id === inputId;
+   const clearFieldError = (event: InputEvent & { currentTarget: HTMLInputElement }) => {
+      if (invalid(event.currentTarget.id)) setFieldError(undefined);
+   };
+   const numberError = (inputId: string) => (
+      <Show when={invalid(inputId) && fieldError()}>
+         {(error) => (
+            <span
+               id={`${inputId}-error`}
+               class={checkControlsStyles['checks__field-error']}
+               role="alert"
+            >
+               {error().message}
+            </span>
+         )}
+      </Show>
+   );
+   const value = createMemo(() => app.checkParameters()[definition.id]?.[key] ?? null);
    const accessibleName = (label: string, key: string, unit?: string) =>
       `${definition.title}: ${label.trim().replace(/:$/, '') || key}${unit ? ` (${unit})` : ''}`;
    const labelClass = (label: string) =>
@@ -60,13 +89,17 @@ export function CheckControl({
                id={inputId}
                type="number"
                aria-label={accessibleName(field.label, key, field.unit)}
+               aria-invalid={invalid(inputId) || undefined}
+               aria-describedby={invalid(inputId) ? inputId + '-error' : undefined}
                min={field.limits.min}
                max={field.limits.max}
                step={field.limits.step}
                value={field.value()}
                disabled={field.disabled?.()}
+               onInput={clearFieldError}
                onChange={(event) => field.change(event.currentTarget)}
             />
+            {numberError(inputId)}
          </>
       );
    };
@@ -127,7 +160,7 @@ export function CheckControl({
                         control.clampMin && control.min !== undefined
                            ? Math.max(rounded, control.min)
                            : rounded;
-                     setValue(next);
+                     commitNumber(input, next);
                   },
                })}
             </>
@@ -135,6 +168,9 @@ export function CheckControl({
       case 'text':
          return (
             <>
+               <label class={labelClass(control.label)} for={id(control.key)}>
+                  {control.label}
+               </label>
                <input
                   class={inputStyles['input--small']}
                   id={id(control.key)}
@@ -157,9 +193,6 @@ export function CheckControl({
                      setValue(next);
                   }}
                />
-               <label class={labelClass(control.label)} for={id(control.key)}>
-                  {control.label}
-               </label>
             </>
          );
       case 'select':
@@ -223,15 +256,10 @@ export function CheckControl({
             const beats = toBeatTime(current.timeProcessor, seconds(), false);
             return round(reciprocal ? 1 / beats : beats, 2);
          };
-         const updateSeconds = (next: number) => {
+         const updateSeconds = (input: HTMLInputElement, next: number) => {
             if (!Number.isFinite(next)) return;
             const secondsValue = (control.absolute === false ? next : Math.abs(next)) / 1000;
-            setValue(secondsValue);
-            if (control.maximumKey) {
-               const maximum = app.checkParameters()[definition.id]?.[control.maximumKey];
-               if (typeof maximum === 'number' && secondsValue > maximum)
-                  app.updateCheckParameter(definition.id, control.maximumKey, secondsValue);
-            }
+            commitNumber(input, secondsValue);
          };
          return (
             <div class={checkControlsStyles['checks__tempo-pair']}>
@@ -241,7 +269,7 @@ export function CheckControl({
                   limits: control,
                   unit: 'milliseconds',
                   value: () => round(seconds() * 1000, control.decimals ?? 1),
-                  change: (input) => updateSeconds(Number.parseFloat(input.value)),
+                  change: (input) => updateSeconds(input, Number.parseFloat(input.value)),
                })}
                {numberField({
                   suffix: control.key + '-beat',
@@ -259,7 +287,7 @@ export function CheckControl({
                         reciprocal ? 1 / beats : beats,
                         false,
                      );
-                     updateSeconds(next * 1000);
+                     updateSeconds(input, next * 1000);
                   },
                })}
             </div>

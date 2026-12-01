@@ -5,11 +5,11 @@ import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalN
 import { stackedNoteDefinition, type IStackedNoteParams } from './stackedNote.definition';
 
 function checkNote(map: IBeatmapContainer, signal: AbortSignal) {
-   const colorNotes = map.data.difficulty.colorNotes;
+   const colorNotes = map.orderedDifficulty.colorNotes;
 
    const result: wrapper.IWrapBaseObject[] = [];
    // to avoid multiple of stack popping up, ignore anything within this time
-   let lastTime: number = 0;
+   let lastTime = -Infinity;
    for (let i = 0, len = colorNotes.length; i < len; i++) {
       if (signal.aborted) return [];
       if (precalculated(colorNotes[i])[PrecalculateKey.SECOND_TIME] < lastTime + 0.01) {
@@ -38,7 +38,7 @@ const BOMB_NJS_SCALE = 2;
 
 function checkBomb(map: IBeatmapContainer, signal: AbortSignal) {
    const { value: njs } = map.njs;
-   const bombNotes = map.data.difficulty.bombNotes;
+   const bombNotes = map.orderedDifficulty.bombNotes;
    const result: wrapper.IWrapBaseObject[] = [];
    const canLimitWindow =
       njs >= BOMB_LOOKAHEAD_SECONDS * BOMB_NJS_SCALE &&

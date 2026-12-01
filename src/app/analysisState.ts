@@ -1,65 +1,73 @@
 import type { ILoadedMap } from '../core/load/contracts.ts';
 import type { IAnalysisSnapshot } from '../types/checks/contracts.ts';
 import { sameSelection } from './selection.ts';
-import type { IAnalysisAvailability, ISelectionState } from './state.ts';
+import type {
+   AnalysisRun,
+   IAnalysisAvailability,
+   IAnalysisRunReady,
+   ISelectionState,
+} from './state.ts';
 
 type AnalysisScope = 'initial' | 'selected' | 'general';
+
+export function retainedAnalysis(run: AnalysisRun): IAnalysisRunReady | null {
+   if (run.kind === 'ready') return run;
+   return run.kind === 'running' ? run.previous : null;
+}
 
 function difficultyKey(characteristic: string, difficulty: string): string {
    return JSON.stringify([characteristic, difficulty]);
 }
 
-export function availabilityFor(
+/** Canonical snapshots reserve context zero for general checks. */
+export function difficultyContextIndex(map: ILoadedMap, selection: ISelectionState): number | null {
+   const index = map.metadata.beatmaps.findIndex(({ info }) => sameSelection(info, selection));
+   return index < 0 ? null : index + 1;
+}
+
+function mergeAvailability(
+   previous: IAnalysisAvailability | undefined,
    scope: AnalysisScope,
    map: ILoadedMap,
-   selection: ISelectionState,
+   selectedIndex: number | null,
 ): IAnalysisAvailability {
-   const selected = map.metadata.beatmaps.find(({ info }) => sameSelection(info, selection));
-   const difficulties =
-      scope === 'initial'
-         ? map.metadata.beatmaps.map((beatmap) =>
-              difficultyKey(beatmap.info.characteristic, beatmap.info.difficulty),
-           )
-         : scope === 'selected' && selected
-           ? [difficultyKey(selected.info.characteristic, selected.info.difficulty)]
-           : [];
+   if (scope === 'initial') {
+      return {
+         general: true,
+         difficulties: new Set(
+            map.metadata.beatmaps.map(({ info }) =>
+               difficultyKey(info.characteristic, info.difficulty),
+            ),
+         ),
+      };
+   }
+   if (scope === 'general')
+      return { general: true, difficulties: previous?.difficulties ?? new Set() };
+   const difficulties = new Set(previous?.difficulties);
+   if (selectedIndex !== null) {
+      const { info } = map.metadata.beatmaps[selectedIndex - 1];
+      difficulties.add(difficultyKey(info.characteristic, info.difficulty));
+   }
    return {
-      general: scope === 'initial' || scope === 'general',
-      difficulties: new Set(difficulties),
+      general: previous?.general ?? false,
+      difficulties,
    };
 }
 
-export function mergeAvailability(
-   previous: IAnalysisAvailability | null,
-   replacement: IAnalysisAvailability,
-   scope: AnalysisScope,
-): IAnalysisAvailability {
-   if (scope === 'initial' || !previous) return replacement;
-   return {
-      general: scope === 'general' ? true : previous.general,
-      difficulties:
-         scope === 'selected'
-            ? new Set([...previous.difficulties, ...replacement.difficulties])
-            : previous.difficulties,
-   };
-}
-
-export function mergeAnalysisSnapshot(
-   previous: IAnalysisSnapshot | null,
+function mergeAnalysisSnapshot(
+   previous: IAnalysisSnapshot | undefined,
    replacement: IAnalysisSnapshot,
    scope: AnalysisScope,
-   map: ILoadedMap,
    selected: ISelectionState,
+   selectedIndex: number | null,
 ): IAnalysisSnapshot {
-   const selectedFailureIndex =
-      map.metadata.beatmaps.findIndex(({ info }) => sameSelection(info, selected)) + 1;
    const replacementFailures = replacement.failures.map((failure) => {
       if (failure.target === 'general') return failure;
       return {
          ...failure,
          contextIndex:
-            replacement.scope === 'selected' && selectedFailureIndex !== 0
-               ? selectedFailureIndex
+            replacement.scope === 'selected' && selectedIndex !== null
+               ? selectedIndex
                : failure.contextIndex,
       };
    });
@@ -81,7 +89,7 @@ export function mergeAnalysisSnapshot(
    const failures = previous.failures.filter((failure) =>
       scope === 'general'
          ? failure.target !== 'general'
-         : failure.target !== 'difficulty' || failure.contextIndex !== selectedFailureIndex,
+         : failure.target !== 'difficulty' || failure.contextIndex !== selectedIndex,
    );
    return Object.freeze({
       loadId: replacement.loadId,
@@ -95,4 +103,25 @@ export function mergeAnalysisSnapshot(
       ),
       failures: Object.freeze([...failures, ...replacementFailures]),
    });
+}
+
+/** Publishes a scoped result and its availability together. */
+export function mergeAnalysis(
+   previous: IAnalysisRunReady | null,
+   replacement: IAnalysisSnapshot,
+   scope: AnalysisScope,
+   map: ILoadedMap,
+   selected: ISelectionState,
+): Pick<IAnalysisRunReady, 'results' | 'availability'> {
+   const selectedIndex = difficultyContextIndex(map, selected);
+   return {
+      results: mergeAnalysisSnapshot(
+         previous?.results,
+         replacement,
+         scope,
+         selected,
+         selectedIndex,
+      ),
+      availability: mergeAvailability(previous?.availability, scope, map, selectedIndex),
+   };
 }

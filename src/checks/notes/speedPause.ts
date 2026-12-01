@@ -21,7 +21,7 @@ export function runLegacy(
       [NoteColor.BLUE]: [],
    };
    const result: wrapper.IWrapColorNote[] = [];
-   for (const note of args.beatmap.data.difficulty.colorNotes) {
+   for (const note of args.beatmap.orderedDifficulty.colorNotes) {
       if (signal.aborted) return [];
       if (lastNote[note.color]) {
          if (

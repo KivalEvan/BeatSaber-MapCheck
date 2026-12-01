@@ -20,8 +20,7 @@ export function runLegacy(
       if (
          params.Unrankable &&
          ((ignoreSnap && n.direction !== NoteDirection.ANY && n.angleOffset !== 0) ||
-            (n.direction === NoteDirection.ANY &&
-               (n.angleOffset % 45 !== 0 || Math.abs(n.angleOffset) > 45)))
+            (n.direction === NoteDirection.ANY && n.angleOffset % 45 !== 0))
       ) {
          directionalAngles.push(n);
       }

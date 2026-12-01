@@ -200,7 +200,9 @@ export function CompareResults(props: {
             </For>
          </dl>
          <p role="status" class={comparePanelStyles.compare__summary}>
-            {totalGroups() === 0 ? 'No gameplay differences.' : `${totalGroups()} changed beats`}
+            {totalGroups() === 0
+               ? 'No changes in notes, bombs, walls, arcs, chains, or variable NJS events.'
+               : `${totalGroups()} changed beats`}
          </p>
          <Show when={props.result.omittedChanges > 0}>
             <p class={comparePanelStyles.compare__notice}>

@@ -1,14 +1,20 @@
 import {
    EnvironmentName,
+   EventKind,
    isFadeEventValue,
    isFlashEventValue,
    isOffEventValue,
    isOnEventValue,
-   isV2Environment,
+   round,
    type wrapper,
 } from 'bsmap';
 import { BasicTrackDefinitions } from 'bsmap/environment';
-import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
+import {
+   IDifficultyCheckContext,
+   ICheckExecutor,
+   ICheckResult,
+   ILocationRef,
+} from '../../types/checks/contracts';
 import { type IUnlitBombParams, unlitBombDefinition } from './unlitBomb.definition';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isLightEvent } from '../../beatmap/objects';
@@ -21,8 +27,133 @@ const enum LightState {
 
 interface ILightTimeline {
    state: LightState;
-   localPointer: number;
    readonly transitions: [time: number, lit: boolean][];
+}
+
+const enum BombLightState {
+   DARK,
+   LIT,
+   UNKNOWN,
+}
+
+interface ILightInterval {
+   readonly start: number;
+   end: number;
+}
+
+function overlaps(intervals: readonly ILightInterval[], start: number, end: number): boolean {
+   let low = 0;
+   let high = intervals.length;
+   while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (intervals[middle].end <= start) low = middle + 1;
+      else high = middle;
+   }
+   return low < intervals.length && intervals[low].start <= end;
+}
+
+function manualBombLighting(): ICheckResult {
+   return {
+      id: 'unlitBomb.manual',
+      checkId: unlitBombDefinition.id,
+      code: 'manual-lighting',
+      severity: 'warning',
+      message: [
+         { type: 'text', text: 'Check bomb lighting manually' },
+         {
+            type: 'text',
+            text: "Confirm visible lighting throughout each bomb's presence; GLS, fades and custom lighting are not simulated.",
+         },
+      ],
+   };
+}
+
+function continuousBombLighting(
+   context: IDifficultyCheckContext,
+   params: IUnlitBombParams,
+   signal: AbortSignal,
+): ICheckResult[] {
+   const { bombNotes } = context.beatmap.data.difficulty;
+   if (!bombNotes.length || signal.aborted) return [];
+   const lightshow = context.beatmap.data.lightshow;
+   const { environment, originalEnvironment } = context.beatmap;
+   const tracks =
+      originalEnvironment === environment ? BasicTrackDefinitions[environment] : undefined;
+   if (!tracks || lightshow.lightColorEventBoxGroups.length) return [manualBombLighting()];
+
+   const states = new Map<number, BombLightState>();
+   const dark: ILightInterval[] = [];
+   const unknown: ILightInterval[] = [];
+   let litCount = 0;
+   let unknownCount = 0;
+   let previousTime = Number.NEGATIVE_INFINITY;
+   const addInterval = (end: number): void => {
+      if (litCount || end === previousTime) return;
+      const intervals = unknownCount ? unknown : dark;
+      const last = intervals.at(-1);
+      if (last?.end === previousTime) last.end = end;
+      else intervals.push({ start: previousTime, end });
+   };
+   const events = lightshow.basicEvents
+      .filter((event) => tracks[event.type]?.type === EventKind.Light)
+      .sort((a, b) => a.time - b.time);
+   for (const event of events) {
+      if (signal.aborted) return [];
+      const seconds = precalculated(event)[PrecalculateKey.SECOND_TIME];
+      addInterval(seconds);
+      const previous = states.get(event.type) ?? BombLightState.DARK;
+      if (previous === BombLightState.LIT) litCount--;
+      if (previous === BombLightState.UNKNOWN) unknownCount--;
+      // Only whole-track, constant basic values establish a brightness interval.
+      const next = Object.keys(event.customData).length
+         ? BombLightState.UNKNOWN
+         : isOffEventValue(event.value)
+           ? BombLightState.DARK
+           : isOnEventValue(event.value)
+             ? event.floatValue >= params.minBrightness
+                ? BombLightState.LIT
+                : BombLightState.DARK
+             : BombLightState.UNKNOWN;
+      states.set(event.type, next);
+      if (next === BombLightState.LIT) litCount++;
+      if (next === BombLightState.UNKNOWN) unknownCount++;
+      previousTime = seconds;
+   }
+   addInterval(Number.POSITIVE_INFINITY);
+
+   const locations: ILocationRef[] = [];
+   let requiresReview = false;
+   for (let index = 0; index < bombNotes.length; index++) {
+      if (signal.aborted) return [];
+      const bomb = bombNotes[index];
+      const hitTime = precalculated(bomb)[PrecalculateKey.SECOND_TIME];
+      if (overlaps(dark, hitTime - params.reactionTime, hitTime)) {
+         locations.push({ source: 'bombNote', index, beat: bomb.time });
+      } else if (overlaps(unknown, hitTime - params.reactionTime, hitTime)) requiresReview = true;
+   }
+   const results: ICheckResult[] = locations.length
+      ? [
+           {
+              id: 'unlitBomb.unlit',
+              checkId: unlitBombDefinition.id,
+              code: 'unlit-bomb',
+              severity: 'rank',
+              message: [
+                 {
+                    type: 'text',
+                    text: `Bomb lighting below ${round(params.minBrightness * 100, 3)}% before hit`,
+                 },
+                 {
+                    type: 'text',
+                    text: `A basic light must stay at or above ${round(params.minBrightness * 100, 3)}% throughout the ${round(params.reactionTime * 1000, 3)}ms before the bomb. Check visibility until it has passed in-game.`,
+                 },
+              ],
+              locations,
+           },
+        ]
+      : [];
+   if (requiresReview) results.push(manualBombLighting());
+   return results;
 }
 
 type LightColor = wrapper.IWrapBasicEvent['customData']['color' | '_color'];
@@ -35,32 +166,76 @@ function isDimColor(color: LightColor): boolean {
    );
 }
 
+function orderedLightEvents<T extends { type: number; time: number }>(
+   events: readonly T[],
+   timelines: ReadonlyMap<number, ILightTimeline>,
+): readonly T[] {
+   // Light tracks are independent, so chronological input can run in its original order.
+   let previousBeat = Number.NEGATIVE_INFINITY;
+   let ordered = true;
+   for (const event of events) {
+      const beat = event.time;
+      if (!Number.isFinite(beat) || beat < previousBeat) {
+         ordered = false;
+         break;
+      }
+      previousBeat = beat;
+   }
+   if (ordered) return events;
+
+   if (events.length > timelines.size) {
+      // The track table lists numeric keys in ascending order. Sort the beats within each track.
+      const tracks = new Map<number, T[]>();
+      for (const type of timelines.keys()) tracks.set(type, []);
+      let finiteBeats = true;
+      events.forEach((event) => {
+         const track = tracks.get(event.type);
+         if (!track) return;
+         track.push(event);
+         finiteBeats &&= Number.isFinite(event.time);
+      });
+      if (finiteBeats) {
+         const ordered: T[] = [];
+         return ordered.concat(
+            ...Array.from(tracks.values(), (track) => track.sort((a, b) => a.time - b.time)),
+         );
+      }
+   }
+   // A nonfinite beat can make the sort order depend on comparisons across tracks.
+   return events
+      .filter((event) => timelines.has(event.type))
+      .sort((a, b) => a.type - b.type || a.time - b.time);
+}
+
 export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
    id: unlitBombDefinition.id,
-   run(context, _params, signal): ICheckResult[] {
+   run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('Unlit Bomb requires a difficulty beatmap.');
       }
 
+      if (params.rule === 'beatleader') return continuousBombLighting(context, params, signal);
       const bombs = context.beatmap.data.difficulty.bombNotes;
       const events = context.beatmap.data.lightshow.basicEvents;
       const environment: EnvironmentName = context.beatmap.environment;
-      if (isV2Environment(environment) || !events.length || signal.aborted) return [];
+      if (!bombs.length || signal.aborted) return [];
+      if (
+         context.beatmap.originalEnvironment !== environment ||
+         context.beatmap.data.lightshow.lightColorEventBoxGroups.length
+      )
+         return [manualBombLighting()];
 
       const tracks = BasicTrackDefinitions[environment] ?? BasicTrackDefinitions.DefaultEnvironment;
       const timelines = new Map<number, ILightTimeline>();
       for (const key of Object.keys(tracks)) {
          const type = Number(key);
          if (isLightEvent(type, environment))
-            timelines.set(type, {
-               state: LightState.OFF,
-               transitions: [[0, false]],
-               localPointer: -1,
-            });
+            timelines.set(type, { state: LightState.OFF, transitions: [[0, false]] });
       }
+      const eventsLight = orderedLightEvents(events, timelines);
       const fadeTime = 1;
       const reactTime = 0.25;
-      for (const event of events) {
+      for (const event of eventsLight) {
          const timeline = timelines.get(event.type);
          if (!timeline) continue;
          if (signal.aborted) return [];
@@ -114,13 +289,15 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
          const bomb = bombs[index];
          const time = precalculated(bomb)[PrecalculateKey.SECOND_TIME] - reactTime;
          let isLit = false;
-         for (const light of timelines.values()) {
-            while (light.localPointer + 1 < light.transitions.length) {
-               if (time < light.transitions[light.localPointer + 1][0]) break;
-               light.localPointer++;
+         for (const { transitions } of timelines.values()) {
+            let low = 0;
+            let high = transitions.length;
+            while (low < high) {
+               const middle = (low + high) >>> 1;
+               if (transitions[middle][0] <= time) low = middle + 1;
+               else high = middle;
             }
-            // Keep the current state when no transition occurs before the next bomb.
-            if (light.localPointer >= 0 && light.transitions[light.localPointer][1]) {
+            if (low > 0 && transitions[low - 1][1]) {
                isLit = true;
                break;
             }

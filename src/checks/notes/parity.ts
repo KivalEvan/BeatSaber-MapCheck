@@ -24,10 +24,10 @@ export function runLegacy(
       [NoteColor.RED]: [],
       [NoteColor.BLUE]: [],
    };
-   const bombNotes = args.beatmap.data.difficulty.bombNotes;
+   const bombNotes = args.beatmap.orderedDifficulty.bombNotes;
    const checks: { [key: number]: parity.Parity<wrapper.IWrapColorNote, wrapper.IWrapBombNote> } = {
       [NoteColor.RED]: new parity.Parity(
-         args.beatmap.data.difficulty.colorNotes,
+         args.beatmap.orderedDifficulty.colorNotes,
          bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_LEFT),
          0,
          params.warningThres,
@@ -35,7 +35,7 @@ export function runLegacy(
          params.allowedRot,
       ),
       [NoteColor.BLUE]: new parity.Parity(
-         args.beatmap.data.difficulty.colorNotes,
+         args.beatmap.orderedDifficulty.colorNotes,
          bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_RIGHT),
          1,
          params.warningThres,

@@ -1,5 +1,5 @@
 import type { Accessor } from 'solid-js';
-import type { IAnalysisSnapshot } from '../types/checks/contracts.ts';
+import type { IAnalysisSnapshot, IDifficultyAnalysisSnapshot } from '../types/checks/contracts.ts';
 import type { IAppError, LoadSession, MapSource, IStagedMedia } from '../core/load/contracts.ts';
 
 export type MainTab = 'info' | 'checks' | 'stats' | 'compare' | 'settings';
@@ -25,8 +25,7 @@ export interface IAnalysisRunRunning {
    readonly loadId: string;
    readonly runId: string;
    readonly scope: 'initial' | 'selected' | 'all' | 'general';
-   readonly previous: IAnalysisSnapshot | null;
-   readonly previousAvailability: IAnalysisAvailability | null;
+   readonly previous: IAnalysisRunReady | null;
 }
 
 export interface IAnalysisRunReady {
@@ -51,6 +50,9 @@ export interface IAppLoadActions {
    load(source: MapSource): Promise<void>;
    reset(): void;
    runAnalysis(scope: 'selected' | 'all' | 'general'): Promise<void>;
+   refreshSelectedResults(
+      signal: AbortSignal,
+   ): Promise<IDifficultyAnalysisSnapshot & { readonly failedChecks: number }>;
 }
 
 export interface IAppLoadState extends IAppLoadActions {

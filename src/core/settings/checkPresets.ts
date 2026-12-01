@@ -1,4 +1,6 @@
 import type { IJsonObject } from '../../types/checks/contracts.ts';
+import { RANKABILITY_RULESET_PARAMS } from '../../checks/others/rankability.definition.ts';
+import { VNJS_RULE_PARAMETERS, VnjsRules } from '../../checks/others/vnjs.definition.ts';
 
 export type BuiltInPresetName = 'Default' | 'Beginner' | 'BeatLeader' | 'ScoreSaber';
 export interface ICheckParameterInput {
@@ -70,19 +72,46 @@ const BEGINNER: ICheckParameterInput = Object.freeze({
 const BEAT_LEADER: ICheckParameterInput = Object.freeze({
    ...BEGINNER,
    audio: { enabled: true },
+   rankability: { enabled: true, ruleset: 'BeatLeader', ...RANKABILITY_RULESET_PARAMS.BeatLeader },
+   mappedDuration: { enabled: true },
+   wallVisibility: { enabled: true },
    improperArc: { enabled: true, Disconnected: false, Intersected: false, Unrankable: false },
+   improperChain: {
+      enabled: true,
+      Unrankable: false,
+      BeatLeader: true,
+      minSliceCount: 2,
+      openingNoteCount: 16,
+      maxDirectionAngle: 45,
+      linkHorizontalMargin: 1,
+      linkVerticalMargin: 0,
+      recoveryMultiplier: 1,
+   },
    inlineAngle: { enabled: true, maxTime: 0.15 },
    parity: { enabled: false, warningThres: 90, errorThres: 45, allowedRot: 90 },
    shradoAngle: { enabled: true, distance: 1, maxTime: 0.25 },
    slowSlider: { enabled: true, minSpeed: 0.025 },
-   visionBlock: { enabled: true, specific: 'difficulty', minTime: 0.1, maxTime: 0.5 },
+   visionBlock: { enabled: true, specific: 'beatleader', minTime: 0.1, maxTime: 0.5 },
    centerObstacle: { enabled: true, recovery: 0.25 },
-   difficultyLabel: { enabled: true },
-   outro: { enabled: false, min: 2, max: 15 },
+   shortObstacle: {
+      enabled: true,
+      minDuration: 0.015,
+      BeatLeader: true,
+      trailingMinDuration: 0.0138,
+      longWallGrace: 0.25,
+      anyWallGrace: 0.1,
+   },
+   difficultyLabel: { enabled: true, rules: 'beatleader' },
+   insufficientLight: { enabled: true, rule: 'beatleader', minEventsPerBeat: 1 },
+   unlitBomb: { enabled: true, rule: 'beatleader', minBrightness: 0.5, reactionTime: 0.25 },
+   outro: { enabled: true, min: 2, max: 15, minimumInclusive: true, checkMaximum: false },
+   vnjs: { enabled: true, ...VNJS_RULE_PARAMETERS[VnjsRules.BeatLeader] },
 });
 
 const SCORE_SABER: ICheckParameterInput = Object.freeze({
    ...BEAT_LEADER,
+   rankability: { enabled: true, ruleset: 'ScoreSaber', ...RANKABILITY_RULESET_PARAMS.ScoreSaber },
+   mappedDuration: { enabled: false },
    progression: {
       enabled: true,
       ExpertPlus: true,
@@ -98,11 +127,18 @@ const SCORE_SABER: ICheckParameterInput = Object.freeze({
       Excess: false,
       'Ignore Snap': true,
    },
+   effectiveBPM: { enabled: true, ebpmThres: 450, ebpmsThres: 350, scoreSaberBursts: true },
    improperArc: { enabled: true, Disconnected: true, Intersected: true, Unrankable: true },
+   improperChain: { enabled: true, Unrankable: true, BeatLeader: false },
    shradoAngle: { enabled: false, distance: 1, maxTime: 0.15 },
+   visionBlock: { enabled: true, specific: 'difficulty', minTime: 0.1, maxTime: 0.5 },
+   shortObstacle: { enabled: true, minDuration: 0.015, BeatLeader: false },
    rankableObstacle: { enabled: true },
-   outro: { enabled: true, min: 2, max: 15 },
-   vnjs: { enabled: false },
+   difficultyLabel: { enabled: true, rules: 'characters', maxCharacters: 30 },
+   insufficientLight: { enabled: true, rule: 'general', minEvents: 11 },
+   unlitBomb: { enabled: true, rule: 'general' },
+   outro: { enabled: true, min: 2, max: 15, minimumInclusive: false, checkMaximum: true },
+   vnjs: { enabled: true, ...VNJS_RULE_PARAMETERS[VnjsRules.ScoreSaber] },
 });
 
 export const BUILT_IN_PRESET_INPUTS: Readonly<Record<BuiltInPresetName, ICheckParameterInput>> =
@@ -112,6 +148,16 @@ export const BUILT_IN_PRESET_INPUTS: Readonly<Record<BuiltInPresetName, ICheckPa
       BeatLeader: BEAT_LEADER,
       ScoreSaber: SCORE_SABER,
    });
+
+export function parsePresetName(value: string | null): BuiltInPresetName | 'Custom' | null {
+   const name = value?.trim().toLowerCase();
+   if (name === 'custom') return 'Custom';
+   return (
+      (Object.keys(BUILT_IN_PRESET_INPUTS) as BuiltInPresetName[]).find(
+         (preset) => preset.toLowerCase() === name,
+      ) ?? null
+   );
+}
 
 export function resolvePresetInput(
    preset: string,

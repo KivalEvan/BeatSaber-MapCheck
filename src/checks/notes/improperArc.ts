@@ -1,15 +1,27 @@
 import type { PreparedArc, PreparedColorNote } from '../../beatmap/precalculate';
 import { ICheckArgs } from '../../types';
 import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container';
-import { lerp, nearEqual, NoteColor, NoteDirection } from 'bsmap';
+import {
+   lerp,
+   lowestDifferenceMod,
+   nearEqual,
+   NoteColor,
+   NoteDirection,
+   resolveNoteAngle,
+} from 'bsmap';
 import {
    type DirectedObject,
    type PositionedObject,
    PrecalculateKey,
    precalculated,
 } from '../../beatmap/precalculate';
-import { isNotePointing, noteDistance } from '../../beatmap/objects';
-import { NoteResult, appendTimedNoteResult, createNoteExecutor } from './transitionalNoteResults';
+import { isNotePointing, isNotePointingRaw, noteDistance } from '../../beatmap/objects';
+import {
+   NoteResult,
+   appendTimedNoteResult,
+   createNoteExecutor,
+   timedNoteResult,
+} from './transitionalNoteResults';
 import { improperArcDefinition, type IImproperArcParams } from './improperArc.definition';
 
 function unattachedTail(data: PreparedArc['precalculated']): DirectedObject | undefined {
@@ -322,7 +334,7 @@ function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
 }
 
 function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
-   const arcs = args.beatmap.data.difficulty.arcs;
+   const arcs = args.beatmap.orderedDifficulty.arcs;
    const overlapLimit = 5;
    const tailsByColor: [number[], number[]] = [[], []];
    const result = [];
@@ -343,8 +355,6 @@ function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
       }
       if (
          tailsByColor.some((tails) => tails.length > overlapLimit) ||
-         (precalculated(arc)[PrecalculateKey.HEAD_NOTES].length &&
-            arc.direction === NoteDirection.ANY) ||
          arc.lengthMultiplier < 0.1 ||
          arc.lengthMultiplier > 1.5 ||
          arc.tailLengthMultiplier < 0.1 ||
@@ -359,23 +369,127 @@ function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
+function arcConnections(args: ICheckArgs, signal: AbortSignal): NoteResult[] {
+   const arcs = args.beatmap.orderedDifficulty.arcs;
+   const outgoing = new Map<PreparedColorNote, PreparedArc[]>();
+   const swings = new Map<PreparedColorNote, readonly PreparedColorNote[]>();
+   for (const swing of args.beatmap.swingAnalysis.container) {
+      const notes = swing.data.filter(
+         (note): note is PreparedColorNote => precalculated(note).kind === 'note',
+      );
+      if (notes.length > 1) for (const note of notes) swings.set(note, notes);
+   }
+   const direction = new Set<PreparedArc>();
+   const attachment = new Set<PreparedArc>();
+   const dotParity = new Set<PreparedArc>();
+   for (const arc of arcs) {
+      if (signal.aborted) return [];
+      for (const note of precalculated(arc)[PrecalculateKey.HEAD_NOTES]) {
+         const connected = outgoing.get(note);
+         if (connected) connected.push(arc);
+         else outgoing.set(note, [arc]);
+         if (note.direction === NoteDirection.ANY && arc.direction !== NoteDirection.ANY)
+            dotParity.add(arc);
+         if (swings.get(note)?.some((other) => other.time > note.time)) attachment.add(arc);
+         if (
+            note.direction !== NoteDirection.ANY &&
+            swings
+               .get(note)
+               ?.some(
+                  (other) =>
+                     other !== note &&
+                     other.time === note.time &&
+                     other.direction === note.direction &&
+                     isNotePointingRaw(note, other, 0.001),
+               )
+         )
+            attachment.add(arc);
+      }
+      for (const note of precalculated(arc)[PrecalculateKey.TAIL_NOTES]) {
+         if (note.direction === NoteDirection.ANY) {
+            if (arc.tailDirection !== NoteDirection.ANY) dotParity.add(arc);
+         } else if (arc.tailDirection !== note.direction) direction.add(arc);
+         if (swings.get(note)?.some((other) => other.time < note.time)) attachment.add(arc);
+         if (
+            note.direction !== NoteDirection.ANY &&
+            swings
+               .get(note)
+               ?.some(
+                  (other) =>
+                     other !== note &&
+                     other.time === note.time &&
+                     other.direction === note.direction &&
+                     isNotePointingRaw(other, note, 0.001),
+               )
+         )
+            attachment.add(arc);
+      }
+   }
+   for (const [note, connected] of outgoing) {
+      if (signal.aborted) return [];
+      if (note.direction === NoteDirection.ANY) continue;
+      const hasMatchingDirection = connected.some((arc) => arc.direction === note.direction);
+      for (const arc of connected) {
+         if (
+            !hasMatchingDirection ||
+            arc.direction === NoteDirection.ANY ||
+            lowestDifferenceMod(
+               resolveNoteAngle(note.direction),
+               resolveNoteAngle(arc.direction),
+               360,
+            ) > 45
+         )
+            direction.add(arc);
+      }
+   }
+   const results: NoteResult[] = [];
+   if (direction.size)
+      results.push(
+         timedNoteResult(
+            'rank',
+            'arc-direction',
+            'Arc direction does not match its attached arrow note',
+            [...direction],
+         ),
+      );
+   if (attachment.size)
+      results.push(
+         timedNoteResult(
+            'warning',
+            'arc-attachment-review',
+            'Review arc attachment within detected multinote swings',
+            [...attachment],
+         ),
+      );
+   if (dotParity.size)
+      results.push(
+         timedNoteResult(
+            'warning',
+            'arc-dot-parity-review',
+            'Check that non-neutral arcs on dot notes follow parity',
+            [...dotParity],
+         ),
+      );
+   return results;
+}
+
 export function runLegacy(
    args: ICheckArgs,
    params: IImproperArcParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const { noteContainer: objects, data } = args.beatmap;
+   const { noteContainer: objects, orderedDifficulty } = args.beatmap;
    if (
-      data.difficulty.arcs.length === 0 &&
+      orderedDifficulty.arcs.length === 0 &&
       !objects.some(({ type }) => type === ObjectContainerType.ARC)
    ) {
       return [];
    }
-   const noteContainer = [...objects]
-      .sort((a, b) =>
-         a.type !== ObjectContainerType.ARC ? 1 : b.type !== ObjectContainerType.ARC ? -1 : 0,
-      )
-      .sort((a, b) => a.data.time - b.data.time);
+   const noteContainer = objects.toSorted(
+      (a, b) =>
+         a.data.time - b.data.time ||
+         Number(b.type === ObjectContainerType.ARC) - Number(a.type === ObjectContainerType.ARC),
+   );
    const timeline: IArcTimeline = { objects: noteContainer };
    const improper = arcImproper(timeline, signal);
    const disconnected = params.Disconnected ? arcDisconnected(timeline, signal) : [];
@@ -387,6 +501,8 @@ export function runLegacy(
    appendTimedNoteResult(results, 'warning', 'disconnected-arc', 'Disconnected arc', disconnected);
    appendTimedNoteResult(results, 'warning', 'intersecting-arc', 'Intersecting arc', intersect);
    appendTimedNoteResult(results, 'rank', 'unrankable-arc', 'Unrankable arc', unrankable);
+
+   if (params.Unrankable) results.push(...arcConnections(args, signal));
 
    return results;
 }

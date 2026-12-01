@@ -15,7 +15,13 @@ export function runLegacy(
       const note = swing.data.toSorted(sortObjectFn)[0];
       if (!params.prec.length) continue;
       const beat = precalculated(note)[PrecalculateKey.BEAT_TIME];
-      if (!params.prec.some((precision) => (beat + 0.001) % (1 / precision) < 0.01))
+      if (
+         !params.prec.some((precision) => {
+            const step = 1 / precision;
+            const remainder = (beat + 0.001) % step;
+            return (remainder < 0 ? remainder + step : remainder) < 0.01;
+         })
+      )
          result.push(note);
    }
    return result.length

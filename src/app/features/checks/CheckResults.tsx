@@ -4,35 +4,35 @@ import {
    Show,
    createMemo,
    createRenderEffect,
-   createSignal,
    mapArray,
    onCleanup,
    type Accessor,
 } from 'solid-js';
 import type {
+   IAnalysisFailure,
    ICheckResult,
    IGroupLocationRef,
    ILocationRef,
    RichTextDto,
 } from '../../../types/checks/contracts.ts';
+import { getCheckDefinition } from '../../../checks/definitions.ts';
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { Icon } from '../../components/Icon.tsx';
+import { difficultyContextIndex, retainedAnalysis } from '../../analysisState.ts';
 import { useApp } from '../../context.tsx';
 import { sameSelection } from '../../selection.ts';
 import { selectedBeatmap } from './selectedBeatmap.ts';
 import { isCheckVisibleInUi } from './visibility.ts';
 import checkResultsStyles from './CheckResults.module.scss';
 import panelStatusStyles from '../../components/PanelStatus.module.scss';
-import buttonsStyles from '../../components/Buttons.module.scss';
-
-const INITIAL_LOCATION_COUNT = 20;
 
 interface IOutputState {
    readonly available: boolean;
    readonly results: readonly ICheckResult[];
+   readonly failures: readonly IAnalysisFailure[];
 }
 
-const emptyOutput: IOutputState = { available: false, results: [] };
+const emptyOutput: IOutputState = { available: false, results: [], failures: [] };
 
 type PresentationSettings = Pick<ISettingsProps, 'beatNumbering' | 'rounding' | 'deduplicateTime'>;
 
@@ -62,7 +62,7 @@ function RichText({ value }: { value: RichTextDto }) {
    const app = useApp();
    const aprilFools = () => {
       window.open('https://youtu.be/dQw4w9WgXcQ', '_blank', 'noopener,noreferrer');
-      app.updateSettings((settings) => ({ ...settings, aprilFooled: 2 }));
+      app.acknowledgeAprilFools();
    };
    const safeLink = (href: string): string | null => {
       try {
@@ -135,17 +135,18 @@ function deduplicateLocations(
    locations: readonly ILocationRef[],
    deduplicate: boolean,
 ): readonly ILocationRef[] {
-   return deduplicate
-      ? locations.filter(
-           (location, index) => index === 0 || location.beat !== locations[index - 1].beat,
-        )
-      : locations;
+   if (!deduplicate || locations.length < 2) return locations;
+   const seen = new Set<number>();
+   return locations.filter(({ beat }) => {
+      if (seen.has(beat)) return false;
+      seen.add(beat);
+      return true;
+   });
 }
 
 function CoordinateList<T>(props: {
    locations: Accessor<readonly T[]>;
    settings: Accessor<PresentationSettings>;
-   id: (location: T) => string;
    format: (
       location: T,
       settings: PresentationSettings,
@@ -168,7 +169,6 @@ function CoordinateList<T>(props: {
    const entries = createMemo(
       mapArray(props.locations, (location) => {
          const node = chipTemplate.cloneNode(true) as HTMLSpanElement;
-         node.id = props.id(location);
          return {
             location,
             node,
@@ -206,9 +206,11 @@ function CoordinateList<T>(props: {
 function ResultOutput({
    result,
    settings,
+   onNavigateToCheck,
 }: {
    result: ICheckResult;
    settings: Accessor<PresentationSettings>;
+   onNavigateToCheck: (checkId: string) => void;
 }) {
    const severity =
       result.severity && Object.hasOwn(severities, result.severity)
@@ -219,27 +221,16 @@ function ResultOutput({
       deduplicateLocations(locations, settings().deduplicateTime),
    );
    const groupLocations = result.groupLocations ?? [];
-   const [allLocationsVisible, setAllLocationsVisible] = createSignal(false);
    const locationCount = () => displayedLocations().length + groupLocations.length;
-   const visibleLocations = () =>
-      allLocationsVisible()
-         ? displayedLocations()
-         : displayedLocations().slice(0, INITIAL_LOCATION_COUNT);
-   const visibleGroupLocations = () =>
-      allLocationsVisible()
-         ? groupLocations
-         : groupLocations.slice(
-              0,
-              Math.max(0, INITIAL_LOCATION_COUNT - displayedLocations().length),
-           );
-   const resultName = result.message.map((part) => part.text).join('');
    const hasNumbers = !!result.numbers?.length;
    const scalarText =
-      result.message.length === 2 &&
+      result.message.length > 1 &&
       result.message[1].type === 'text' &&
-      result.message[1].text.length > 0;
-   const scalarColon =
+      result.message[1].text.length > 0 &&
+      (result.message.length === 2 || !/^\s/.test(result.message[1].text));
+   const scalarDetail =
       !locations.length && !groupLocations.length && (result.numbers?.length || scalarText);
+   const scalarColon = scalarDetail && !/[.!?:;]\s*$/.test(result.message[0]?.text ?? '');
    return (
       <div
          class={`${checkResultsStyles['checks__output-result']} ${checkResultsStyles[`checks__output-result--${result.severity}`] ?? ''}`}
@@ -253,11 +244,27 @@ function ResultOutput({
          </Show>
          <div class={checkResultsStyles['checks__output-content']}>
             <b>
-               <RichText value={result.message.slice(0, 1)} />
+               <Show
+                  when={
+                     (result.message[0]?.type === 'text' ||
+                        result.message[0]?.type === 'emphasis') &&
+                     getCheckDefinition(result.checkId) !== undefined
+                  }
+                  fallback={<RichText value={result.message.slice(0, 1)} />}
+               >
+                  <button
+                     class={checkResultsStyles['checks__output-title']}
+                     type="button"
+                     title="Show check settings"
+                     onClick={() => onNavigateToCheck(result.checkId)}
+                  >
+                     <RichText value={result.message.slice(0, 1)} />
+                  </button>
+               </Show>
                <Show when={scalarColon && !hasNumbers}>:</Show>
             </b>
             <Show when={result.message.length > 1}>
-               <Show when={scalarColon && !hasNumbers}> </Show>
+               <Show when={scalarDetail && !hasNumbers}> </Show>
                <RichText value={result.message.slice(1)} />
             </Show>
             <Show when={locationCount()}>
@@ -267,42 +274,23 @@ function ResultOutput({
                <Show when={scalarColon}>
                   <b>:</b>
                </Show>
-               {scalarColon ? ' ' : ''}
+               {scalarDetail ? ' ' : ''}
                {result.numbers!.join(', ')}
-            </Show>
-            <Show when={locationCount() > INITIAL_LOCATION_COUNT}>
-               <button
-                  class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${checkResultsStyles['checks__output-locations-toggle']}`}
-                  type="button"
-                  aria-expanded={allLocationsVisible()}
-                  aria-label={`${allLocationsVisible() ? 'Show fewer' : `Show all ${locationCount()}`} locations for ${resultName}`}
-                  onClick={() => setAllLocationsVisible((visible) => !visible)}
-               >
-                  {allLocationsVisible()
-                     ? 'Show fewer locations'
-                     : `Show all ${locationCount()} locations`}
-               </button>
             </Show>
             <Show when={locations.length}>
                {' '}
                <CoordinateList
-                  locations={() => visibleLocations()}
+                  locations={() => displayedLocations()}
                   settings={settings}
                   format={formatCoordinate}
-                  id={(location) =>
-                     `checks__location-${result.id}-${location.source}-${location.index}`
-                  }
                />
             </Show>
             <Show when={groupLocations.length}>
                {' '}
                <CoordinateList
-                  locations={() => visibleGroupLocations()}
+                  locations={() => groupLocations}
                   settings={settings}
                   format={formatGroupCoordinate}
-                  id={(location) =>
-                     `checks__gls-location-${result.id}-${location.group.source}-${location.group.index}-${location.boxIndex}-${location.item.source}-${location.item.index}`
-                  }
                />
             </Show>
          </div>
@@ -329,7 +317,13 @@ function OutputStatus(props: { completed?: string }) {
    );
 }
 
-export function OutputBox({ general }: { general: boolean }) {
+export function OutputBox({
+   general,
+   onNavigateToCheck,
+}: {
+   general: boolean;
+   onNavigateToCheck: (checkId: string) => void;
+}) {
    const app = useApp();
    let box!: HTMLDivElement;
    const tooltip = document.createElement('div');
@@ -445,12 +439,8 @@ export function OutputBox({ general }: { general: boolean }) {
       return current.kind === 'error' ? current.error.message : null;
    }, null);
    const presentation = createMemo(() => {
-      const run = app.analysis();
-      return run.kind === 'ready'
-         ? { snapshot: run.results, availability: run.availability }
-         : run.kind === 'running' && run.previous && run.previousAvailability
-           ? { snapshot: run.previous, availability: run.previousAvailability }
-           : null;
+      const ready = retainedAnalysis(app.analysis());
+      return ready ? { snapshot: ready.results, availability: ready.availability } : null;
    });
    const beatmap = () => selectedBeatmap(app);
    const output = createMemo<IOutputState>((previous) => {
@@ -463,8 +453,12 @@ export function OutputBox({ general }: { general: boolean }) {
             results: current.snapshot.general.filter((result) =>
                isCheckVisibleInUi(result.checkId),
             ),
+            failures: current.snapshot.failures.filter((failure) => failure.target === 'general'),
          };
       const selected = beatmap();
+      const session = app.session();
+      const contextIndex =
+         session.kind === 'ready' ? difficultyContextIndex(session.map, app.selection) : null;
       if (!selected) return emptyOutput;
       const key = JSON.stringify([selected.info.characteristic, selected.info.difficulty]);
       return {
@@ -473,6 +467,9 @@ export function OutputBox({ general }: { general: boolean }) {
             current.snapshot.difficulties
                .find((difficulty) => sameSelection(difficulty, selected.info))
                ?.results.filter((result) => isCheckVisibleInUi(result.checkId)) ?? [],
+         failures: current.snapshot.failures.filter(
+            (failure) => failure.target === 'difficulty' && failure.contextIndex === contextIndex,
+         ),
       };
    }, emptyOutput);
    createRenderEffect(() => {
@@ -503,19 +500,49 @@ export function OutputBox({ general }: { general: boolean }) {
             when={errorMessage()}
             fallback={
                <Show when={output().available} fallback={<OutputStatus />}>
+                  <Show when={output().failures.length}>
+                     <div
+                        class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${checkResultsStyles['checks__output-failure']}`}
+                        role="alert"
+                     >
+                        <strong>Some checks could not complete.</strong>
+                        <ul>
+                           <For each={output().failures}>
+                              {(failure) => (
+                                 <li>
+                                    <strong>
+                                       {getCheckDefinition(failure.checkId)?.title ??
+                                          failure.checkId}
+                                    </strong>
+                                    {`: ${failure.message}`}
+                                 </li>
+                              )}
+                           </For>
+                        </ul>
+                        Refresh {general ? 'general' : 'per-difficulty'} results to retry.
+                     </div>
+                  </Show>
                   <For
                      each={output().results}
                      fallback={
-                        <OutputStatus
-                           completed={
-                              general
-                                 ? 'Beatmap-wide checks completed successfully.'
-                                 : 'Selected difficulty checks completed successfully.'
-                           }
-                        />
+                        <Show when={!output().failures.length}>
+                           <OutputStatus
+                              completed={
+                                 general
+                                    ? 'Beatmap-wide checks completed successfully.'
+                                    : 'Selected difficulty checks completed successfully.'
+                              }
+                           />
+                        </Show>
                      }
                   >
-                     {(result) => <ResultOutput result={result} settings={settings} />}
+                     {(result) => (
+                        <ResultOutput
+                           result={result}
+                           settings={settings}
+                           onNavigateToCheck={onNavigateToCheck}
+                        />
+                     )}
                   </For>
                </Show>
             }

@@ -31,7 +31,7 @@ function isDouble(
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    const { timeProcessor } = args.beatmap;
-   const notes = args.beatmap.data.difficulty.colorNotes;
+   const notes = args.beatmap.orderedDifficulty.colorNotes;
    const hitboxTime = 0.15;
 
    const lastNote: { [key: number]: PreparedColorNote } = {};

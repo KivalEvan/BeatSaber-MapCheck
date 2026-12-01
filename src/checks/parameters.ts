@@ -6,6 +6,13 @@ import type {
    JsonPrimitive,
    JsonValue,
 } from '../types/checks/contracts';
+import {
+   RANKABILITY_RULESET_PARAMS,
+   type IRankabilityParams,
+} from './others/rankability.definition';
+import { VNJS_RULE_PARAMETERS, VnjsRules } from './others/vnjs.definition';
+import type { IVisionBlockParams } from './notes/visionBlock.definition';
+import type { IParityParams } from './notes/parity.definition';
 
 export interface ICheckParameterSnapshotInput {
    readonly [checkId: string]: unknown;
@@ -128,10 +135,11 @@ function normalizeNumericControlValues(
    for (const [key, control] of rules.numericControls) {
       if (onlyKeys !== undefined && !onlyKeys.has(key)) continue;
       const value = params[key];
-      if (typeof value !== 'number' || !Number.isFinite(value))
-         throw new Error(`Parameter "${key}" must be a finite number.`);
+      if (typeof value !== 'number') throw new Error(`Parameter "${key}" must be a finite number.`);
       const scale = control.type === 'tempo' ? 1000 : 1;
       let normalized = value * scale;
+      if (!Number.isFinite(normalized))
+         throw new Error(`Parameter "${key}" must be a finite number.`);
       if ((control.type === 'tempo' && control.absolute !== false) || control.absolute)
          normalized = Math.abs(normalized);
       if (control.type === 'number' && control.integer && !Number.isInteger(normalized))
@@ -162,14 +170,6 @@ function validateControlValues(
             `Parameter "${key}" is not a valid control option for "${definition.id}".`,
          );
    }
-   for (const [key, control] of rules.numericControls) {
-      if (typeof params[key] !== 'number' || !Number.isFinite(params[key]))
-         throw new Error(
-            `Parameter "${key}" must be a finite number for check "${definition.id}".`,
-         );
-      if (control.type === 'number' && control.integer && !Number.isInteger(params[key]))
-         throw new Error(`Parameter "${key}" must be an integer for check "${definition.id}".`);
-   }
    for (const key of rules.positiveIntegerArrayKeys) {
       if (
          !Array.isArray(params[key]) ||
@@ -198,6 +198,97 @@ function validateDefinition(definition: ICheckDefinition<IJsonObject>): IValidat
    return { rules, defaults };
 }
 
+function validateParameterRelationships(id: string, params: IJsonObject): void {
+   if (id === 'visionBlock') {
+      const { specific, minTime, maxTime } = params as IVisionBlockParams;
+      if (specific === 'time' && minTime > maxTime)
+         throw new Error('Vision Block maximum time must be at least its minimum time.');
+   } else if (id === 'rankability') {
+      const { ruleset, minAudioDuration, maxAudioDuration, minimumInclusive } =
+         params as IRankabilityParams;
+      if (!Object.hasOwn(RANKABILITY_RULESET_PARAMS, ruleset))
+         throw new Error('Choose a supported ranking ruleset.');
+      if (
+         maxAudioDuration > 0 &&
+         (minAudioDuration > maxAudioDuration ||
+            (!minimumInclusive && minAudioDuration === maxAudioDuration))
+      )
+         throw new Error('Ranking audio length limits must allow a valid duration.');
+   } else if (id === 'vnjs') {
+      if (typeof params.rules !== 'string' || !Object.hasOwn(VNJS_RULE_PARAMETERS, params.rules))
+         throw new Error('Choose a supported variable NJS ruleset.');
+   } else if (id === 'parity') {
+      const { errorThres, warningThres, allowedRot } = params as IParityParams;
+      if (errorThres < 0 || warningThres < errorThres || allowedRot < 0 || allowedRot > 180)
+         throw new Error(
+            'Parity requires ordered nonnegative thresholds and rotation from 0 to 180.',
+         );
+   }
+}
+
+function createCheckParameters(
+   definition: ICheckDefinition<IJsonObject>,
+   supplied: IJsonObject | undefined,
+   { rules, defaults } = validateDefinition(definition),
+): ICheckParameterSnapshot[string] {
+   if (
+      definition.id === 'rankability' &&
+      supplied !== undefined &&
+      (supplied.ruleset === 'ScoreSaber' || supplied.ruleset === 'BeatLeader')
+   ) {
+      supplied = { ...RANKABILITY_RULESET_PARAMS[supplied.ruleset], ...supplied };
+   }
+   if (
+      definition.id === 'vnjs' &&
+      supplied !== undefined &&
+      (supplied.rules === VnjsRules.None ||
+         supplied.rules === VnjsRules.ScoreSaber ||
+         supplied.rules === VnjsRules.BeatLeader)
+   ) {
+      supplied = { ...VNJS_RULE_PARAMETERS[supplied.rules], ...supplied };
+   }
+   const suppliedNumericKeys = supplied === undefined ? undefined : new Set<string>();
+   if (supplied !== undefined) {
+      for (const key of Object.keys(supplied)) {
+         if (!Object.hasOwn(definition.defaults, key))
+            throw new Error(`Unknown parameter "${key}" for check "${definition.id}".`);
+         const value = supplied[key];
+         validateJsonShape(value, definition.defaults[key], `Parameter "${key}"`);
+         defaults[key] = cloneJsonValue(value);
+         if (rules.numericControls.has(key)) suppliedNumericKeys?.add(key);
+      }
+   }
+   if (suppliedNumericKeys !== undefined)
+      normalizeNumericControlValues(defaults, rules, suppliedNumericKeys);
+   validateControlValues(definition, defaults, rules);
+   validateParameterRelationships(definition.id, defaults);
+   return deepFreeze(defaults) as ICheckParameterSnapshot[string];
+}
+
+export function editCheckParameter(
+   parameters: ICheckParameterSnapshot,
+   definition: ICheckDefinition<IJsonObject>,
+   key: string,
+   value: JsonValue,
+): ICheckParameterSnapshot {
+   const current = parameters[definition.id];
+   if (!current || !Object.hasOwn(current, key))
+      throw new Error(`Unknown parameter "${key}" for check "${definition.id}".`);
+   const validated = validateDefinition(definition);
+   const control = validated.rules.numericControls.get(key);
+   const updated = { ...current, [key]: value };
+   if (control?.type === 'tempo' && control.maximumKey !== undefined && typeof value === 'number') {
+      const maximum = current[control.maximumKey];
+      if (typeof maximum === 'number' && value > maximum) updated[control.maximumKey] = value;
+   }
+   if (definition.id === 'effectiveBPM' && (key === 'ebpmThres' || key === 'ebpmsThres'))
+      updated.adjustToBpm = false;
+   return Object.freeze({
+      ...parameters,
+      [definition.id]: createCheckParameters(definition, updated, validated),
+   });
+}
+
 export function createDefaultParameterSnapshot(
    definitions: readonly ICheckDefinition<IJsonObject>[],
 ): ICheckParameterSnapshot {
@@ -223,23 +314,10 @@ export function createParameterSnapshot(
       IJsonObject & { readonly enabled: boolean }
    >;
    for (const definition of definitions) {
-      const { rules, defaults } = validateDefinition(definition);
-      const supplied = Object.hasOwn(input, definition.id) ? input[definition.id] : undefined;
-      const suppliedNumericKeys = supplied === undefined ? undefined : new Set<string>();
-      if (supplied !== undefined) {
-         for (const key of Object.keys(supplied as IJsonObject)) {
-            if (!Object.hasOwn(definition.defaults, key))
-               throw new Error(`Unknown parameter "${key}" for check "${definition.id}".`);
-            const value = (supplied as IJsonObject)[key];
-            validateJsonShape(value, definition.defaults[key], `Parameter "${key}"`);
-            defaults[key] = cloneJsonValue(value);
-            if (rules.numericControls.has(key)) suppliedNumericKeys?.add(key);
-         }
-      }
-      if (suppliedNumericKeys !== undefined)
-         normalizeNumericControlValues(defaults, rules, suppliedNumericKeys);
-      validateControlValues(definition, defaults, rules);
-      snapshot[definition.id] = deepFreeze(defaults) as IJsonObject & { readonly enabled: boolean };
+      const supplied = Object.hasOwn(input, definition.id)
+         ? (input[definition.id] as IJsonObject)
+         : undefined;
+      snapshot[definition.id] = createCheckParameters(definition, supplied);
    }
-   return deepFreeze(snapshot) as ICheckParameterSnapshot;
+   return Object.freeze(snapshot);
 }

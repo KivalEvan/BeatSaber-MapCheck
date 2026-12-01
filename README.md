@@ -13,14 +13,47 @@ Visit the [github.io page](https://kivalevan.github.io/BeatSaber-MapCheck/),
 more information in the
 [GitHub Wiki](https://github.com/KivalEvan/BeatSaber-MapCheck/wiki).
 
+### Check presets
+
+In Checks, select a preset and adjust its enabled checks and limits. The app
+updates affected results after a change. To save your own settings, select
+`Custom`, adjust the checks, and select Save. Reset clears the saved custom
+settings when `Custom` is selected.
+
+The `ScoreSaber` preset includes checks for eligibility, difficulty progression,
+arcs, and variable note jump speed. The `BeatLeader` preset includes mapped
+duration, chains, lighting, walls, and variable note jump speed checks. Both
+presets include other checks and let you adjust available limits.
+
+These checks cover parts of the ranking criteria. They cannot decide whether a
+map is rankable. Review the notes below the results and the official
+[ScoreSaber criteria](https://wiki.scoresaber.com/ranking/criteria) or
+[BeatLeader criteria](https://beatleader.wiki/en/ranking/rules/criteria).
+Some visibility and lighting cases need in-game review. The app warns when a
+lighting check cannot evaluate the available data.
+
+Use `?preset=ScoreSaber` or `?preset=BeatLeader` to select a ranking preset when
+opening the app. `Default`, `Beginner`, and `Custom` are also supported.
+`Custom` uses the preset saved in the browser. Preset names are case-insensitive.
+Combine the parameter with a map source, for example
+`?id=53137&preset=BeatLeader`. The URL selection applies to the current session
+and does not change the saved preset.
+
+In Settings, choose Dark, Light, or Monochrome. Dark uses neutral backgrounds
+with colored controls and accents.
+
 ### Archive safety checks
 
 In Settings, **Archive safety checks** is off by default. Enable it to verify ZIP
 checksums and scan JSON value counts and nesting limits. These checks slow down
 large maps. Changes apply to the next map or comparison upload.
 
-This option is separate from **Data check**, which controls beatmap schema
-validation. Archive layout checks and decompression byte-size limits remain active.
+This option is separate from **Validate map data**, which checks the beatmap
+format. To try loading a map with data errors, turn off **Stop on data errors**.
+The app still validates map data, loads usable difficulties, and lists skipped
+difficulties under the map warnings. Archive layout and decompression limits
+always apply. Preparation also limits each archive to 256 difficulty entries,
+100,000 generated chain links, and 24 hours of swing analysis bins in total.
 
 ## Development
 

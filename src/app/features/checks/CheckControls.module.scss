@@ -37,6 +37,11 @@
    h3 {
       margin: 0;
       font-size: var(--type-label);
+
+      &:focus {
+         outline: 2px solid var(--shell-focus);
+         outline-offset: 3px;
+      }
    }
 }
 
@@ -176,6 +181,29 @@
    align-items: center;
    justify-content: end;
    gap: 0.35rem;
+}
+
+.checks__control-part--number,
+.checks__control-part--tempo {
+   position: relative;
+}
+
+.checks__field-error {
+   position: absolute;
+   z-index: 2;
+   inset-block-start: calc(100% + 0.25rem);
+   inset-inline-end: 0;
+   inline-size: max-content;
+   max-inline-size: min(18rem, 100%);
+   padding: 0.35rem 0.5rem;
+   color: var(--shell-danger-text);
+   border: 1px solid var(--shell-danger);
+   background: var(--shell-surface-raised);
+   text-align: start;
+}
+
+.checks__control-fields input[aria-invalid='true'] {
+   border-color: var(--shell-danger);
 }
 
 .checks__control-list {

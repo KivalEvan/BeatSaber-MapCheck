@@ -10,12 +10,19 @@ export const centerObstacleExecutor: ICheckExecutor<ICenterObstacleParams> = {
          throw new Error('2-wide Center Obstacle requires a difficulty beatmap.');
       }
 
-      const obstacles = context.beatmap.data.difficulty.obstacles;
+      const raw = context.beatmap.data.difficulty.obstacles;
+      const obstacles = context.beatmap.orderedDifficulty.obstacles;
+      const indices = raw === obstacles ? null : new Map(raw.map((wall, index) => [wall, index]));
       const locations: ILocationRef[] = [];
       const starts = [0, 0];
-      const ends = [0, 0];
+      const ends: (number | undefined)[] = [undefined, undefined];
       const addLocation = (index: number) => {
-         locations.push({ source: 'obstacle', index, beat: obstacles[index].time });
+         const obstacle = obstacles[index];
+         locations.push({
+            source: 'obstacle',
+            index: indices?.get(obstacle) ?? index,
+            beat: obstacle.time,
+         });
       };
 
       for (let i = 0; i < obstacles.length; i++) {
@@ -41,11 +48,13 @@ export const centerObstacleExecutor: ICheckExecutor<ICenterObstacleParams> = {
          const start = timing[PrecalculateKey.SECOND_TIME];
          const end = start + timing[PrecalculateKey.DURATION_SECOND_TIME];
          for (let side = firstSide, lastSide = wide ? 1 : firstSide; side <= lastSide; side++) {
-            if (!(end > ends[side])) continue;
+            const previousEnd = ends[side];
+            if (previousEnd !== undefined && !(end > previousEnd)) continue;
             const other = 1 - side;
             const otherEnd = ends[other];
             if (
                !wide &&
+               otherEnd !== undefined &&
                start > starts[other] - params.recovery &&
                start < otherEnd + params.recovery
             ) {

@@ -1,6 +1,6 @@
 import { createEffect, createSignal } from 'solid-js';
 import { createStore, type SetStoreFunction } from 'solid-js/store';
-import { checkDefinitions } from '../checks/definitions.ts';
+import { checkDefinitions, getCheckDefinition } from '../checks/definitions.ts';
 import { createParameterSnapshot } from '../checks/parameters.ts';
 import type { ICheckParameterInput } from '../core/settings/checkPresets.ts';
 import { SettingsRepository } from '../core/settings/repository.ts';
@@ -31,7 +31,20 @@ export function createAppSettings() {
          createParameterSnapshot(checkDefinitions, persisted.customChecks);
       } catch (error) {
          console.warn('Saved custom checks are invalid.', error);
-         const resetActivePreset = persisted.settings.checks.preset === 'Custom';
+         const recovered = Object.fromEntries(
+            Object.entries(persisted.customChecks).filter(([id, parameters]) => {
+               const definition = getCheckDefinition(id);
+               if (!definition) return false;
+               try {
+                  createParameterSnapshot([definition], { [id]: parameters });
+                  return true;
+               } catch {
+                  return false;
+               }
+            }),
+         );
+         const resetActivePreset =
+            persisted.settings.checks.preset === 'Custom' && Object.keys(recovered).length === 0;
          persisted = {
             settings: resetActivePreset
                ? {
@@ -39,7 +52,7 @@ export function createAppSettings() {
                     checks: { ...persisted.settings.checks, preset: 'Default' },
                  }
                : persisted.settings,
-            customChecks: {},
+            customChecks: recovered,
          };
          try {
             // Save the selection first so a failed write leaves invalid checks available for retry.

@@ -13,6 +13,7 @@
 + Added offline preparation in Settings for loading local ZIP/BSL files and running checks. BeatSaver and URL downloads still require internet access
 + Added update notifications with a Reload button
 + Added optional Archive safety checks for corrupted ZIP data and excessive JSON nesting or value counts. This option is off by default and separate from Data check
++ Added checks for ranking eligibility, mapped duration, and wall visibility
 * Rebuilt the application with SolidJS
 * Redesigned map headers, audio controls, difficulty selection, results, and statistics for desktop and mobile screens
 * Updated icons and characteristic artwork, with consistent pagination and feedback across tabs
@@ -20,6 +21,14 @@
 * Combined map URLs, BeatSaver IDs, hashes, and `!bsr` commands in one input
 * Improved ZIP extraction, map preparation, and check performance, especially for large maps and maps that share difficulty or lightshow files
 * Check parameter and preset changes now refresh affected results automatically without clearing the previous results
+* Applied the `preset` URL parameter before map loading and accepted preset names without case sensitivity
+* Updated ScoreSaber and BeatLeader ranking presets and added links to their criteria
+* Improved arc, chain, lighting, obstacle, and other ranking checks
+* Made ranking check limits configurable and moved manual review guidance below results
+* Changed the Dark theme's main backgrounds to neutral charcoal
+* Kept the header height stable as map information loads
+* Improved result text wrapping and expanded the check settings list when space is available
+* Check results now show failed checks and how to retry them
 * Improved recovery of saved preferences and custom presets, with error messages when the browser cannot save changes
 * Improved Hitbox Staircase and Shrado Angle detection for rotated notes
 * Fixed unlit bomb checks running in event box environments and incorrectly reporting consecutive bombs while lights remain on

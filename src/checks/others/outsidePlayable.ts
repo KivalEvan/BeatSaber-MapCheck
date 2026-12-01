@@ -13,6 +13,9 @@ import {
    precalculated,
    type TimedObject,
    type PreparedEventBoxGroup,
+   type PreparedObstacle,
+   type PreparedArc,
+   type PreparedChain,
 } from '../../beatmap/precalculate';
 
 type ObjectSource = readonly [
@@ -98,6 +101,31 @@ function glsObjectAfterTime(
       : undefined;
 }
 
+function objectEndAfterTime(
+   tag: string,
+   source: 'obstacle' | 'arc' | 'chain',
+   objects: readonly (PreparedObstacle | PreparedArc | PreparedChain)[],
+   endTime: number,
+   signal: AbortSignal,
+): ICheckResult | undefined {
+   const locations: ILocationRef[] = [];
+   for (const [index, object] of objects.entries()) {
+      if (signal.aborted) return undefined;
+      const data = precalculated(object);
+      const start = data[PrecalculateKey.SECOND_TIME];
+      const end =
+         'duration' in object
+            ? start + precalculated(object)[PrecalculateKey.DURATION_SECOND_TIME]
+            : precalculated(object)[PrecalculateKey.TAIL_SECOND_TIME];
+      if (start <= endTime && end > endTime) {
+         locations.push({ source, index, beat: object.time, seconds: start });
+      }
+   }
+   return locations.length
+      ? output(`${source}-end-after-end`, `${tag}(s) end after song end`, { locations })
+      : undefined;
+}
+
 export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
    id: outsidePlayableDefinition.id,
    run(context, _params, signal): ICheckResult[] {
@@ -145,10 +173,19 @@ export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
          const result = objectLocations(source, null, signal);
          if (result) results.push(result);
       }
-      if (!duration) return results;
+      if (duration === null) return results;
       for (const source of sources) {
          if (signal.aborted) return [];
          const result = objectLocations(source, duration, signal);
+         if (result) results.push(result);
+      }
+      for (const [tag, source, objects] of [
+         ['Obstacle', 'obstacle', difficulty.obstacles],
+         ['Arc', 'arc', difficulty.arcs],
+         ['Chain', 'chain', difficulty.chains],
+      ] as const) {
+         if (signal.aborted) return [];
+         const result = objectEndAfterTime(tag, source, objects, duration, signal);
          if (result) results.push(result);
       }
       for (const [tag, source, groups, eventTag = tag] of lightshowGroups) {

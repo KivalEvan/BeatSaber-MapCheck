@@ -18,9 +18,9 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    };
 
    const arr: PreparedColorNote[] = [];
-   for (let i = 0, len = args.beatmap.data.difficulty.colorNotes.length; i < len; i++) {
+   for (let i = 0, len = args.beatmap.orderedDifficulty.colorNotes.length; i < len; i++) {
       if (signal.aborted) return [];
-      const note = args.beatmap.data.difficulty.colorNotes[i];
+      const note = args.beatmap.orderedDifficulty.colorNotes[i];
       if (lastNote[note.color]) {
          if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
             swingNoteArray[note.color] = [];

@@ -2,10 +2,11 @@ import { EXPECTED_CHECK_IDS } from '../../types/checks/order.ts';
 import type { ISettingsProps } from '../../types/settings.ts';
 import type { IJsonObject, JsonValue } from '../../types/checks/contracts.ts';
 import { isJsonObject, isNonNegativeInteger } from '../../utils/json.ts';
-import type { ICheckParameterInput } from './checkPresets.ts';
+import { parsePresetName, type ICheckParameterInput } from './checkPresets.ts';
 
 export const SETTINGS_STORAGE_KEY = 'map-check:settings:v1';
 export const CUSTOM_CHECKS_STORAGE_KEY = 'map-check:checks:v1';
+export const MAX_DISPLAY_ROUNDING = 15;
 const LEGACY_SETTINGS_STORAGE_KEY = 'settings';
 const LEGACY_CHECKS_STORAGE_KEY = 'checks';
 const SETTINGS_VERSION = 1;
@@ -96,7 +97,6 @@ function validateSettings(value: unknown): ISettingsProps | null {
       (value.lastVisitedTab !== undefined && !isOption(value.lastVisitedTab, MAIN_TABS)) ||
       !isJsonObject(checks) ||
       typeof checks.persistent !== 'boolean' ||
-      typeof checks.preset !== 'string' ||
       !isNonNegativeInteger(value.aprilFooled)
    ) {
       return null;
@@ -111,7 +111,9 @@ function validateSettings(value: unknown): ISettingsProps | null {
       sorting: value.sorting,
       beatNumbering: value.beatNumbering,
       infoRowCount: value.infoRowCount,
-      rounding: isNonNegativeInteger(value.rounding) ? value.rounding : DEFAULT_SETTINGS.rounding,
+      rounding: isNonNegativeInteger(value.rounding)
+         ? Math.min(value.rounding, MAX_DISPLAY_ROUNDING)
+         : DEFAULT_SETTINGS.rounding,
       dataCheck: value.dataCheck,
       dataError: value.dataError ?? DEFAULT_SETTINGS.dataError,
       archiveSafetyChecks: value.archiveSafetyChecks ?? DEFAULT_SETTINGS.archiveSafetyChecks,
@@ -119,7 +121,12 @@ function validateSettings(value: unknown): ISettingsProps | null {
       theme: value.theme,
       show: value.show,
       lastVisitedTab: value.lastVisitedTab ?? DEFAULT_SETTINGS.lastVisitedTab,
-      checks: { persistent: checks.persistent, preset: checks.preset },
+      checks: {
+         persistent: checks.persistent,
+         preset:
+            parsePresetName(typeof checks.preset === 'string' ? checks.preset : null) ??
+            DEFAULT_SETTINGS.checks.preset,
+      },
       aprilFooled: value.aprilFooled,
    };
 }

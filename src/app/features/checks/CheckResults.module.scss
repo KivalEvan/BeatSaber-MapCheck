@@ -1,4 +1,8 @@
 .checks__output {
+   &-failure {
+      overflow-wrap: anywhere;
+   }
+
    &-empty {
       display: grid;
       min-height: 7rem;
@@ -125,6 +129,11 @@
       min-width: 0;
       font-size: var(--type-body);
       line-height: 1.45;
+      overflow-wrap: anywhere;
+
+      &:only-child {
+         grid-column: 1 / -1;
+      }
 
       > b {
          font-weight: 700;
@@ -144,6 +153,29 @@
          letter-spacing: 0.04em;
          text-transform: uppercase;
          clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
+      }
+   }
+
+   &-title {
+      padding: 0;
+      border: 0;
+      color: inherit;
+      background: transparent;
+      font: inherit;
+      font-weight: inherit;
+      text-align: left;
+      text-decoration: underline;
+      text-decoration-color: var(--shell-accent);
+      text-underline-offset: 0.15em;
+      cursor: pointer;
+
+      &:hover {
+         color: var(--shell-accent-text);
+      }
+
+      &:focus-visible {
+         outline: 2px solid var(--shell-focus);
+         outline-offset: 2px;
       }
    }
 
@@ -170,11 +202,6 @@
          outline: 2px solid var(--shell-focus);
          outline-offset: 2px;
       }
-   }
-
-   &-locations-toggle {
-      display: block;
-      margin: 0.45rem 0;
    }
 
    &-hidden {

@@ -2,7 +2,7 @@ import { PosX, PosY } from 'bsmap';
 import { ICheckArgs } from '../../types';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
+import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
 import { type IVisionBlockParams, visionBlockDefinition } from './visionBlock.definition';
 
 const difficultyTimes: { [key: string]: { min: number; max: number } } = {
@@ -19,12 +19,24 @@ export function runLegacy(
 ): NoteResult[] {
    const { timeProcessor, njs } = args.beatmap;
    const notes = args.beatmap.noteContainer.filter((item) => item.type !== ObjectContainerType.ARC);
-   const timing = difficultyTimes[args.beatmap.info.difficulty];
-   const min = params.specific === 'time' ? params.minTime : timing.min;
-   const max =
-      params.specific === 'time'
-         ? params.maxTime
-         : Math.min(timeProcessor.toRealTime(njs.hjd, false), timing.max);
+   let min = params.minTime;
+   let max = params.maxTime;
+   if (params.specific !== 'time') {
+      const difficulty = args.beatmap.info.difficulty;
+      if (!Object.hasOwn(difficultyTimes, difficulty))
+         return [
+            {
+               kind: 'string',
+               code: 'unknown-difficulty',
+               severity: 'warning',
+               label: 'Vision block timing unavailable',
+               text: 'Select time-specific mode to check this difficulty.',
+            },
+         ];
+      const timing = difficultyTimes[difficulty];
+      min = timing.min;
+      max = Math.min(timeProcessor.toRealTime(njs.hjd, false), timing.max);
+   }
    let left: IObjectContainer | null = null;
    let right: IObjectContainer | null = null;
    const result: IObjectContainer[] = [];
@@ -51,12 +63,16 @@ export function runLegacy(
    }
    return result.length
       ? [
-           timedNoteResult(
-              'warning',
-              'vision-block',
-              'Vision block',
-              result.map((item) => item.data),
-           ),
+           {
+              severity: 'warning',
+              code: 'vision-block',
+              label:
+                 params.specific === 'beatleader'
+                    ? 'Potential vision block (heuristic)'
+                    : 'Vision block',
+              kind: 'time',
+              values: result.map((item) => item.data),
+           },
         ]
       : [];
 }

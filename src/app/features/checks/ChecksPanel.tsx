@@ -1,6 +1,8 @@
 import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
-import { checkDefinitions } from '../../../checks/definitions.ts';
+import { checkDefinitions, getCheckDefinition } from '../../../checks/definitions.ts';
 import type { ControlSpec, IToggleControlSpec } from '../../../types/checks/contracts.ts';
+import type { ILoadSessionReady } from '../../../core/load/contracts.ts';
+import type { IBeatmapCounts } from '../../../worker/protocol.ts';
 import { useApp } from '../../context.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { createBookmarkSet, downloadBookmarkSet, randomBookmarkColor } from './bookmark.ts';
@@ -56,6 +58,23 @@ function splitControls(controls: readonly ControlSpec[]) {
    return { enableControl, fields };
 }
 
+function matchesQuery(definition: (typeof checkDefinitions)[number], query: string): boolean {
+   return (
+      !query ||
+      definition.title.toLocaleLowerCase().includes(query) ||
+      definition.description.toLocaleLowerCase().includes(query) ||
+      definition.id.toLocaleLowerCase().includes(query)
+   );
+}
+
+function GuidanceLink(props: { href: string; children: string }) {
+   return (
+      <a class="link" href={props.href} target="_blank" rel="noopener noreferrer">
+         {props.children}
+      </a>
+   );
+}
+
 const RESULT_SECTIONS = [
    {
       id: 'checks__difficulty-results-title',
@@ -73,10 +92,19 @@ const RESULT_SECTIONS = [
 
 export function ChecksPanel() {
    const app = useApp();
-   const [actionError, setActionError] = createSignal<string | null>(null);
+   const [actionFeedback, setActionFeedback] = createSignal<{
+      loadId: string;
+      kind: 'error' | 'notice';
+      message: string;
+   }>();
+   const currentFeedback = () => {
+      const session = app.session();
+      const feedback = actionFeedback();
+      return session.kind === 'ready' && feedback?.loadId === session.id ? feedback : undefined;
+   };
    const [exporting, setExporting] = createSignal(false);
-   let disposed = false;
-   onCleanup(() => (disposed = true));
+   const actions = new AbortController();
+   onCleanup(() => actions.abort());
    const compactViewport = window.matchMedia('(max-width: 760px)');
    const [settingsVisibility, setSettingsVisibility] = createSignal<CheckSettingsVisibility>(
       compactViewport.matches ? 'unopened' : 'visible',
@@ -91,6 +119,23 @@ export function ChecksPanel() {
    onCleanup(() => compactViewport.removeEventListener('change', revealSettingsOnDesktop));
    const [checkSearch, setCheckSearch] = createSignal('');
    const [checkSort, setCheckSort] = createSignal<CheckSort>('default');
+   const workerUnavailable = () => {
+      const session = app.session();
+      return session.kind === 'ready' && !!session.workerError;
+   };
+   const checkEnabled = (id: string) => app.checkParameters()[id]?.enabled === true;
+   const counts = createMemo(() => selectedBeatmap(app)?.counts);
+   const statCount = (key: keyof IBeatmapCounts) => counts()?.[key] ?? 0;
+   const labelLineLimit = () => {
+      const session = app.session();
+      if (session.kind !== 'ready') return 0;
+      return Math.min(
+         3,
+         session.map.metadata.info.difficulties.filter(
+            (difficulty) => difficulty.characteristic === app.selection.characteristic,
+         ).length,
+      );
+   };
    const visibleDefinitions = createMemo(() => {
       if (!settingsOpened()) return [];
       const category = app.activeCheckCategory();
@@ -99,10 +144,7 @@ export function ChecksPanel() {
          (definition) =>
             isCheckVisibleInUi(definition.id) &&
             (category === 'all' || definition.category === category) &&
-            (!query ||
-               definition.title.toLocaleLowerCase().includes(query) ||
-               definition.description.toLocaleLowerCase().includes(query) ||
-               definition.id.toLocaleLowerCase().includes(query)),
+            matchesQuery(definition, query),
       );
       const sort = checkSort();
       return definitions.sort((left, right) => {
@@ -111,51 +153,47 @@ export function ChecksPanel() {
          return left.order.input - right.order.input;
       });
    });
+   const navigateToCheck = (checkId: string) => {
+      const definition = getCheckDefinition(checkId);
+      if (!definition || !isCheckVisibleInUi(checkId)) return;
+      const category = app.activeCheckCategory();
+      if (category !== 'all' && category !== definition.category)
+         app.setActiveCheckCategory(definition.category);
+      const query = checkSearch().trim().toLocaleLowerCase();
+      if (!matchesQuery(definition, query)) setCheckSearch('');
+      setSettingsVisibility('visible');
+      queueMicrotask(() => {
+         const heading = document.getElementById(`checks__control-title-${checkId}`);
+         heading?.focus({ preventScroll: true });
+         heading?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+   };
+   const reportActionError = (session: ILoadSessionReady, error: unknown) => {
+      const current = app.session();
+      if (actions.signal.aborted || current.kind !== 'ready' || current.id !== session.id) return;
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setActionFeedback({
+         loadId: session.id,
+         kind: 'error',
+         message: error instanceof Error ? error.message : String(error),
+      });
+   };
    const run = (scope: 'selected' | 'general') => {
-      setActionError(null);
-      void app
-         .runAnalysis(scope)
-         .catch((error: unknown) =>
-            setActionError(error instanceof Error ? error.message : String(error)),
-         );
+      const session = app.session();
+      if (session.kind !== 'ready') return;
+      setActionFeedback(undefined);
+      void app.runAnalysis(scope).catch((error: unknown) => reportActionError(session, error));
    };
    const exportBookmarks = async () => {
       if (exporting()) return;
-      const beatmap = selectedBeatmap(app);
       const session = app.session();
-      if (!beatmap || session.kind !== 'ready') return;
-      setActionError(null);
+      if (!selectedBeatmap(app) || session.kind !== 'ready') return;
+      setActionFeedback(undefined);
       setExporting(true);
       try {
-         let parameters: ReturnType<typeof app.checkParameters>;
-         do {
-            parameters = app.checkParameters();
-            await app.runAnalysis('selected');
-            const currentSession = app.session();
-            if (disposed || currentSession.kind !== 'ready' || currentSession.id !== session.id)
-               return;
-            if (selectedBeatmap(app) !== beatmap)
-               throw new Error(
-                  'The selected difficulty changed. Export again for the new selection.',
-               );
-            // A run invalidated by edits resolves without publishing its results.
-         } while (parameters !== app.checkParameters());
-
-         const current = app.analysis();
-         const snapshot =
-            current.kind === 'ready'
-               ? current.results
-               : current.kind === 'running'
-                 ? current.previous
-                 : null;
-         const results = snapshot?.difficulties.find(
-            (difficulty) =>
-               difficulty.characteristic === beatmap.info.characteristic &&
-               difficulty.difficulty === beatmap.info.difficulty,
-         )?.results;
-         if (!results) throw new Error('No current results are available. Retry the export.');
-         const characteristic = beatmap.info.characteristic;
-         const difficulty = beatmap.info.difficulty;
+         const { characteristic, difficulty, results, failedChecks } =
+            await app.refreshSelectedResults(actions.signal);
+         if (actions.signal.aborted) return;
          downloadBookmarkSet(
             createBookmarkSet(
                results,
@@ -164,9 +202,15 @@ export function ChecksPanel() {
                DIFFICULTY_COLORS[difficulty] ?? randomBookmarkColor(),
             ),
          );
+         if (failedChecks) {
+            setActionFeedback({
+               loadId: session.id,
+               kind: 'notice',
+               message: `Exported available bookmarks. ${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} failed.`,
+            });
+         }
       } catch (error) {
-         if (!disposed && app.session() === session)
-            setActionError(error instanceof Error ? error.message : String(error));
+         reportActionError(session, error);
       } finally {
          setExporting(false);
       }
@@ -217,13 +261,16 @@ export function ChecksPanel() {
                Save
             </button>
          </div>
-         <Show when={actionError()}>
-            {(error) => (
+         <Show when={currentFeedback()}>
+            {(feedback) => (
                <div
-                  class={`${checksPanelStyles['checks__action-error']} ${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
-                  role="alert"
+                  class={`${checksPanelStyles['checks__action-error']} ${panelStatusStyles['panel-status']}`}
+                  classList={{
+                     [panelStatusStyles['panel-status--error']]: feedback().kind === 'error',
+                  }}
+                  role={feedback().kind === 'error' ? 'alert' : 'status'}
                >
-                  {`ERROR: ${error()}`}
+                  {feedback().message}
                </div>
             )}
          </Show>
@@ -326,7 +373,10 @@ export function ChecksPanel() {
                               >
                                  <div class={checkControlsStyles['checks__control-title-row']}>
                                     <div class={checkControlsStyles['checks__control-heading']}>
-                                       <h3 id={`checks__control-title-${definition.id}`}>
+                                       <h3
+                                          id={`checks__control-title-${definition.id}`}
+                                          tabIndex={-1}
+                                       >
                                           {definition.title}
                                        </h3>
                                        <Show when={app.activeCheckCategory() === 'all'}>
@@ -403,12 +453,16 @@ export function ChecksPanel() {
                                  type="button"
                                  aria-label={section.refresh}
                                  title={section.refresh}
+                                 disabled={workerUnavailable()}
                                  onClick={() => run(section.scope)}
                               >
                                  <Icon name="refresh" />
                               </button>
                            </div>
-                           <OutputBox general={section.scope === 'general'} />
+                           <OutputBox
+                              general={section.scope === 'general'}
+                              onNavigateToCheck={navigateToCheck}
+                           />
                         </section>
                      )}
                   </For>
@@ -426,7 +480,7 @@ export function ChecksPanel() {
                            value={exporting() ? 'Exporting…' : 'Selected'}
                            aria-label="Export selected results to Official Editor bookmark"
                            aria-busy={exporting()}
-                           disabled={exporting() || !selectedBeatmap(app)}
+                           disabled={workerUnavailable() || exporting() || !selectedBeatmap(app)}
                            onClick={exportBookmarks}
                         />
                      </div>
@@ -449,6 +503,108 @@ export function ChecksPanel() {
                            be playable without resolving every result. Use each result to identify
                            possible problems.
                         </p>
+                        <Show
+                           when={
+                              app.checkPreset() === 'ScoreSaber' ||
+                              app.checkPreset() === 'BeatLeader'
+                           }
+                        >
+                           <p>
+                              Ranking also requires manual review of timing, readability, metadata
+                              and other criteria.{' '}
+                              <GuidanceLink
+                                 href={
+                                    app.checkPreset() === 'ScoreSaber'
+                                       ? 'https://wiki.scoresaber.com/ranking/criteria'
+                                       : 'https://beatleader.wiki/en/ranking/rules/criteria'
+                                 }
+                              >
+                                 Review the criteria
+                              </GuidanceLink>
+                              .
+                           </p>
+                        </Show>
+                        <Show
+                           when={
+                              checkEnabled('wallVisibility') &&
+                              (statCount('obstacles') > 0 ||
+                                 (statCount('bombs') > 0 &&
+                                    statCount('bombs') + statCount('notes') + statCount('chains') >
+                                       1))
+                           }
+                        >
+                           <p>
+                              Review wall and bomb visibility in game; grid overlap cannot establish
+                              viewpoint or occlusion. See the{' '}
+                              <GuidanceLink href="https://wiki.scoresaber.com/ranking/criteria/mapping-criteria#2-patterns">
+                                 ScoreSaber wall rules
+                              </GuidanceLink>{' '}
+                              or{' '}
+                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
+                                 BeatLeader visibility rules
+                              </GuidanceLink>
+                              .
+                           </p>
+                        </Show>
+                        <Show
+                           when={
+                              checkEnabled('difficultyLabel') &&
+                              app.checkParameters().difficultyLabel?.rules === 'beatleader'
+                           }
+                        >
+                           <p>
+                              Check difficulty labels in game: at most {labelLineLimit()}{' '}
+                              {labelLineLimit() === 1 ? 'line' : 'lines'} per label, without
+                              overlap. Verify increasing star order with at most 0.5 stars of
+                              leniency.{' '}
+                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#h-difficulties">
+                                 BeatLeader difficulty criteria
+                              </GuidanceLink>
+                              .
+                           </p>
+                        </Show>
+                        <Show
+                           when={
+                              checkEnabled('visionBlock') &&
+                              app.checkParameters().visionBlock?.specific === 'beatleader'
+                           }
+                        >
+                           <p>
+                              BeatLeader visibility candidates are heuristic; pass and tech ratings
+                              and exceptions require review in game or with ArcViewer.{' '}
+                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
+                                 BeatLeader visibility rules
+                              </GuidanceLink>
+                              .
+                           </p>
+                        </Show>
+                        <Show
+                           when={
+                              checkEnabled('improperChain') &&
+                              app.checkParameters().improperChain?.BeatLeader === true &&
+                              statCount('chains') > 0
+                           }
+                        >
+                           <p>
+                              Review BeatLeader chain density and section-relative duration: confirm
+                              at least 12.5% links versus empty space and a duration no more than
+                              twice the section’s average effective slider duration.
+                           </p>
+                        </Show>
+                        <Show
+                           when={
+                              checkEnabled('vnjs') &&
+                              app.checkParameters().vnjs?.reviewGameplay === true &&
+                              statCount('njsEvents') > 0
+                           }
+                        >
+                           <p>
+                              Review variable NJS in game: check speed during easing, base NJS use
+                              in interactable sections, and that future objects stay outside the{' '}
+                              {app.checkParameters().vnjs?.rules === 'beatleader' ? '1.5 m ' : ''}
+                              hittable range.
+                           </p>
+                        </Show>
                      </div>
                   </aside>
                </section>

@@ -7,6 +7,8 @@ export interface IOutroParams extends IJsonObject {
    readonly enabled: boolean;
    min: number;
    max: number;
+   minimumInclusive: boolean;
+   checkMaximum: boolean;
 }
 
 export const outroDefinition = defineCheck<IOutroParams>({
@@ -14,7 +16,7 @@ export const outroDefinition = defineCheck<IOutroParams>({
    category: 'other',
    title: 'Quick Outro',
    description: 'Check for last interactive or light event before end.',
-   defaults: { enabled: true, min: 2, max: 15 },
+   defaults: { enabled: true, min: 2, max: 15, minimumInclusive: false, checkMaximum: true },
    controls: [
       controlGroup(
          toggleControl('enabled', 'Quick Outro (s): ', {
@@ -37,5 +39,7 @@ export const outroDefinition = defineCheck<IOutroParams>({
             decimals: 3,
          }),
       ),
+      toggleControl('minimumInclusive', 'Allow exactly the minimum outro'),
+      toggleControl('checkMaximum', 'Check maximum empty outro'),
    ],
 });

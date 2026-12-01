@@ -26,8 +26,8 @@
     },
     {
       "beat" : 18,
-      "label" : "4",
-      "text" : "4"
+      "label" : "Neutral arc on dot",
+      "text" : "Neutral arc on dot"
     },
     {
       "beat" : 21,
@@ -91,8 +91,8 @@
     },
     {
       "beat" : 58,
-      "label" : "4",
-      "text" : "4"
+      "label" : "Neutral arc on dot",
+      "text" : "Neutral arc on dot"
     }
   ]
 }
