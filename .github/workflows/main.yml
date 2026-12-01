@@ -13,9 +13,17 @@ jobs:
 
       - name: Setup Node
         uses: actions/setup-node@v6
+        with:
+          node-version: 22.23.4
 
       - name: Install dependencies
         uses: bahmutov/npm-install@v1
+
+      - name: Check types
+        run: npm run check
+
+      - name: Run tests
+        run: npm test -- --run
 
       - name: Build project
         run: npm run build
