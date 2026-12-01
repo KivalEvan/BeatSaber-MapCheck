@@ -81,7 +81,7 @@ it.each([3, 4] as const)(
 
       for (const sorting of [false, true]) {
          const parse = { sorting, dataCheck: false, dataError: true };
-         const [map] = await Promise.all(extractBeatmaps(info, zip, '', parse, audioInfo));
+         const [map] = await extractBeatmaps(info, zip, { parse, audioInfo });
          expect(map).not.toBeNull();
          const { difficulty, lightshow } = map!.data;
          const sourceOrder = [0, 1, 2, 3];

@@ -170,39 +170,3 @@ it.each(['zip', 'bsl'])(
       }
    },
 );
-
-it.each([
-   [0, null, null],
-   [-1, null, null],
-   [1.5, null, 1.5],
-   [2, 3, 3],
-] as const)(
-   'prepares duration from Info %s and AudioData %s',
-   async (declared, timing, expected) => {
-      const settings = {
-         load: { audio: false, cover: false, contributor: false },
-         parse: { sorting: false, dataCheck: false, dataError: false },
-         facts: { aprilFooled: 0 },
-      };
-      const prepareAnalysis = vi.fn(async () => {});
-      const coordinator = new LoadCoordinator({ getSettings: () => settings, prepareAnalysis });
-      try {
-         worker.load.mockResolvedValueOnce({
-            info: createInfo({ audio: { bpm: 120, duration: declared } }),
-            beatmaps: [],
-            contributors: [],
-            nested: false,
-            audioInfo: timing === null ? null : { duration: timing, bpm: [] },
-         });
-         const result = await coordinator.load({
-            kind: 'arrayBuffer',
-            archive: new ArrayBuffer(0),
-         });
-         expect(result?.metadata.duration).toBe(expected);
-         expect(prepareAnalysis).toHaveBeenCalledExactlyOnceWith(result, expect.anything());
-      } finally {
-         coordinator.dispose();
-         worker.load.mockReset();
-      }
-   },
-);

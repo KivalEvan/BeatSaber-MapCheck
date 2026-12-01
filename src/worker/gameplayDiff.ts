@@ -1,6 +1,7 @@
 import type { wrapper } from 'bsmap';
 import type { JsonValue } from '../types/checks/contracts.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
+import { ARCHIVE_LIMITS } from '../beatmap/loading/resourceLimits.ts';
 import type {
    GameplayChangeStatus,
    GameplayObjectKind,
@@ -23,19 +24,21 @@ type GameplayObjects = {
    njs: wrapper.IWrapNJSEvent;
 };
 
-function canonicalJson(value: unknown): JsonValue {
+function canonicalJson(value: unknown, depth: number): JsonValue {
    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-   if (Array.isArray(value))
-      return value.map((item) => (item === undefined ? null : canonicalJson(item)));
    if (typeof value !== 'object') return null;
+   if (depth >= ARCHIVE_LIMITS.jsonNesting)
+      throw new Error('Cannot compare gameplay with deeply nested object custom data.');
+   if (Array.isArray(value)) return value.map((item) => canonicalJson(item, depth + 1));
 
    const result = Object.create(null) as Record<string, JsonValue>;
    const keys = Object.keys(value);
    if (keys.length > 1) keys.sort();
    for (const key of keys) {
       const item = (value as Record<string, unknown>)[key];
-      if (item !== undefined && typeof item !== 'function') result[key] = canonicalJson(item);
+      if (item !== undefined && typeof item !== 'function')
+         result[key] = canonicalJson(item, depth + 1);
    }
    return result;
 }
@@ -83,7 +86,7 @@ function appendObjects<K extends GameplayObjectKind>(
       for (const fieldIndex of canonicalIndices) {
          const item = values[fieldIndex];
          if (item !== undefined && typeof item !== 'function')
-            fields[fieldKeys[fieldIndex]] = canonicalJson(item);
+            fields[fieldKeys[fieldIndex]] = canonicalJson(item, 1);
       }
       target.push({
          kind,
@@ -111,21 +114,34 @@ export function createGameplaySnapshot(
    return { loadId, selection: { ...selection }, objects };
 }
 
-function identity(entry: IGameplaySnapshotEntry): string {
-   return JSON.stringify([entry.kind, entry.beat, entry.fields]);
+function njsSequence(snapshot: IGameplaySnapshot): ReadonlyMap<IGameplaySnapshotEntry, number> {
+   const sequence = new Map<IGameplaySnapshotEntry, number>();
+   const beatCounts = new Map<number, number>();
+   for (const entry of snapshot.objects) {
+      if (entry.kind !== 'njs') continue;
+      const count = beatCounts.get(entry.beat) ?? 0;
+      sequence.set(entry, count);
+      beatCounts.set(entry.beat, count + 1);
+   }
+   return sequence;
 }
 
-function beatIdentity(entry: IGameplaySnapshotEntry): string {
-   return JSON.stringify([entry.kind, entry.beat]);
+function identity(entry: IGameplaySnapshotEntry, ordinal: number | undefined): string {
+   return JSON.stringify([entry.kind, entry.beat, ordinal, entry.fields]);
+}
+
+function beatIdentity(entry: IGameplaySnapshotEntry, ordinal: number | undefined): string {
+   return JSON.stringify([entry.kind, entry.beat, ordinal]);
 }
 
 function uniqueEntriesByBeat(
    entries: readonly IGameplaySnapshotEntry[],
+   sequence: ReadonlyMap<IGameplaySnapshotEntry, number>,
 ): ReadonlyMap<string, IGameplaySnapshotEntry | null> {
    // A null entry marks a key with several unmatched objects.
    const unique = new Map<string, IGameplaySnapshotEntry | null>();
    for (const entry of entries) {
-      const key = beatIdentity(entry);
+      const key = beatIdentity(entry, sequence.get(entry));
       unique.set(key, unique.has(key) ? null : entry);
    }
    return unique;
@@ -192,13 +208,17 @@ function detailBeatCutoff(groups: ReadonlyMap<number, unknown>): number {
 
 /**
  * Compares normalized gameplay snapshots. Exact duplicates are consumed as a multiset before
- * unambiguous same-kind, same-beat pairs are classified as modifications. Detail records are
+ * unambiguous same-kind, same-beat pairs are classified as modifications. Same-beat NJS writes
+ * are matched by sequence position because later writes can change the effective target.
+ * Detail records are
  * capped after deterministic chronological ordering; counts always cover the complete diff.
  */
 export function compareGameplaySnapshots(
    beforeSnapshot: IGameplaySnapshot,
    afterSnapshot: IGameplaySnapshot,
 ): IGameplayDiff {
+   const beforeSequence = njsSequence(beforeSnapshot);
+   const afterSequence = njsSequence(afterSnapshot);
    // Equal numeric beats always share a slot. Hash collisions only cause extra comparisons.
    const beatSlots = new Uint8Array(8192);
    const afterSlot = 1;
@@ -223,7 +243,7 @@ export function compareGameplaySnapshots(
          if (afterBeatsAreNumeric && (beatSlots[slot] & afterSlot) === 0) return;
          beatSlots[slot] |= beforeSlot;
       } else beforeBeatsAreNumeric = false;
-      const key = identity(entry);
+      const key = identity(entry, beforeSequence.get(entry));
       previous[index] = latestByIdentity.get(key) ?? noPreviousMatch;
       latestByIdentity.set(key, index);
    });
@@ -240,7 +260,7 @@ export function compareGameplaySnapshots(
          afterRemaining.push(entry);
          continue;
       }
-      const key = identity(entry);
+      const key = identity(entry, afterSequence.get(entry));
       const beforeIndex = latestByIdentity.get(key) ?? noPreviousMatch;
       if (beforeIndex === noPreviousMatch) afterRemaining.push(entry);
       else {
@@ -251,8 +271,8 @@ export function compareGameplaySnapshots(
    }
    const beforeRemaining = beforeSnapshot.objects.filter((_, index) => previous[index] !== matched);
 
-   const beforeByBeat = uniqueEntriesByBeat(beforeRemaining);
-   const afterByBeat = uniqueEntriesByBeat(afterRemaining);
+   const beforeByBeat = uniqueEntriesByBeat(beforeRemaining, beforeSequence);
+   const afterByBeat = uniqueEntriesByBeat(afterRemaining, afterSequence);
    const modifiedAfter = new Set<IGameplaySnapshotEntry>();
    const modificationPairs = new Map<IGameplaySnapshotEntry, IGameplaySnapshotEntry>();
    for (const [key, oldEntry] of beforeByBeat) {

@@ -22,6 +22,7 @@ export interface IInformationSummaryValue {
 }
 
 export interface IInformationRequest {
+   readonly loadId: string;
    readonly characteristic: string;
    readonly difficulty: string;
    readonly rounding: number;

@@ -10,6 +10,7 @@ import {
 } from 'bsmap';
 import { expect, expectTypeOf, it } from 'vitest';
 import { createBeatmapContainer } from '../../src/beatmap/loading/beatmap';
+import { PREPARATION_LIMITS } from '../../src/beatmap/loading/resourceLimits';
 import { ObjectContainerType } from '../../src/beatmap/container';
 import {
    PrecalculateKey as Key,
@@ -266,6 +267,49 @@ it('associates arc endpoints without changing unsorted note order or identity', 
    expect(endpoints[Key.HEAD_NOTES][1]).toBe(duplicateHead);
    expect(endpoints[Key.TAIL_NOTES]).toHaveLength(1);
    expect(endpoints[Key.TAIL_NOTES][0]).toBe(tail);
+});
+
+it('provides ordered, supported notes to swing analysis without changing source order or identity', () => {
+   const map = createBeatmap({ version: 3 });
+   const late = createColorNote({ time: 6, color: 1 });
+   const invalid = createColorNote({ time: 3, color: -1 });
+   const early = createColorNote({ time: 2, color: 1 });
+   map.difficulty.colorNotes = [late, invalid, early];
+   const container = createBeatmapContainer({
+      info: createInfo({ audio: { bpm: 120 } }),
+      infoBeatmap: createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert' }),
+      beatmap: map,
+      version: 3,
+   });
+   expect(container.data.difficulty.colorNotes).toEqual([late, invalid, early]);
+   expect(container.orderedDifficulty.colorNotes[0]).toBe(early);
+   expect(container.orderedDifficulty.colorNotes[1]).toBe(late);
+   expect(container.swingAnalysis.container.flatMap((swing) => swing.data)).toEqual([early, late]);
+   expect(container.playableRange).toEqual({ first: 1, last: 3 });
+});
+
+it('bounds generated chain links and dense swing bins before allocating them', () => {
+   const info = createInfo({ audio: { bpm: 120 } });
+   const infoBeatmap = createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert' });
+   const excessiveChain = createBeatmap({ version: 3 });
+   excessiveChain.difficulty.chains = [
+      createChain({
+         time: 1,
+         tailTime: 2,
+         sliceCount: PREPARATION_LIMITS.chainLinks + 2,
+         color: 0,
+      }),
+   ];
+   expect(() =>
+      createBeatmapContainer({ info, infoBeatmap, beatmap: excessiveChain, version: 3 }),
+   ).toThrow('Chain expansion exceeds');
+   const excessiveTime = createBeatmap({ version: 3 });
+   excessiveTime.difficulty.colorNotes = [
+      createColorNote({ time: PREPARATION_LIMITS.swingSeconds * 2, color: 0 }),
+   ];
+   expect(() =>
+      createBeatmapContainer({ info, infoBeatmap, beatmap: excessiveTime, version: 3 }),
+   ).toThrow('Swing analysis exceeds');
 });
 
 it('associates earlier arc endpoints after preparing a later arc without reordering arcs', () => {

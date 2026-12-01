@@ -1,9 +1,13 @@
 import { SettingsSection } from './SettingsControls.tsx';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import panelStatusStyles from '../../components/PanelStatus.module.scss';
-import { Show, createSignal, onMount } from 'solid-js';
+import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { pwaInstallState, requestPwaInstall, type PwaInstallState } from '../../pwaInstall.ts';
-import { isOfflinePrepared, prepareOfflineAssets } from '../../../core/pwa/offline.ts';
+import {
+   canPrepareOfflineAssets,
+   prepareOfflineAssets,
+   watchOfflineReadiness,
+} from '../../../core/pwa/offline.ts';
 import settingsPanelStyles from './SettingsPanel.module.scss';
 
 type OfflineState = 'checking' | 'available' | 'preparing' | 'ready' | 'unavailable';
@@ -33,11 +37,17 @@ export function OfflineSection() {
    const [installError, setInstallError] = createSignal<string | null>(null);
 
    onMount(() => {
-      if (!import.meta.env.PROD || !('serviceWorker' in navigator)) {
+      if (!canPrepareOfflineAssets()) {
          setState('unavailable');
          return;
       }
-      void isOfflinePrepared().then((prepared) => setState(prepared ? 'ready' : 'available'));
+      onCleanup(
+         watchOfflineReadiness((prepared) => {
+            if (state() === 'preparing') return;
+            setState(prepared ? 'ready' : 'available');
+            if (prepared) setError(null);
+         }),
+      );
    });
 
    const prepare = () => {

@@ -16,9 +16,9 @@ type NoteDistribution = {
    color: INoteDistribution['color'];
    total: number;
    positions: number[][];
-   rows: number[];
-   lanes: number[];
+   outsideGrid: number;
    angles: number[];
+   unknownAngles: number;
 };
 
 export function buildNoteDistributions(
@@ -35,18 +35,24 @@ export function buildNoteDistributions(
          color: distributionColors[colorIndex],
          total: 0,
          positions: Array.from({ length: 3 }, () => [0, 0, 0, 0]),
-         rows: [0, 0, 0],
-         lanes: [0, 0, 0, 0],
+         outsideGrid: 0,
          angles: Array<number>(9).fill(0),
+         unknownAngles: 0,
       });
       group.total++;
       const { posX, posY } = data;
-      const validLane = Number.isInteger(posX) && posX >= 0 && posX < 4;
-      const validRow = Number.isInteger(posY) && posY >= 0 && posY < 3;
-      // Each axis total includes objects with a valid coordinate on that axis.
-      if (validLane) group.lanes[posX]++;
-      if (validRow) group.rows[posY]++;
-      if (validLane && validRow) group.positions[posY][posX]++;
+      if (
+         Number.isInteger(posX) &&
+         Number.isInteger(posY) &&
+         posX >= 0 &&
+         posX < 4 &&
+         posY >= 0 &&
+         posY < 3
+      ) {
+         group.positions[posY][posX]++;
+      } else {
+         group.outsideGrid++;
+      }
       if (type === ObjectContainerType.BOMB) continue;
       if ('direction' in data && data.direction === NoteDirection.ANY) {
          group.angles[NoteDirection.ANY]++;
@@ -54,8 +60,7 @@ export function buildNoteDistributions(
       }
       const angle = Math.round(Number(precalculated(data)[PrecalculateKey.ANGLE]) / 45);
       if (Number.isFinite(angle)) group.angles[((angle % 8) + 8) % 8]++;
-      else if (angle === Infinity) group.angles[7]++;
-      else if (angle === -Infinity) group.angles[0]++;
+      else group.unknownAngles++;
    }
    return groups.filter((group) => group !== undefined);
 }

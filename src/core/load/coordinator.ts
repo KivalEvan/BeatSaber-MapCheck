@@ -4,10 +4,10 @@ import type {
    ILoadedMap,
    ILoadedMapMetadata,
    LoadSession,
-   ILoadSettingsSnapshot,
    MapSource,
    IStagedMedia,
 } from './contracts.ts';
+import type { IMapPreparationOptions } from '../../beatmap/loading/prepare.ts';
 import type { IPreparedMapDto } from '../../worker/protocol.ts';
 import { MediaResource } from './mediaResources.ts';
 import { resolveMapSource, type MapSourceResolver } from './sourceResolver.ts';
@@ -27,7 +27,7 @@ export interface IInitialAnalysisContext {
 }
 
 export interface ILoadCoordinatorDependencies {
-   readonly getSettings: () => ILoadSettingsSnapshot;
+   readonly getSettings: () => IMapPreparationOptions;
    readonly resolveSource?: MapSourceResolver;
    readonly workerClient?: MapWorkerClient;
    readonly prepareAnalysis?: (map: ILoadedMap, context: IInitialAnalysisContext) => Promise<void>;
@@ -37,6 +37,7 @@ interface IActiveLoad {
    readonly controller: AbortController;
    readonly media: MediaResource;
    highWater: number;
+   workerError?: Error;
 }
 
 const PROGRESS_RANGES = {
@@ -72,18 +73,17 @@ function toAppError(error: unknown): IAppError {
    return { name: 'Error', message: String(error) };
 }
 
-function copySettings(settings: ILoadSettingsSnapshot): ILoadSettingsSnapshot {
+function copySettings(settings: IMapPreparationOptions): IMapPreparationOptions {
    return {
       load: { ...settings.load },
       parse: { ...settings.parse },
-      facts: { ...settings.facts },
    };
 }
 
 function createMetadata(
    prepared: IPreparedMapDto,
    duration: number | null,
-   loadSettings: ILoadSettingsSnapshot,
+   loadSettings: IMapPreparationOptions,
    source: { readonly mapLink?: string; readonly mapId?: string },
    contributors: ILoadedMapMetadata['contributors'],
 ): ILoadedMapMetadata {
@@ -111,6 +111,7 @@ function createMetadata(
       beatmaps: prepared.beatmaps,
       contributors,
       nested: prepared.nested,
+      ...(prepared.warnings?.length ? { warnings: prepared.warnings } : {}),
       audioInfo: prepared.audioInfo,
       duration,
       loadSettings,
@@ -126,10 +127,20 @@ export class LoadCoordinator {
    private readonly listeners = new Set<LoadCoordinatorListener>();
    private readonly resolveSource: MapSourceResolver;
    private readonly workerClient: MapWorkerClient;
+   private readonly unsubscribeWorkerLoss: () => void;
 
    constructor(private readonly dependencies: ILoadCoordinatorDependencies) {
       this.resolveSource = dependencies.resolveSource ?? resolveMapSource;
       this.workerClient = dependencies.workerClient ?? new MapWorkerClient();
+      this.unsubscribeWorkerLoss = this.workerClient.subscribeToWorkerLoss((id, error) => {
+         const current = this.session;
+         if (current.kind === 'loading' && current.id === id && this.active) {
+            this.active.workerError = error;
+         } else if (current.kind === 'ready' && current.id === id) {
+            this.session = { ...current, workerError: toAppError(error) };
+            this.publish();
+         }
+      });
    }
 
    snapshot(): ILoadCoordinatorEvent {
@@ -205,10 +216,7 @@ export class LoadCoordinator {
             ...(resolved.mapLink === undefined ? {} : { mapLink: resolved.mapLink }),
             ...(resolved.mapId === undefined ? {} : { mapId: resolved.mapId }),
          };
-         const declaredDuration = prepared.info.audio.duration;
-         const initialDuration =
-            prepared.audioInfo?.duration ??
-            (Number.isFinite(declaredDuration) && declaredDuration > 0 ? declaredDuration : null);
+         const initialDuration = prepared.duration;
          const baseMetadata = createMetadata(
             prepared,
             initialDuration,
@@ -270,6 +278,7 @@ export class LoadCoordinator {
 
    dispose(): void {
       this.clearLoadState();
+      this.unsubscribeWorkerLoss();
       this.listeners.clear();
    }
 
@@ -295,6 +304,7 @@ export class LoadCoordinator {
    private requireCurrent(active: IActiveLoad): void {
       if (!this.isCurrent(active))
          throw new DOMException('The operation was aborted.', 'AbortError');
+      if (active.workerError) throw active.workerError;
    }
 
    private updateLoading(

@@ -317,7 +317,7 @@ it.each([60, 120, 240])(
          [{ obstacles: [{ ...wall, x: 1, w: 1 }] }, 2],
       ];
       for (const [objects, first] of starts) {
-         const { info, beatmap } = prepare(
+         const { beatmap } = prepare(
             {
                version: '3.0.0',
                colorNotes: [
@@ -328,11 +328,7 @@ it.each([60, 120, 240])(
             },
             bpm,
          );
-         const stats = buildStatsValues(
-            { info, beatmaps: [beatmap], nested: false, contributors: [], audioInfo: null },
-            beatmap,
-            37,
-         );
+         const stats = buildStatsValues(beatmap, 37);
          expect(beatmap.swingAnalysis.total.total).toBe(2);
          expect(beatmap.swingAnalysis.total.perSecond, JSON.stringify(objects)).toBeCloseTo(
             2 / (20 - first),

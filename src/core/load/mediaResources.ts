@@ -41,8 +41,9 @@ export class MediaResource {
       this.cover = undefined;
       this.publish();
       const dimensions = await this.decodeCover(this.coverUrl, signal);
-      if (this.disposed || signal.aborted || dimensions === undefined) return;
-      this.cover = Object.freeze(dimensions);
+      if (this.disposed || signal.aborted) return;
+      if (dimensions === undefined) this.revokeCoverUrl();
+      else this.cover = Object.freeze(dimensions);
       this.publish();
    }
 

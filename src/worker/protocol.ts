@@ -3,8 +3,12 @@ import type { IBeatmapAudio, IBeatmapContainer } from '../beatmap/container.ts';
 import type { EventBoxCollection } from '../beatmap/eventBoxGroups.ts';
 import type { IContributorImage } from '../beatmap/contributor.ts';
 import type { IImageData } from '../beatmap/image.ts';
+import type {
+   IMapPreparationOptions,
+   IMapPreparationProgress,
+   IPreparedMap,
+} from '../beatmap/loading/prepare.ts';
 import type { IInformationData, IInformationRequest } from '../types/information.ts';
-import type { wrapper } from 'bsmap';
 import type { ITimeProcessorDto } from '../beatmap/timeProcessor.ts';
 import type {
    IGameplayDiff,
@@ -38,9 +42,17 @@ export interface INoteDistribution {
    readonly color?: 'red' | 'blue';
    readonly total: number;
    readonly positions: readonly (readonly number[])[];
-   readonly rows: readonly number[];
-   readonly lanes: readonly number[];
+   readonly outsideGrid: number;
    readonly angles: readonly number[];
+   readonly unknownAngles: number;
+}
+
+export interface IBeatmapCounts {
+   readonly notes: number;
+   readonly bombs: number;
+   readonly chains: number;
+   readonly obstacles: number;
+   readonly njsEvents: number;
 }
 
 export interface IBeatmapDto {
@@ -49,33 +61,16 @@ export interface IBeatmapDto {
    readonly noteDistributions: readonly INoteDistribution[];
    readonly stats: IBeatmapDisplayStatsDto;
    readonly statsValues: Readonly<Record<string, string>>;
-   readonly statsNoteCount: number;
+   readonly counts: IBeatmapCounts;
    readonly eventNames: Readonly<Record<string, string | undefined>>;
    readonly eventGroupNames: Readonly<Record<string, string | undefined>>;
    readonly statsExtensions: IStatsExtensionsDto;
 }
 
-export interface IMapParseOptions {
-   sorting: boolean;
-   dataCheck: boolean;
-   dataError: boolean;
-   /** Enables ZIP CRC verification and JSON value/nesting scans. Defaults to false. */
-   archiveSafetyChecks?: boolean;
-}
-
-export interface IWorkerLoadOptions {
-   audio: boolean;
-   cover: boolean;
-   contributor: boolean;
-}
-
 export interface IMapWorkerLoadRequest extends IWorkerMessage<'load'> {
    loadId: string;
    archive: ArrayBuffer;
-   options: {
-      load: IWorkerLoadOptions;
-      parse: IMapParseOptions;
-   };
+   options: IMapPreparationOptions;
 }
 
 export type IMapWorkerInformationRequest = Readonly<IWorkerMessage<'information'>> &
@@ -96,16 +91,6 @@ export type IMapWorkerRequest =
    | IMapWorkerGameplaySnapshotRequest
    | IMapWorkerGameplayDiffRequest;
 
-export interface IPreparedMap {
-   info: wrapper.IWrapInfo;
-   serializedInfoVersion?: string;
-   beatmaps: IBeatmapContainer[];
-   nested: boolean;
-   contributors: IContributorImage[];
-   cover?: IImageData;
-   audioInfo: IBeatmapAudio | null;
-}
-
 export interface IPreparedMapDto {
    readonly info: IPreparedMap['info'];
    readonly beatmaps: readonly IBeatmapDto[];
@@ -113,14 +98,11 @@ export interface IPreparedMapDto {
    readonly contributors: readonly IContributorImage[];
    readonly cover?: IImageData;
    readonly audioInfo: IBeatmapAudio | null;
+   readonly duration: number | null;
+   readonly warnings?: readonly string[];
 }
 
-export interface IMapWorkerProgress extends IWorkerMessage<'progress'> {
-   completed: number;
-   total: number;
-   percentage: number;
-   status: string;
-}
+export type IMapWorkerProgress = IWorkerMessage<'progress'> & IMapPreparationProgress;
 
 export interface IMapWorkerPrepared extends IWorkerMessage<'prepared'> {
    data: IPreparedMapDto;

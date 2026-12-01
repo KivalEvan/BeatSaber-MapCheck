@@ -1,19 +1,21 @@
 import { getLogger, loadInfo, wrapper } from 'bsmap';
-import type { IMapParseOptions } from '../../worker/protocol.ts';
-import type { IMapArchive } from './archive.ts';
-import { DEFAULT_MAP_PARSE_OPTIONS, checkedSchemaOptions } from './schemaCheck.ts';
+import { INFO_FILE_NAMES, type IMapArchive } from './archive.ts';
+import {
+   DEFAULT_MAP_PARSE_OPTIONS,
+   checkedSchemaOptions,
+   type IMapParseOptions,
+} from './schemaCheck.ts';
 
 function tag(name: string) {
    return ['load', name];
 }
 
 function infoFileAt(zip: IMapArchive, path: string) {
-   return (
-      zip.file(path + 'Info.dat') ||
-      zip.file(path + 'info.dat') ||
-      zip.file(path + 'Info.json') ||
-      zip.file(path + 'info.json')
-   );
+   for (const filename of INFO_FILE_NAMES) {
+      const file = zip.file(path + filename);
+      if (file) return file;
+   }
+   return undefined;
 }
 
 function serializedInfoVersion(serializedInfo: unknown): string | undefined {

@@ -38,6 +38,8 @@ export interface IAnalysisCheck {
    readonly id: string;
    readonly target: CheckContext['target'];
    readonly executor: ICheckExecutor<IJsonObject>;
+   /** Difficulty outcomes may be reused only when independent of per-entry metadata. */
+   readonly reuseByPreparedData?: true;
 }
 
 export interface IAnalysisRegistry {
@@ -76,11 +78,12 @@ function yieldToEventLoop(): Promise<void> {
 
 function validateContexts(request: IAnalysisRequest): void {
    if (!request.contexts.length) throw new Error('Analysis requires at least one check context.');
-   const firstRun = request.contexts[0].run;
+   const { run: firstRun, allDifficulties } = request.contexts[0];
+   const loadedDifficulties = new Set(allDifficulties);
+   if (loadedDifficulties.size !== allDifficulties.length)
+      throw new Error('Analysis contexts must not contain duplicate loaded difficulties.');
    let generalCount = 0;
    const difficultyEntries = new Set<CheckContext['allDifficulties'][number]>();
-   let sharedDifficulties: CheckContext['allDifficulties'] | undefined;
-   let loadedDifficulties: ReadonlySet<CheckContext['allDifficulties'][number]> | undefined;
    for (const context of request.contexts) {
       if (
          context.run.loadId !== firstRun.loadId ||
@@ -91,21 +94,15 @@ function validateContexts(request: IAnalysisRequest): void {
             'Analysis contexts must share the requested load, run, and scope metadata.',
          );
       }
-      const difficulties = context.allDifficulties;
-      // The worker shares one loaded list across all contexts for a request.
-      if (difficulties !== sharedDifficulties || !loadedDifficulties) {
-         const entries = new Set(difficulties);
-         if (entries.size !== difficulties.length)
+      if (context.allDifficulties !== allDifficulties) {
+         const loadedEntries = new Set(context.allDifficulties);
+         if (loadedEntries.size !== context.allDifficulties.length)
             throw new Error('Analysis contexts must not contain duplicate loaded difficulties.');
-         if (!loadedDifficulties) {
-            sharedDifficulties = difficulties;
-            loadedDifficulties = entries;
-         } else if (
-            loadedDifficulties.size !== entries.size ||
-            [...loadedDifficulties].some((difficulty) => !entries.has(difficulty))
-         ) {
+         if (
+            loadedEntries.size !== loadedDifficulties.size ||
+            [...loadedEntries].some((entry) => !loadedDifficulties.has(entry))
+         )
             throw new Error('Analysis contexts must use the same loaded difficulty set.');
-         }
       }
 
       if (context.target === 'general') {
@@ -134,7 +131,7 @@ function validateContexts(request: IAnalysisRequest): void {
       case 'all':
          if (generalCount !== 0 || difficultyEntries.size === 0)
             throw new Error('All analysis requires one or more unique difficulty contexts.');
-         if (!loadedDifficulties || difficultyEntries.size !== loadedDifficulties.size) {
+         if (difficultyEntries.size !== loadedDifficulties.size) {
             throw new Error('All analysis requires every loaded difficulty context.');
          }
          return;
@@ -142,7 +139,6 @@ function validateContexts(request: IAnalysisRequest): void {
          if (
             generalCount !== 1 ||
             difficultyEntries.size === 0 ||
-            !loadedDifficulties ||
             difficultyEntries.size !== loadedDifficulties.size
          )
             throw new Error(
@@ -399,7 +395,7 @@ export async function analyzeChecks(
          let outcome: ICheckOutcome | undefined;
          let outcomeCache: WeakMap<object, ICheckOutcome> | undefined;
          let difficultyData: object | undefined;
-         if (context.target === 'difficulty') {
+         if (check.reuseByPreparedData && context.target === 'difficulty') {
             difficultyData = context.beatmap.data;
             outcomeCache = difficultyOutcomes.get(check);
             if (!outcomeCache) {

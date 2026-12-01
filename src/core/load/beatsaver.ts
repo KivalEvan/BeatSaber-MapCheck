@@ -1,25 +1,56 @@
 import { requestMapJson } from './downloadArchive.ts';
 
-interface IBeatSaverMap {
-   readonly versions: readonly { readonly downloadURL: string; readonly hash: string }[];
+function mapVersions(response: unknown): readonly unknown[] {
+   if (
+      response &&
+      typeof response === 'object' &&
+      'versions' in response &&
+      Array.isArray(response.versions)
+   ) {
+      return response.versions;
+   }
+   throw new Error('BeatSaver returned an invalid map response.');
 }
 
-export async function fetchMapFromId(id: string, signal?: AbortSignal): Promise<string> {
-   const url = `https://api.beatsaver.com/maps/id/${id}`;
-   const json = await requestMapJson<IBeatSaverMap>(url, signal);
-   if (json?.versions.length) {
-      return json.versions[json.versions.length - 1].downloadURL;
+function downloadUrl(version: unknown): string {
+   if (
+      version &&
+      typeof version === 'object' &&
+      'downloadURL' in version &&
+      typeof version.downloadURL === 'string' &&
+      version.downloadURL.trim()
+   ) {
+      return version.downloadURL;
    }
    throw new Error('could not find map download link');
 }
 
-export async function fetchMapFromHash(hash: string, signal?: AbortSignal): Promise<string> {
-   const url = `https://api.beatsaver.com/maps/hash/${hash}`;
-   const json = await requestMapJson<IBeatSaverMap>(url, signal);
-   const normalized = hash.toLowerCase();
-   const version = json?.versions?.find(
-      (entry) => typeof entry?.hash === 'string' && entry.hash.toLowerCase() === normalized,
+export function isBeatSaverHash(input: string): boolean {
+   return /^[0-9a-f]{40}$/i.test(input);
+}
+
+export async function fetchMapFromId(id: string, signal?: AbortSignal): Promise<string> {
+   const response = await requestMapJson(
+      `https://api.beatsaver.com/maps/id/${id}`,
+      signal,
    );
-   if (version?.downloadURL) return version.downloadURL;
-   throw new Error('could not find map download link');
+   return downloadUrl(mapVersions(response).at(-1));
+}
+
+export async function fetchMapFromHash(hash: string, signal?: AbortSignal): Promise<string> {
+   const normalized = hash.trim().toLowerCase();
+   if (!isBeatSaverHash(normalized)) throw new Error('invalid hash');
+   const response = await requestMapJson(
+      `https://api.beatsaver.com/maps/hash/${normalized}`,
+      signal,
+   );
+   const version = mapVersions(response).find(
+      (value) =>
+         value &&
+         typeof value === 'object' &&
+         'hash' in value &&
+         typeof value.hash === 'string' &&
+         value.hash.toLowerCase() === normalized,
+   );
+   return downloadUrl(version);
 }

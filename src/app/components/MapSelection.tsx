@@ -108,8 +108,17 @@ export function MapSelection() {
    const characteristics = createMemo(() => [
       ...new Set(difficulties().map((difficulty) => difficulty.characteristic)),
    ]);
+   const customCharacteristics = createMemo(() => {
+      const entries = info()?.customData._characteristics;
+      return Array.isArray(entries)
+         ? entries.filter(
+              (entry) =>
+                 typeof entry?.characteristic === 'string' && typeof entry.label === 'string',
+           )
+         : [];
+   });
    const characteristicLabel = (characteristic: string) => {
-      const custom = info()?.customData._characteristics?.find(
+      const custom = customCharacteristics().find(
          (entry) => entry.characteristic === characteristic,
       );
       const name = CHARACTERISTIC_LABELS[characteristic] ?? characteristic;

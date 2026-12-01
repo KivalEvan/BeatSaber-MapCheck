@@ -49,9 +49,13 @@ export function StatsOverviewColumn() {
                   </StatsHeading>
                   <Value id="stats__table-settings-njs" colSpan={2} />
                </tr>
-               <StatsValueRow label="Min" id="stats__table-settings-njs-min" />
-               <StatsValueRow label="Max" id="stats__table-settings-njs-max" />
-               <StatsValueRow label="Events" id="stats__table-settings-njs-count" />
+               <StatsValueRow label="Min target" id="stats__table-settings-njs-min" />
+               <StatsValueRow label="Max target" id="stats__table-settings-njs-max" />
+               <StatsValueRow
+                  label="Events"
+                  id="stats__table-settings-njs-count"
+                  count="njsEvents"
+               />
                <StatsValueRows rows={jumpRows} labelSpan={2} colSpan={2} />
             </tbody>
          </StatsTable>

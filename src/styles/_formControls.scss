@@ -5,7 +5,7 @@
    border: 1px solid var(--shell-border);
    border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
    border-radius: 0;
-   background-color: var(--shell-surface-raised);
+   background-color: var(--shell-control-surface);
    clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
    font-family: var(--font-display);
    font-size: var(--type-input);
@@ -65,7 +65,7 @@
    border: 1px solid var(--shell-border);
    border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
    border-radius: 0.12rem;
-   background: var(--shell-surface-raised);
+   background: var(--shell-control-surface);
    clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
    cursor: pointer;
    appearance: none;
@@ -107,7 +107,7 @@
 
 @mixin switch-checked {
    border-color: var(--shell-accent);
-   background: var(--shell-surface-raised);
+   background: var(--shell-control-surface);
 
    &::before {
       right: auto;

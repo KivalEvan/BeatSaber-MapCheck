@@ -1,6 +1,7 @@
-import { createSignal, For, lazy, onCleanup, Show, Suspense } from 'solid-js';
+import { createSignal, ErrorBoundary, For, lazy, onCleanup, Show, Suspense } from 'solid-js';
 import buttonsStyles from './Buttons.module.scss';
 import panelStyles from './Panel.module.scss';
+import panelStatusStyles from './PanelStatus.module.scss';
 import tabsStyles from './Tabs.module.scss';
 import mainTabsStyles from './MainTabs.module.scss';
 import { useApp } from '../context.tsx';
@@ -41,34 +42,58 @@ const tabs = [
    { id: 'settings', label: 'Settings', icon: 'settings', component: SettingsPanel },
 ] as const;
 type Tab = (typeof tabs)[number];
+type TabNavigation =
+   | { readonly kind: 'idle' }
+   | { readonly kind: 'loading'; readonly tab: Tab }
+   | { readonly kind: 'failed'; readonly tab: Tab };
+
+const idleNavigation: TabNavigation = { kind: 'idle' };
+
+function PanelLoadFailure(props: { tab: Tab }) {
+   return (
+      <div
+         class={`${panelStyles.panel} ${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${mainTabsStyles['load-error']}`}
+         role="alert"
+      >
+         <p>Could not load {props.tab.label}.</p>
+         <p>Reload the application to try again. You will need to load your map again.</p>
+         <button
+            class={buttonsStyles['action-button']}
+            type="button"
+            onClick={() => window.location.reload()}
+         >
+            Reload application
+         </button>
+      </div>
+   );
+}
 
 export function MainTabs() {
    const app = useApp();
    const [loadedTabs, setLoadedTabs] = createSignal<ReadonlySet<MainTab>>(
       new Set([app.activeMainTab()]),
    );
-   const [pendingTab, setPendingTab] = createSignal<Tab | null>(null);
-   const [failedTab, setFailedTab] = createSignal<Tab | null>(null);
+   const [navigation, setNavigation] = createSignal<TabNavigation>(idleNavigation);
+   const navigationTab = (kind: 'loading' | 'failed') => {
+      const current = navigation();
+      return current.kind === kind ? current.tab : null;
+   };
    let navigationRequest = 0;
    onCleanup(() => navigationRequest++);
    const activateTab = async (tab: Tab) => {
       const request = ++navigationRequest;
-      setFailedTab(null);
-      setPendingTab(null);
+      setNavigation(idleNavigation);
       if (!loadedTabs().has(tab.id)) {
-         setPendingTab(tab);
+         setNavigation({ kind: 'loading', tab });
          try {
             await tab.component.preload();
          } catch {
-            if (request === navigationRequest) {
-               setPendingTab(null);
-               setFailedTab(tab);
-            }
+            if (request === navigationRequest) setNavigation({ kind: 'failed', tab });
             return;
          }
       }
       if (request !== navigationRequest) return;
-      setPendingTab(null);
+      setNavigation(idleNavigation);
       if (!loadedTabs().has(tab.id)) setLoadedTabs((loaded) => new Set([...loaded, tab.id]));
       app.setActiveMainTab(tab.id);
    };
@@ -103,28 +128,14 @@ export function MainTabs() {
                </div>
             </div>
          </nav>
-         <Show when={pendingTab()}>
+         <Show when={navigationTab('loading')}>
             {(tab) => (
                <div class="visually-hidden" role="status">
                   Loading {tab().label}…
                </div>
             )}
          </Show>
-         <Show when={failedTab()}>
-            {(tab) => (
-               <div class={panelStyles.panel} role="alert">
-                  <p>Could not load {tab().label}. You can continue using the current tab.</p>
-                  <p>Reload the application to try again. You will need to load your map again.</p>
-                  <button
-                     class={buttonsStyles['action-button']}
-                     type="button"
-                     onClick={() => window.location.reload()}
-                  >
-                     Reload application
-                  </button>
-               </div>
-            )}
-         </Show>
+         <Show when={navigationTab('failed')}>{(tab) => <PanelLoadFailure tab={tab()} />}</Show>
          <Show when={app.activeMainTab() !== 'compare'}>
             <MapSelection />
          </Show>
@@ -138,15 +149,22 @@ export function MainTabs() {
                   hidden={app.activeMainTab() !== tab.id}
                >
                   <Show when={loadedTabs().has(tab.id)}>
-                     <Suspense
-                        fallback={
-                           <div class="visually-hidden" role="status">
-                              Loading {tab.label}...
-                           </div>
-                        }
+                     <ErrorBoundary
+                        fallback={(error) => {
+                           console.error(`Could not load ${tab.label}.`, error);
+                           return <PanelLoadFailure tab={tab} />;
+                        }}
                      >
-                        <tab.component />
-                     </Suspense>
+                        <Suspense
+                           fallback={
+                              <div class="visually-hidden" role="status">
+                                 Loading {tab.label}...
+                              </div>
+                           }
+                        >
+                           <tab.component />
+                        </Suspense>
+                     </ErrorBoundary>
                   </Show>
                </div>
             )}

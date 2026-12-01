@@ -21,15 +21,16 @@ afterEach(() => {
    document.body.replaceChildren();
 });
 
-async function mountTabs() {
+async function mountTabs(options: { initialTab?: MainTab; deferInformation?: boolean } = {}) {
    // Each instance needs fresh lazy-module caches, including failed imports.
    vi.resetModules();
    const { createSignal } = await import('solid-js');
    const { render } = await import('solid-js/web');
-   const [activeMainTab, setActive] = createSignal<MainTab>('info');
+   const [activeMainTab, setActive] = createSignal<MainTab>(options.initialTab ?? 'info');
    const setActiveMainTab = vi.fn((tab: MainTab) => setActive(tab));
    const checks = deferred();
    const stats = deferred();
+   const information = deferred();
    const panel = (text: string) => () => {
       const element = document.createElement('p');
       element.textContent = text;
@@ -41,9 +42,10 @@ async function mountTabs() {
    vi.doMock('../../../src/app/components/MapSelection.tsx', () => ({
       MapSelection: () => null,
    }));
-   vi.doMock('../../../src/app/features/information/InformationPanel.tsx', () => ({
-      InformationPanel: panel('Information content'),
-   }));
+   vi.doMock('../../../src/app/features/information/InformationPanel.tsx', async () => {
+      if (options.deferInformation) await information.promise;
+      return { InformationPanel: panel('Information content') };
+   });
    vi.doMock('../../../src/app/features/checks/ChecksPanel.tsx', async () => {
       await checks.promise;
       return { ChecksPanel: panel('Checks content') };
@@ -61,11 +63,65 @@ async function mountTabs() {
    dispose = render(() => MainTabs(), host);
    const tab = (name: MainTab) => host.querySelector<HTMLButtonElement>(`#tabs__${name}`)!;
    const content = (name: MainTab) => host.querySelector<HTMLElement>(`#panel__${name}`)!;
-   await vi.waitFor(() => expect(content('info').textContent).toBe('Information content'));
-   return { host, tab, content, checks, stats, activeMainTab, setActiveMainTab };
+   if (!options.deferInformation && (options.initialTab ?? 'info') === 'info')
+      await vi.waitFor(() => expect(content('info').textContent).toBe('Information content'));
+   return { host, tab, content, checks, stats, information, activeMainTab, setActiveMainTab };
 }
 
 describe('MainTabs lazy navigation', () => {
+   it('offers reload recovery if the initial panel fails to load', async () => {
+      const view = await mountTabs({ deferInformation: true });
+      expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
+         'Loading Information',
+      );
+      view.tab('info').focus();
+      view.information.reject(new Error('Initial chunk unavailable'));
+      await vi.waitFor(() => {
+         expect(view.host.querySelector('[role="alert"]')?.textContent).toContain(
+            'Could not load Information',
+         );
+      });
+      const alert = view.host.querySelector('[role="alert"]')!;
+      const reload = alert.querySelector('button')!;
+      expect(reload.textContent).toBe('Reload application');
+      expect(document.activeElement).toBe(view.tab('info'));
+      reload.focus();
+      expect(document.activeElement).toBe(reload);
+      expect(view.tab('info').getAttribute('aria-selected')).toBe('true');
+      expect(view.host.querySelector('[role="status"]')).toBeNull();
+
+      view.tab('checks').click();
+      view.checks.resolve();
+      await vi.dynamicImportSettled();
+      expect(view.activeMainTab()).toBe('checks');
+      expect(view.content('checks').textContent).toBe('Checks content');
+      expect(view.content('info').hidden).toBe(true);
+
+      view.tab('info').click();
+      expect(view.content('info').hidden).toBe(false);
+      expect(view.content('info').querySelector('[role="alert"]')).toBe(alert);
+   });
+
+   it('recovers from a configured initial panel failure and allows another tab', async () => {
+      const view = await mountTabs({ initialTab: 'checks' });
+      expect(view.host.querySelector('[role="status"]')?.textContent).toContain('Loading Checks');
+      view.checks.reject(new Error('Initial Checks chunk unavailable'));
+      await vi.waitFor(() => {
+         expect(view.host.querySelector('[role="alert"]')?.textContent).toContain(
+            'Could not load Checks',
+         );
+      });
+      expect(view.tab('checks').getAttribute('aria-selected')).toBe('true');
+      expect(view.content('checks').querySelector('button')?.textContent).toBe(
+         'Reload application',
+      );
+
+      view.tab('info').click();
+      await vi.waitFor(() => expect(view.activeMainTab()).toBe('info'));
+      expect(view.content('info').textContent).toBe('Information content');
+      expect(view.content('checks').hidden).toBe(true);
+   });
+
    it.each([
       ['checks', 'Checks'],
       ['stats', 'Stats'],

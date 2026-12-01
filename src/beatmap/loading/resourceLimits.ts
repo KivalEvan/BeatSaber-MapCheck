@@ -16,6 +16,15 @@ export const ARCHIVE_LIMITS = {
    pathLength: 1024,
 } as const;
 
+export const PREPARATION_LIMITS = {
+   // Info aliases can outnumber ZIP members and each consumes an analysis context.
+   difficulties: ARCHIVE_LIMITS.entries,
+   // Generated links carry owned geometry and timing metadata, unlike the compact chain record.
+   chainLinks: 100_000,
+   // The swing analyzer allocates dense arrays with one entry per elapsed second.
+   swingSeconds: 24 * 60 * 60,
+} as const;
+
 export function assertArchiveSize(size: number): void {
    if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error('Map archive has an invalid size.');

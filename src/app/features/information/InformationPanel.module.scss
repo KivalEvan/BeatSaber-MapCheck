@@ -60,6 +60,7 @@
       font-size: var(--type-caption);
    }
 
+   &__summary-field .info__label::after,
    &__value-label::after,
    &__table-header-label::after {
       content: ':';

@@ -3,8 +3,6 @@ import {
    ColorSchemeRename,
    CustomColorRename,
    EnvironmentSchemeName,
-   getFirstInteractiveTime,
-   getLastInteractiveTime,
    minToHhmmss,
    round,
    secToMmss,
@@ -13,7 +11,7 @@ import {
 import { EnvironmentRename } from 'bsmap/environment';
 import * as renamer from 'bsmap/extensions/renamer';
 import { indexTimingForBatch } from '../beatmap/timingIndex.ts';
-import type { IPreparedMap } from './protocol.ts';
+import type { IPreparedMap } from '../beatmap/loading/prepare.ts';
 import type {
    IInformationData,
    IInformationRequest,
@@ -58,6 +56,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function recordList(value: unknown): Record<string, unknown>[] {
    return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function environmentLabel(name: string): string {
+   return Object.hasOwn(EnvironmentRename, name)
+      ? EnvironmentRename[name as keyof typeof EnvironmentRename]
+      : `Unknown (${name})`;
 }
 
 const strings = (input: unknown): string[] =>
@@ -165,20 +169,17 @@ export function createInformationSummary(prepared: IPreparedMap): IInformationSu
          [
             info.environmentBase.normal,
             info.environmentBase.allDirections,
-            ...info.difficulties.map((item) => info.environmentNames.at(item.environmentId)),
-         ].filter(Boolean),
+            ...info.difficulties.map((item) => info.environmentNames[item.environmentId]),
+         ].filter(
+            (value): value is NonNullable<typeof value> =>
+               typeof value === 'string' && value.length > 0,
+         ),
       ),
    ];
    const editor = info.customData._editors as Record<string, IEditor | string> | undefined;
    const last = typeof editor?._lastEditedBy === 'string' ? editor._lastEditedBy : null;
    const author = `${mappers.join(', ')}${lighters.length ? ` and lit by ${lighters.join(', ')}` : ''}`;
-   const environmentNames = environments
-      .map(
-         (environment) =>
-            EnvironmentRename[environment as keyof typeof EnvironmentRename] ??
-            `Unknown (${environment})`,
-      )
-      .join(', ');
+   const environmentNames = environments.map(environmentLabel).join(', ');
    const editorName = last
       ? `Last edited on ${last}${typeof editor?.[last] === 'object' && editor[last] ? ` v${editor[last].version ?? ''}` : ''}`
       : null;
@@ -203,7 +204,9 @@ export function createInformationSummary(prepared: IPreparedMap): IInformationSu
          summaryField('environment', 'Environment', environmentNames),
          summaryField('editor', 'Editor', editorName ?? ''),
       ].flatMap((field) => {
-         const values = field.values.filter((value) => value.value.trim() !== '');
+         const values = field.values.filter(
+            (value) => typeof value.value === 'string' && value.value.trim() !== '',
+         );
          return values.length ? [{ ...field, values }] : [];
       }),
    };
@@ -271,20 +274,22 @@ function createSelectedInformationRows(
       }
       return lastTime;
    };
-   const bookmarks = difficulty.bookmarks
-      ? difficulty.bookmarks.map((bookmark) => ({
-           time: bookmark.b,
-           name: bookmark.n,
-           color: bookmark.c,
-        }))
-      : (difficulty._bookmarks ?? []).map((bookmark) => ({
-           time: bookmark._time,
-           name: bookmark._name,
-           color: bookmark._color,
-        }));
-   const changes = time.change.map(
-      (change) => `${formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
-   );
+   const bookmarkValues: string[] = [];
+   const bookmarkColors: string[] = [];
+   const modernBookmarks = Array.isArray(difficulty.bookmarks);
+   for (const entry of recordList(modernBookmarks ? difficulty.bookmarks : difficulty._bookmarks)) {
+      const beat = modernBookmarks ? entry.b : entry._time;
+      const name = modernBookmarks ? entry.n : entry._name;
+      if (typeof beat !== 'number' || !Number.isFinite(beat) || typeof name !== 'string') continue;
+      bookmarkValues.push(`${formatBeat(beat)} -- ${name !== '' ? name : '**EMPTY NAME**'}`);
+      bookmarkColors.push(colorHex(modernBookmarks ? entry.c : entry._color) ?? '#333333ff');
+   }
+   const changes =
+      selected.rawVersion === 4
+         ? time.timescale.map((change) => `${formatBeat(change.time)} -- ${change.bpm}`)
+         : time.change.map(
+              (change) => `${formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
+           );
    const eventValues: string[] = [];
    const modernEvents = Array.isArray(difficulty.customEvents);
    for (const entry of recordList(
@@ -332,17 +337,9 @@ function createSelectedInformationRows(
    const modernPoints = difficulty.pointDefinitions;
    const colorScheme = prepared.info.colorSchemes[selected.info.colorSchemeId];
    const colors = namedColors(colorScheme, ColorSchemeRename);
-   const environment = prepared.info.environmentNames.at(selected.info.environmentId);
-   const inheritedCustomColors = customColors(custom, environment);
+   const inheritedCustomColors = customColors(custom, selected.environment);
    const timeSpent = difficulty.time ?? difficulty._time;
-   const firstBeat = getFirstInteractiveTime(selected.data);
-   const range =
-      firstBeat === Number.MAX_VALUE
-         ? null
-         : {
-              first: time.toRealTime(firstBeat),
-              last: time.toRealTime(getLastInteractiveTime(selected.data)),
-           };
+   const range = selected.playableRange;
    let playTime = 'N/A';
    if (range) {
       playTime = `${secToMmss(range.first)} to ${secToMmss(range.last)}`;
@@ -350,7 +347,7 @@ function createSelectedInformationRows(
          playTime += ` -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(request.duration)} ]`;
    }
    const points = Array.isArray(legacyPoints)
-      ? legacyPoints.flatMap((point) => pointDescription(point?._name, point?._points))
+      ? recordList(legacyPoints).flatMap((point) => pointDescription(point._name, point._points))
       : isRecord(modernPoints)
         ? Object.entries(modernPoints).flatMap(([name, point]) => pointDescription(name, point))
         : [];
@@ -362,13 +359,9 @@ function createSelectedInformationRows(
       ),
       informationRow('mappers', 'Mappers', selected.info.authors.mappers, paginated),
       informationRow('lighters', 'Lighters', selected.info.authors.lighters, paginated),
-      informationRow(
-         'environmentId',
-         'Environment',
-         environment
-            ? [EnvironmentRename[environment as keyof typeof EnvironmentRename] ?? 'Unknown']
-            : [],
-      ),
+      informationRow('environmentId', 'Environment', [
+         environmentLabel(selected.originalEnvironment),
+      ]),
       informationRow('play-time', 'Play Time', [playTime]),
       informationRow(
          'time-spend',
@@ -386,17 +379,10 @@ function createSelectedInformationRows(
       ...customTextRows.map(([key, label]) =>
          informationRow(key, label, strings(custom[key] ?? custom[`_${key}`]), paginated),
       ),
-      informationRow(
-         'bookmarks',
-         'Bookmarks',
-         bookmarks.map(
-            ({ time, name }) => `${formatBeat(time)} -- ${name !== '' ? name : '**EMPTY NAME**'}`,
-         ),
-         {
-            colors: bookmarks.map(({ color }) => colorHex(color) ?? '#333333ff'),
-            paginate: true,
-         },
-      ),
+      informationRow('bookmarks', 'Bookmarks', bookmarkValues, {
+         colors: bookmarkColors,
+         paginate: true,
+      }),
       informationRow('bpm-changes', 'BPM Changes', changes, paginated),
       informationRow('environment-enhancement', 'Environment', environmentValues, paginated),
       informationRow('point-definitions', 'Point Definitions', points, paginated),

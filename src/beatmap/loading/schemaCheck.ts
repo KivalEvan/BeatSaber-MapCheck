@@ -9,7 +9,13 @@ import {
 } from 'bsmap';
 import { BeatmapSchemaError } from './schemaError.ts';
 
-import type { IMapParseOptions } from '../../worker/protocol.ts';
+export interface IMapParseOptions {
+   readonly sorting: boolean;
+   readonly dataCheck: boolean;
+   readonly dataError: boolean;
+   /** Enables ZIP CRC verification and JSON value/nesting scans. Defaults to false. */
+   readonly archiveSafetyChecks?: boolean;
+}
 
 export const DEFAULT_MAP_PARSE_OPTIONS: Readonly<IMapParseOptions> = Object.freeze({
    sorting: true,

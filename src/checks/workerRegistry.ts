@@ -1,6 +1,7 @@
 import type { ICheckExecutor, IJsonObject } from '../types/checks/contracts';
 import { checkInputOrder } from '../types/checks/order';
 import type { IAnalysisCheck, IAnalysisRegistry } from './analysisService';
+import { zeroObstacleExecutor } from './obstacles/zeroObstacle';
 
 function eraseExecutorParams<P extends IJsonObject>(
    executor: ICheckExecutor<P>,
@@ -22,6 +23,7 @@ function register(
          id: executor.id,
          target,
          executor: eraseExecutorParams(executor),
+         ...(executor.id === zeroObstacleExecutor.id ? { reuseByPreparedData: true as const } : {}),
       }))
       .sort((left, right) => checkInputOrder(left.id) - checkInputOrder(right.id));
 }

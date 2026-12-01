@@ -1,6 +1,7 @@
 import type { MapSource } from '../../core/load/contracts.ts';
 import { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import { createMemo, createSignal, Show } from 'solid-js';
+import { isBeatSaverHash } from '../../core/load/beatsaver.ts';
 import audioStyles from './Audio.module.scss';
 import buttonsStyles from './Buttons.module.scss';
 import headerStyles from './Header.module.scss';
@@ -98,7 +99,7 @@ export function Header() {
       if (!input) return;
       const beatSaverId = input.match(/^(?:!bsr\s+)?([0-9a-f]{1,6})$/i)?.[1];
       if (beatSaverId) return load({ kind: 'id', id: beatSaverId });
-      if (/^[0-9a-f]{40}$/i.test(input)) return load({ kind: 'hash', hash: input });
+      if (isBeatSaverHash(input)) return load({ kind: 'hash', hash: input });
       return load({ kind: 'url', url: input });
    };
    const loadFile = (file: File | null | undefined) => {
@@ -144,94 +145,115 @@ export function Header() {
                />
             </div>
          </Show>
-         <div class={headerStyles.header__content}>
-            <Show
-               when={showMetadata()}
-               fallback={
-                  <div class={headerStyles.intro__container}>
-                     <form
-                        class={headerStyles.intro__form}
-                        aria-label="Load beatmap by URL, BeatSaver ID, hash, or BSR command"
-                        onSubmit={(event) => {
-                           event.preventDefault();
-                           fetch();
-                        }}
-                     >
-                        <p
-                           class={headerStyles['track__empty-title']}
-                           id="map-load-heading"
-                           ref={loadHeading}
-                           tabIndex={-1}
-                        >
-                           Beat Saber Map Check
-                        </p>
-                        <div class={headerStyles.intro__fields}>
-                           <label for="input__intro-map">
-                              Map URL, ID, hash, or !bsr
-                              <input
-                                 id="input__intro-map"
-                                 type="text"
-                                 placeholder="https://beatsaver.com/maps/53137 or !bsr 53137"
-                                 value={mapInput()}
-                                 aria-invalid={loadError()?.target === 'map' ? 'true' : undefined}
-                                 aria-describedby={
-                                    loadError()?.target === 'map' ? loadError()!.id : undefined
-                                 }
-                                 readOnly={loading()}
-                                 onInput={(event) => {
-                                    if (app.session().kind === 'error') app.reset();
-                                    setMapInput(event.currentTarget.value);
-                                 }}
-                              />
-                           </label>
-                           <button
-                              class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
-                              id="input__search-button"
-                              type="submit"
-                              aria-disabled={loading() || undefined}
-                           >
-                              Fetch map
-                           </button>
-                        </div>
-                     </form>
-                     <div class={headerStyles.intro__drop}>
+         <div
+            class={`${headerStyles.header__intro} ${showMetadata() ? headerStyles['header__intro--hidden'] : ''}`}
+            aria-hidden={showMetadata() ? 'true' : undefined}
+         >
+            <div class={headerStyles.intro__container}>
+               <form
+                  class={headerStyles.intro__form}
+                  aria-label="Load beatmap by URL, BeatSaver ID, hash, or BSR command"
+                  onSubmit={(event) => {
+                     event.preventDefault();
+                     fetch();
+                  }}
+               >
+                  <p
+                     class={headerStyles['track__empty-title']}
+                     id="map-load-heading"
+                     ref={loadHeading}
+                     tabIndex={-1}
+                  >
+                     Beat Saber Map Check
+                  </p>
+                  <div class={headerStyles.intro__fields}>
+                     <label for="input__intro-map">
+                        Map URL, ID, hash, or !bsr
                         <input
-                           class={`visually-hidden ${headerStyles.input__file}`}
-                           id="input__file"
-                           type="file"
-                           accept=".zip,.bsl"
-                           aria-invalid={loadError()?.target === 'file' ? 'true' : undefined}
+                           id="input__intro-map"
+                           type="text"
+                           placeholder="https://beatsaver.com/maps/53137 or !bsr 53137"
+                           value={mapInput()}
+                           aria-invalid={loadError()?.target === 'map' ? 'true' : undefined}
                            aria-describedby={
-                              loadError()?.target === 'file' ? loadError()!.id : undefined
+                              loadError()?.target === 'map' ? loadError()!.id : undefined
                            }
-                           aria-disabled={loading() || undefined}
-                           onClick={(event) => {
-                              if (loading()) event.preventDefault();
-                           }}
-                           onChange={(event) => {
-                              loadFile(event.currentTarget.files?.[0]);
-                              event.currentTarget.value = '';
+                           readOnly={loading()}
+                           onInput={(event) => {
+                              if (app.session().kind === 'error') app.reset();
+                              setMapInput(event.currentTarget.value);
                            }}
                         />
-                        <label
-                           class={headerStyles['input__file-zone']}
-                           for="input__file"
-                           onDragOver={(event) => event.preventDefault()}
-                           onDrop={(event) => {
-                              event.preventDefault();
-                              loadFile(event.dataTransfer?.files[0]);
-                           }}
-                        >
-                           <span class={headerStyles['input__file-zone-span']}>
-                              <Icon name="upload" />
-                              <strong>Choose ZIP or BSL</strong>
-                              <small>or drop a beatmap file here</small>
-                           </span>
-                        </label>
-                     </div>
+                     </label>
+                     <button
+                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
+                        id="input__search-button"
+                        type="submit"
+                        aria-disabled={loading() || undefined}
+                     >
+                        Fetch map
+                     </button>
                   </div>
-               }
-            >
+               </form>
+               <div class={headerStyles.intro__drop}>
+                  <input
+                     class={`visually-hidden ${headerStyles.input__file}`}
+                     id="input__file"
+                     type="file"
+                     accept=".zip,.bsl"
+                     aria-invalid={loadError()?.target === 'file' ? 'true' : undefined}
+                     aria-describedby={loadError()?.target === 'file' ? loadError()!.id : undefined}
+                     aria-disabled={loading() || undefined}
+                     onClick={(event) => {
+                        if (loading()) event.preventDefault();
+                     }}
+                     onChange={(event) => {
+                        loadFile(event.currentTarget.files?.[0]);
+                        event.currentTarget.value = '';
+                     }}
+                  />
+                  <label
+                     class={headerStyles['input__file-zone']}
+                     for="input__file"
+                     onDragOver={(event) => event.preventDefault()}
+                     onDrop={(event) => {
+                        event.preventDefault();
+                        loadFile(event.dataTransfer?.files[0]);
+                     }}
+                  >
+                     <span class={headerStyles['input__file-zone-span']}>
+                        <Icon name="upload" />
+                        <strong>Choose ZIP or BSL</strong>
+                        <small>or drop a beatmap file here</small>
+                     </span>
+                  </label>
+               </div>
+            </div>
+            <div class={headerStyles.input__feedback}>
+               <Show when={loadError()}>
+                  {(error) => (
+                     <div
+                        class={`${headerStyles.input__error} ${error().schemaError ? headerStyles['input__error--retry'] : ''}`}
+                        id={error().id}
+                        role="alert"
+                        tabIndex={error().schemaError ? undefined : 0}
+                     >
+                        <Show when={error().schemaError} fallback={error().message}>
+                           <div class={headerStyles['input__error-details']} tabIndex={0}>
+                              {error().message}
+                           </div>
+                           <p class={headerStyles.input__retry}>
+                              To retry, turn off Stop on data errors in Settings and load this map
+                              again. Some checks may be incomplete.
+                           </p>
+                        </Show>
+                     </div>
+                  )}
+               </Show>
+            </div>
+         </div>
+         <Show when={showMetadata()}>
+            <div class={headerStyles.header__content}>
                <div class={headerStyles.track}>
                   <div class={headerStyles.track__heading}>
                      <h2>
@@ -296,32 +318,8 @@ export function Header() {
                      </p>
                   </audio>
                </div>
-            </Show>
-            <Show when={!showMetadata()}>
-               <div class={headerStyles.input__feedback}>
-                  <Show when={loadError()}>
-                     {(error) => (
-                        <div
-                           class={`${headerStyles.input__error} ${error().schemaError ? headerStyles['input__error--retry'] : ''}`}
-                           id={error().id}
-                           role="alert"
-                           tabIndex={0}
-                        >
-                           <Show when={error().schemaError} fallback={error().message}>
-                              <div class={headerStyles['input__error-details']} tabIndex={0}>
-                                 {error().message}
-                              </div>
-                              <p class={headerStyles.input__retry}>
-                                 To retry, turn off Stop on data errors in Settings and load this
-                                 map again. Some checks may be incomplete.
-                              </p>
-                           </Show>
-                        </div>
-                     )}
-                  </Show>
-               </div>
-            </Show>
-         </div>
+            </div>
+         </Show>
       </header>
    );
 }

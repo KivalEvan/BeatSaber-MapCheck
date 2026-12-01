@@ -315,6 +315,7 @@ it('isolates frozen results when a difficulty outcome is reused from the cache',
    const check: IAnalysisCheck = {
       id: 'cached',
       target: 'difficulty',
+      reuseByPreparedData: true,
       executor: {
          id: 'cached',
          run: () => {
@@ -349,4 +350,44 @@ it('isolates frozen results when a difficulty outcome is reused from the cache',
       (secondResult.message[0] as (typeof secondResult.message)[number] & { extra: object }).extra,
    );
    expectFrozenGraph(snapshot.difficulties);
+});
+
+it('evaluates entry-specific metadata separately when prepared data is shared', async () => {
+   const data = {};
+   const first = {
+      data,
+      info: { characteristic: 'Standard', difficulty: 'Expert', customData: { _requirements: [] } },
+   };
+   const second = {
+      data,
+      info: {
+         characteristic: 'Standard',
+         difficulty: 'Expert',
+         customData: { _requirements: ['Chroma'] },
+      },
+   };
+   const entries = [first, second];
+   const snapshot = await analyzeChecks(
+      {
+         contexts: entries.map((entry) => context('difficulty', 'run', entry, entries, 'all')),
+         parameters: { requirements: { enabled: true } },
+         scope: 'all',
+         signal: new AbortController().signal,
+      },
+      registry({
+         id: 'requirements',
+         target: 'difficulty',
+         executor: {
+            id: 'requirements',
+            run(current) {
+               return current.target === 'difficulty' &&
+                  current.beatmap.info.customData._requirements?.length
+                  ? [resultWithAllFields()]
+                  : [];
+            },
+         },
+      }),
+   );
+
+   expect(snapshot.difficulties.map(({ results }) => results.length)).toEqual([0, 1]);
 });

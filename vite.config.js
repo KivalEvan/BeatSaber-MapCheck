@@ -2,6 +2,14 @@ import { basename } from 'node:path';
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
+import {
+   WORKER_ASSET_CACHE,
+   WORKER_ASSET_CACHE_ENTRIES,
+   WORKER_ASSET_GLOBS,
+   WORKER_ASSET_PATH,
+} from './src/core/pwa/workerAssets.mts';
+
+const base = '/BeatSaber-MapCheck/';
 
 function checkRegistryPlugin() {
    return {
@@ -29,7 +37,13 @@ function offlineWorkerAssetsPlugin() {
                chunk.isEntry &&
                chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/src/worker/map.worker.ts'),
          );
-         if (!entry) return;
+         if (!entry) this.error('The offline worker manifest has no map worker entry.');
+         if (
+            chunks.length > WORKER_ASSET_CACHE_ENTRIES ||
+            chunks.some(({ fileName }) => !WORKER_ASSET_PATH.test(`/${fileName}`))
+         ) {
+            this.error('The map worker build does not fit its offline cache routing or capacity.');
+         }
          this.emitFile({
             type: 'asset',
             fileName: 'offline-worker-assets.json',
@@ -48,8 +62,8 @@ export default defineConfig(({ command }) => ({
       checkRegistryPlugin(),
       solid(),
       VitePWA({
-         base: '/BeatSaber-MapCheck/',
-         scope: '/BeatSaber-MapCheck/',
+         base,
+         scope: base,
          registerType: 'prompt',
          injectRegister: false,
          manifest: {
@@ -59,8 +73,8 @@ export default defineConfig(({ command }) => ({
             theme_color: '#dd0000',
             background_color: '#151515',
             display: 'standalone',
-            start_url: '/BeatSaber-MapCheck/',
-            scope: '/BeatSaber-MapCheck/',
+            start_url: base,
+            scope: base,
             icons: [
                {
                   src: 'img/icon-192.png',
@@ -87,25 +101,17 @@ export default defineConfig(({ command }) => ({
                '**/*.{js,css,html,png,jpg,jpeg,svg,ico,webp,woff2}',
                '**/offline-worker-assets.json',
             ],
-            globIgnores: [
-               '**/map.worker-*.js',
-               '**/beatmap-*.js',
-               '**/workerRegistry-*.js',
-               '**/analysisService-*.js',
-            ],
+            globIgnores: WORKER_ASSET_GLOBS,
             runtimeCaching: [
                {
-                  urlPattern: ({ url }) =>
-                     /\/assets\/(?:map\.worker|beatmap|workerRegistry|analysisService)-[^/]+\.js$/.test(
-                        url.pathname,
-                     ),
+                  urlPattern: WORKER_ASSET_PATH,
                   handler: 'CacheFirst',
                   options: {
-                     cacheName: 'map-worker-chunks',
+                     cacheName: WORKER_ASSET_CACHE,
                      // Hashed code is identical for page fetches and worker module requests.
                      matchOptions: { ignoreVary: true },
                      expiration: {
-                        maxEntries: 8,
+                        maxEntries: WORKER_ASSET_CACHE_ENTRIES,
                      },
                      cacheableResponse: { statuses: [0, 200] },
                   },
@@ -121,5 +127,5 @@ export default defineConfig(({ command }) => ({
       preprocessorOptions: { scss: { charset: false } },
    },
    worker: { format: 'es', plugins: () => [checkRegistryPlugin(), offlineWorkerAssetsPlugin()] },
-   base: '/BeatSaber-MapCheck/',
+   base,
 }));

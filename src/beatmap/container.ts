@@ -1,4 +1,4 @@
-import type { EnvironmentName, NoteJumpSpeed, TimeProcessor, wrapper } from 'bsmap';
+import type { ColorArray, EnvironmentName, NoteJumpSpeed, TimeProcessor, wrapper } from 'bsmap';
 import type * as stats from 'bsmap/extensions/stats';
 import type * as swing from 'bsmap/extensions/swing';
 import type { EventBoxCollection } from './eventBoxGroups';
@@ -45,7 +45,7 @@ export type IObjectContainer =
    | IObjectContainerLink;
 
 export interface IBeatmapAudio {
-   readonly duration: number;
+   readonly duration: number | null;
    readonly bpm: { time: number; bpm: number }[];
 }
 
@@ -55,9 +55,14 @@ interface IBeatmapContainerBase {
    readonly schemaVersion: string;
    readonly info: wrapper.IWrapInfoBeatmap;
    readonly environment: EnvironmentName;
+   readonly originalEnvironment: string;
+   readonly requirements: readonly string[] | null;
+   readonly saberColors: readonly [ColorArray, ColorArray];
    readonly timeProcessor: TimeProcessor;
    readonly njs: NoteJumpSpeed;
    readonly data: PreparedBeatmap;
+   readonly orderedDifficulty: PreparedBeatmap['difficulty'];
+   readonly playableRange: { readonly first: number; readonly last: number } | null;
    readonly swingAnalysis: swing.ISwingAnalysis<PreparedColorNote | PreparedChain>;
    readonly noteContainer: IObjectContainer[];
    readonly score: number;

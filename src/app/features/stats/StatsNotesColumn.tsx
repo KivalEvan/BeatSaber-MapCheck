@@ -1,4 +1,4 @@
-import { For, createMemo, createSignal } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import statsPanelStyles from './StatsPanel.module.scss';
 import {
    DistributionCell,
@@ -40,10 +40,10 @@ const cellsByKind = (suffix: string, colored = false) =>
 const noteTotal = {
    label: 'Total',
    cells: [
-      { id: 'stats__table-nc-total' },
+      { id: 'stats__table-nc-total', count: 'notes' },
       { id: 'stats__table-nc-arc' },
-      { id: 'stats__table-nc-chain' },
-      { id: 'stats__table-nc-bomb' },
+      { id: 'stats__table-nc-chain', count: 'chains' },
+      { id: 'stats__table-nc-bomb', count: 'bombs' },
    ],
 } as const;
 
@@ -91,7 +91,7 @@ export function StatsNotesColumn() {
       })),
    ];
    const obstacleRows = [
-      { label: 'Total', id: 'stats__table-obstacles-total' },
+      { label: 'Total', id: 'stats__table-obstacles-total', count: 'obstacles' },
       { label: 'Interactive', id: 'stats__table-obstacles-interactive' },
       ...extensions.map((extension) => ({
          label: extension.label,
@@ -112,45 +112,46 @@ export function StatsNotesColumn() {
       );
    const placementData = createMemo(() => {
       const counts = Array.from({ length: 3 }, () => [0, 0, 0, 0]);
-      const rows = [0, 0, 0];
       const lanes = [0, 0, 0, 0];
-      let total = 0;
+      let onGrid = 0;
+      let outsideGrid = 0;
       for (const group of filtered(placement())) {
-         total += group.total;
+         outsideGrid += group.outsideGrid;
+         onGrid += group.total - group.outsideGrid;
          for (const [row, positions] of group.positions.entries()) {
-            rows[row] += group.rows[row];
-            for (const [lane, count] of positions.entries()) counts[row][lane] += count;
+            for (const [lane, count] of positions.entries()) {
+               counts[row][lane] += count;
+               lanes[lane] += count;
+            }
          }
-         for (const [lane, count] of group.lanes.entries()) lanes[lane] += count;
       }
-      const percentage = (count: number) => round((count / (total || 1)) * 100, 1);
+      const percentage = (count: number) => round((count / (onGrid || 1)) * 100, 1);
       const maximum = Math.max(1, ...counts.flat());
-      return {
-         total,
-         rows: [
-            { y: 2, label: 'Top' },
-            { y: 1, label: 'Middle' },
-            { y: 0, label: 'Bottom' },
-         ].map(({ y, label }) => ({
-            label,
-            percentage: percentage(rows[y]),
-            cells: counts[y].map((count) => ({
-               count,
-               percentage: percentage(count),
-               intensity: count / maximum,
-            })),
+      const rows = [
+         { y: 2, label: 'Top' },
+         { y: 1, label: 'Middle' },
+         { y: 0, label: 'Bottom' },
+      ].map((row) => ({
+         label: row.label,
+         percentage: percentage(counts[row.y].reduce((sum, count) => sum + count, 0)),
+         cells: counts[row.y].map((count) => ({
+            count,
+            percentage: percentage(count),
+            intensity: count / maximum,
          })),
-         lanes: lanes.map(percentage),
-      };
+      }));
+      return { onGrid, outsideGrid, rows, lanes: lanes.map(percentage) };
    });
    const angleData = createMemo(() => {
       const buckets = Array<number>(9).fill(0);
       let total = 0;
+      let unknown = 0;
       for (const group of filtered(angle())) {
          total += group.total;
+         unknown += group.unknownAngles;
          for (const [index, count] of group.angles.entries()) buckets[index] += count;
       }
-      const divisor = total || 1;
+      const divisor = total - unknown || 1;
       const maximum = Math.max(1, ...buckets);
       const directions = [
          [
@@ -171,6 +172,7 @@ export function StatsNotesColumn() {
       ];
       return {
          total,
+         unknown,
          rows: directions.map((row) =>
             row.map((direction) => ({
                ...direction,
@@ -195,7 +197,14 @@ export function StatsNotesColumn() {
             kind="placement"
             enabled={placement}
             setEnabled={setPlacement}
-            summary={<>{placementData().total} filtered objects</>}
+            summary={
+               <>
+                  {placementData().onGrid} on the grid
+                  <Show when={placementData().outsideGrid}>
+                     {(count) => `, ${count()} outside the grid`}
+                  </Show>
+               </>
+            }
          >
             <thead>
                <StatsColumnHeadings labels={['Row', 'L1', 'L2', 'L3', 'L4', 'Share']} />
@@ -222,7 +231,7 @@ export function StatsNotesColumn() {
                   <For each={placementData().lanes}>
                      {(percentage) => <DistributionShare percentage={percentage} />}
                   </For>
-                  <DistributionShare percentage={placementData().total ? 100 : 0} />
+                  <DistributionShare percentage={placementData().onGrid ? 100 : 0} />
                </StatsRow>
             </tfoot>
          </DistributionTable>
@@ -230,7 +239,14 @@ export function StatsNotesColumn() {
             kind="angle"
             enabled={angle}
             setEnabled={setAngle}
-            summary={<>{angleData().total} filtered objects</>}
+            summary={
+               <>
+                  {angleData().total} filtered objects
+                  <Show when={angleData().unknown}>
+                     {(count) => `, ${count()} with unknown angles`}
+                  </Show>
+               </>
+            }
          >
             <tbody id="stats__table-angle">
                <For each={angleData().rows}>

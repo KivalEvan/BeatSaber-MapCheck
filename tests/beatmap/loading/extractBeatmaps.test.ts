@@ -3,8 +3,9 @@ import type { wrapper } from 'bsmap';
 import * as bsmap from 'bsmap';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractBeatmaps } from '../../../src/beatmap/loading/beatmap.ts';
+import type { IBeatmapContainer } from '../../../src/beatmap/container.ts';
 import type { IMapArchive } from '../../../src/beatmap/loading/archive.ts';
-import type { IMapParseOptions } from '../../../src/worker/protocol.ts';
+import type { IMapParseOptions } from '../../../src/beatmap/loading/schemaCheck.ts';
 import { PrecalculateKey, precalculated } from '../../../src/beatmap/precalculate.ts';
 
 vi.mock('bsmap', async (importOriginal) => {
@@ -195,8 +196,34 @@ afterEach(async () => {
    vi.restoreAllMocks();
 });
 
-function loadEntries(info: wrapper.IWrapInfo, archive: IMapArchive, parse = STRICT_PARSE_OPTIONS) {
-   return extractBeatmaps(info, archive, '', parse, AUDIO_INFO);
+function loadMaps(info: wrapper.IWrapInfo, archive: IMapArchive, parse = STRICT_PARSE_OPTIONS) {
+   return extractBeatmaps(info, archive, { parse, audioInfo: AUDIO_INFO });
+}
+
+function observeEntries(info: wrapper.IWrapInfo, archive: IMapArchive) {
+   type Outcome = PromiseSettledResult<IBeatmapContainer | null>;
+   const entries: Outcome[] = [];
+   let pending = info.difficulties.length;
+   let resolve!: (outcomes: Outcome[]) => void;
+   const settled = new Promise<Outcome[]>((complete) => (resolve = complete));
+   const batch = extractBeatmaps(info, archive, {
+      parse: STRICT_PARSE_OPTIONS,
+      audioInfo: AUDIO_INFO,
+      onEntrySettled(index, outcome) {
+         entries[index] = outcome;
+         if (--pending === 0) resolve(entries);
+      },
+   });
+   return { batch, settled };
+}
+
+async function extractedEntries(info: wrapper.IWrapInfo, archive: IMapArchive) {
+   const { batch, settled } = observeEntries(info, archive);
+   await batch;
+   return (await settled).map((entry) => {
+      if (entry.status === 'rejected') throw entry.reason;
+      return entry.value;
+   });
 }
 
 describe('extractBeatmaps shared resources', () => {
@@ -215,7 +242,7 @@ describe('extractBeatmaps shared resources', () => {
       });
       const loadDifficulty = vi.mocked(bsmap.loadDifficulty);
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(loadEntries(info, archive));
+      const maps = await extractedEntries(info, archive);
 
       expect(maps).toHaveLength(2);
       expect(maps[0]).not.toBeNull();
@@ -256,7 +283,7 @@ describe('extractBeatmaps shared resources', () => {
       });
       const loadDifficulty = vi.mocked(bsmap.loadDifficulty);
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(loadEntries(info, archive));
+      const maps = await loadMaps(info, archive);
       const canonical = maps[0]!;
       const alias = maps[1]!;
 
@@ -392,14 +419,12 @@ describe('extractBeatmaps shared resources', () => {
          'Shared.lightshow.dat': lightshowWithBoxGroupJson(),
       };
       const { archive, textCalls } = makeArchive(entries);
-      const [canonical, alias, repeated] = (await Promise.all(loadEntries(info, archive))).map(
+      const [canonical, alias, repeated] = (await extractedEntries(info, archive)).map(
          (map) => map!,
       );
-      const [standalone] = await Promise.all(
-         loadEntries(
-            { ...info, difficulties: [info.difficulties[1]] },
-            makeArchive(entries).archive,
-         ),
+      const [standalone] = await loadMaps(
+         { ...info, difficulties: [info.difficulties[1]] },
+         makeArchive(entries).archive,
       );
 
       expect(repeated.data).toBe(canonical.data);
@@ -457,7 +482,7 @@ describe('extractBeatmaps shared resources', () => {
          1,
       );
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(loadEntries(info, archive));
+      const maps = await loadMaps(info, archive);
       const easy = maps[0]!;
       const normal = maps[1]!;
       const easyEvent = easy.data.lightshow.basicEvents[0];
@@ -521,7 +546,7 @@ describe('extractBeatmaps shared resources', () => {
          'Normal.lightshow.dat': lightshowJson(3),
       });
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(loadEntries(info, archive));
+      const maps = await loadMaps(info, archive);
 
       expect(maps[0]!.data.lightshow).not.toBe(maps[1]!.data.lightshow);
       expect(maps[0]!.data.lightshow.basicEvents[0]).not.toBe(
@@ -559,7 +584,7 @@ describe('extractBeatmaps shared resources', () => {
             customData: {},
          }),
       );
-      const maps = await Promise.all(loadEntries(info, archive));
+      const maps = await loadMaps(info, archive);
       const easy = maps[0]!;
       const normal = maps[1]!;
       const easyLeaf = boxEasingLeaves(easy.data.lightshow.lightColorEventBoxGroups[0].boxes[0])[0];
@@ -582,7 +607,7 @@ describe('extractBeatmaps shared resources', () => {
    it('suppresses a shared lightshow parse error when dataError is false', async () => {
       const { info, archive, textCalls } = makeSharedLightshowFixture('{not json');
 
-      const maps = await Promise.all(loadEntries(info, archive, LENIENT_PARSE_OPTIONS));
+      const maps = await loadMaps(info, archive, LENIENT_PARSE_OPTIONS);
 
       expect(maps.every((map) => map !== null)).toBe(true);
       expect(maps[0]!.data.lightshow.basicEvents).toHaveLength(0);
@@ -593,8 +618,9 @@ describe('extractBeatmaps shared resources', () => {
    it('rejects aliases when a shared lightshow parse error is dataError-fatal', async () => {
       const { info, archive, textCalls } = makeSharedLightshowFixture('{not json');
 
-      const maps = loadEntries(info, archive);
-      const results = await Promise.allSettled(maps);
+      const { batch, settled } = observeEntries(info, archive);
+      await expect(batch).rejects.toThrow('Standard Easy');
+      const results = await settled;
 
       expect(results.every((result) => result.status === 'rejected')).toBe(true);
       expect(countFor(textCalls, 'Shared.lightshow.dat')).toBe(1);
@@ -607,13 +633,13 @@ describe('extractBeatmaps shared resources', () => {
          throw new Error('synthetic lightshow load failure');
       });
 
-      const suppressed = await Promise.all(loadEntries(info, archive, LENIENT_PARSE_OPTIONS));
+      const suppressed = await loadMaps(info, archive, LENIENT_PARSE_OPTIONS);
       expect(suppressed.every((map) => map !== null)).toBe(true);
       expect(suppressed[0]!.data.lightshow.basicEvents).toHaveLength(0);
       expect(suppressed[1]!.data.lightshow.basicEvents).toHaveLength(0);
 
       await expect(
-         Promise.all(extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO)),
+         extractBeatmaps(info, archive, { parse: STRICT_PARSE_OPTIONS, audioInfo: AUDIO_INFO }),
       ).rejects.toThrow('synthetic lightshow load failure');
    });
 
@@ -627,7 +653,9 @@ describe('extractBeatmaps shared resources', () => {
          'Shared.lightshow.dat': lightshowJson(),
       });
 
-      const results = await Promise.allSettled(loadEntries(info, archive));
+      const { batch, settled } = observeEntries(info, archive);
+      await expect(batch).rejects.toThrow('Standard Easy');
+      const results = await settled;
 
       expect(results).toHaveLength(2);
       expect(results[0].status).toBe('rejected');

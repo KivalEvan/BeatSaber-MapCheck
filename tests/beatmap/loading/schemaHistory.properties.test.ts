@@ -78,7 +78,9 @@ it.each(['Info.dat', 'Difficulty.dat', 'Lightshow.dat'] as const)(
             }
 
             const parsed = await infoResult;
-            const [mapResult] = extractBeatmaps(parsed, source, '', options, audioInfo);
+            const mapResult = extractBeatmaps(parsed, source, { parse: options, audioInfo }).then(
+               ([map]) => map,
+            );
             if (rejectSchemaIssue) {
                const field = file === 'Difficulty.dat' ? /colorNotesData/ : /basicEventsData/;
                await expect(mapResult, details).rejects.toThrow(field);
@@ -112,10 +114,11 @@ it.each([2, 3] as const)('honors disabled validation for v%i gameplay', async (v
       });
       const config = { ...strict, dataCheck: false };
       const parsed = await extractInfo(source, '', config);
-      const [loaded] = await Promise.all(extractBeatmaps(parsed, source, '', config, audioInfo));
+      const [loaded] = await extractBeatmaps(parsed, source, { parse: config, audioInfo });
       expect(loaded?.data.difficulty.colorNotes.map((note) => note.posX)).toEqual([posX]);
-      const [checked] = extractBeatmaps(parsed, source, '', strict, audioInfo);
-      await expect(checked).rejects.toThrow(/_lineIndex|colorNotes/);
+      await expect(
+         extractBeatmaps(parsed, source, { parse: strict, audioInfo }),
+      ).rejects.toThrow(/_lineIndex|colorNotes/);
    }
 });
 
@@ -148,7 +151,7 @@ it.each(['2.4.0', '2.5.0', '2.6.0'])(
                },
             });
             const parsed = await extractInfo(source, '', strict);
-            const [map] = await Promise.all(extractBeatmaps(parsed, source, '', strict));
+            const [map] = await extractBeatmaps(parsed, source, { parse: strict });
             expect(map?.schemaVersion).toBe(_version);
             expect(map?.data.difficulty.colorNotes.map(({ time }) => time)).toEqual([2]);
             expect(map?.data.lightshow.basicEvents.map(({ time }) => time)).toEqual([3]);
@@ -205,7 +208,7 @@ it.each(['3.0.0', '3.1.0', '3.2.0', '3.3.0'])(
          },
       });
       const parsed = await extractInfo(source, '', strict);
-      const [map] = await Promise.all(extractBeatmaps(parsed, source, '', strict));
+      const [map] = await extractBeatmaps(parsed, source, { parse: strict });
       expect(map?.schemaVersion).toBe(version);
       const gameplay = map?.data.difficulty;
       const expected = values.map((value) => value ?? 0);
@@ -256,7 +259,7 @@ it.each([undefined, '2.0.0', '2.4.0', '2.5.0', '2.6.0'] as const)(
       const source = makeArchive(difficulty);
       const parsed = await extractInfo(source, '', strict);
       const load = (source: ReturnType<typeof archive>, parse: typeof strict) =>
-         extractBeatmaps(parsed, source, '', parse, audioInfo)[0];
+         extractBeatmaps(parsed, source, { parse, audioInfo }).then(([map]) => map);
       const beatmap = await load(source, strict);
       expect(beatmap?.rawVersion).toBe(2);
       expect(beatmap?.schemaVersion).toBe(_version ?? 'Unknown');

@@ -51,9 +51,7 @@ async function readRows(
    const archive = loadArchive(bytes.slice().buffer as ArrayBuffer);
    const parsed = await extractInfo(archive, '', parse);
    const audioInfo = null;
-   const beatmaps = (
-      await Promise.all(extractBeatmaps(parsed, archive, '', parse, audioInfo))
-   ).filter((map) => map !== null);
+   const beatmaps = await extractBeatmaps(parsed, archive, { parse, audioInfo });
    const prepared = {
       info: parsed,
       beatmaps,

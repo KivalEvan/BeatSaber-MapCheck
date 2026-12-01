@@ -26,6 +26,7 @@
 
    .cover {
       position: relative;
+      grid-area: 1 / 1;
       width: 12.75rem;
       aspect-ratio: 1;
       align-self: center;
@@ -46,10 +47,20 @@
 }
 
 .header {
+   &__intro {
+      grid-area: 1 / 1 / 2 / -1;
+      align-self: center;
+
+      &--hidden {
+         visibility: hidden;
+      }
+   }
+
    &__content {
       position: relative;
       z-index: 1;
       display: flex;
+      grid-area: 1 / 2;
       min-width: 0;
       flex-direction: column;
       justify-content: center;
@@ -357,6 +368,7 @@
 
    .header {
       &__content {
+         grid-area: 1 / 1;
          justify-content: flex-start;
       }
    }
@@ -560,7 +572,7 @@
 }
 
 @media (min-width: 560px) and (max-width: 760px) and (orientation: landscape) {
-   .map-header--empty {
+   .map-header {
       .intro__container {
          --intro-gap: 1rem;
       }

@@ -1,8 +1,8 @@
+import { BeatmapSchemaError } from './schemaError.ts';
 import { IBeatmapContainer, IChainLink } from '../container';
 import { IObjectContainer, ObjectContainerType } from '../container';
 import type { IBeatmapAudio } from '../container';
 import { eventBoxSources } from '../eventBoxGroups.ts';
-import type { IMapParseOptions } from '../../worker/protocol';
 import {
    ColorScheme,
    colorFrom,
@@ -10,10 +10,9 @@ import {
    degToRad,
    EnvironmentName,
    EnvironmentSchemeName,
-   getFirstInteractiveTime,
-   getLastInteractiveTime,
    getLogger,
    type InferBeatmapSerial,
+   isInteractiveObstacle,
    isVector2,
    lerp,
    loadDifficulty,
@@ -55,8 +54,13 @@ import {
    type PreparedEventBoxGroup,
 } from '../precalculate';
 import { getArcPathSegments, isNoteSwingableRaw } from '../objects';
-import { DEFAULT_MAP_PARSE_OPTIONS, checkedSchemaOptions } from './schemaCheck.ts';
+import {
+   DEFAULT_MAP_PARSE_OPTIONS,
+   checkedSchemaOptions,
+   type IMapParseOptions,
+} from './schemaCheck.ts';
 import type { IMapArchive } from './archive.ts';
+import { PREPARATION_LIMITS } from './resourceLimits.ts';
 
 type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
 type SerializedLightshow = InferBeatmapSerial<'lightshow'>;
@@ -72,39 +76,80 @@ type DifficultyPreparationResult =
 
 type PreparationInputs = ReturnType<typeof resolvePreparationInputs>;
 
-function resolvePreparationInputs(info: wrapper.IWrapInfo, mapInfo: wrapper.IWrapInfoBeatmap) {
+function readRequirements(value: unknown): readonly string[] | null {
+   if (value === undefined) return [];
+   return Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? value : null;
+}
+
+function resolveColor(
+   fallback: Parameters<typeof colorFrom>[0],
+   ...candidates: (Parameters<typeof colorFrom>[0] | undefined)[]
+) {
+   for (const candidate of candidates) {
+      if (candidate == null) continue;
+      try {
+         const color = colorFrom(candidate);
+         if (color.every(Number.isFinite)) return color;
+      } catch {
+         // An unusable optional color leaves the next source available.
+      }
+   }
+   return colorFrom(fallback);
+}
+
+function resolvePreparationInputs(
+   info: wrapper.IWrapInfo,
+   mapInfo: wrapper.IWrapInfoBeatmap,
+   requirements: readonly string[] | null,
+) {
    const colorScheme = info.colorSchemes[mapInfo.colorSchemeId];
-   const environment = info.environmentNames[mapInfo.environmentId];
-   const defaultColors = ColorScheme[EnvironmentSchemeName[environment] ?? 'The First'];
+   const indexedEnvironment = info.environmentNames[mapInfo.environmentId];
+   const defaultColors =
+      ColorScheme[
+         Object.hasOwn(EnvironmentSchemeName, indexedEnvironment)
+            ? EnvironmentSchemeName[indexedEnvironment]
+            : 'The First'
+      ];
    const selectedEnvironment =
-      info.environmentNames.at(mapInfo.environmentId) ||
+      indexedEnvironment ||
       (mapInfo.characteristic === '360Degree' || mapInfo.characteristic === '90Degree'
          ? info.environmentBase.allDirections
          : info.environmentBase.normal) ||
       'DefaultEnvironment';
+   const originalEnvironment =
+      typeof selectedEnvironment === 'string' ? selectedEnvironment : 'DefaultEnvironment';
+   const editorOffset = mapInfo.customData?._editorOffset ?? 0;
+   const fallbackNjs = Object.hasOwn(NoteJumpSpeed.FallbackNJS, mapInfo.difficulty)
+      ? NoteJumpSpeed.FallbackNJS[mapInfo.difficulty]
+      : 0;
    // This is also consumed by preparation itself: cache equivalence must include
    // every per-entry input, not a separate list that can drift from preparation.
    return {
       characteristic: mapInfo.characteristic,
       difficulty: mapInfo.difficulty,
-      editorOffset: mapInfo.customData?._editorOffset ?? 0,
-      njs: mapInfo.njs || NoteJumpSpeed.FallbackNJS[mapInfo.difficulty] || 0,
-      njsOffset: mapInfo.njsOffset,
-      colorLeft: colorFrom(
-         mapInfo.customData?._colorLeft ?? colorScheme?.saberLeftColor ?? defaultColors._colorLeft,
+      editorOffset: Number.isFinite(editorOffset) ? editorOffset : 0,
+      njs: (Number.isFinite(mapInfo.njs) && mapInfo.njs) || fallbackNjs,
+      njsOffset: Number.isFinite(mapInfo.njsOffset) ? mapInfo.njsOffset : 0,
+      colorLeft: resolveColor(
+         ColorScheme['The First']._colorLeft!,
+         mapInfo.customData?._colorLeft,
+         colorScheme?.saberLeftColor,
+         defaultColors._colorLeft,
       ),
-      colorRight: colorFrom(
-         mapInfo.customData?._colorRight ??
-            colorScheme?.saberRightColor ??
-            defaultColors._colorRight,
+      colorRight: resolveColor(
+         ColorScheme['The First']._colorRight!,
+         mapInfo.customData?._colorRight,
+         colorScheme?.saberRightColor,
+         defaultColors._colorRight,
       ),
       // Legacy names such as Origins have no current lighting definition.
-      environment: EnvironmentName.includes(selectedEnvironment)
-         ? selectedEnvironment
+      environment: EnvironmentName.includes(originalEnvironment)
+         ? originalEnvironment
          : 'DefaultEnvironment',
+      originalEnvironment,
       mod: {
-         'Mapping Extensions': !!mapInfo.customData._requirements?.includes('Mapping Extensions'),
-         'Noodle Extensions': !!mapInfo.customData._requirements?.includes('Noodle Extensions'),
+         'Mapping Extensions': !!requirements?.includes('Mapping Extensions'),
+         'Noodle Extensions': !!requirements?.includes('Noodle Extensions'),
       },
    };
 }
@@ -136,6 +181,16 @@ function serializedBpmChanges(
    return [];
 }
 
+function editorBpmChanges(value: unknown): SerializedBpmChange[] {
+   if (!Array.isArray(value)) return [];
+   return value.filter((entry): entry is SerializedBpmChange => {
+      if (!entry || typeof entry !== 'object') return false;
+      const beat = entry.time ?? entry._time ?? entry.b;
+      const bpm = entry.BPM ?? entry._BPM ?? entry._bpm ?? entry.bpm ?? entry.m;
+      return Number.isFinite(beat) && Number.isFinite(bpm) && bpm > 0;
+   });
+}
+
 function selectBpmChanges(
    beatmap: wrapper.IWrapBeatmap,
    jsonDifficulty: SerializedDifficulty | null | undefined,
@@ -143,17 +198,33 @@ function selectBpmChanges(
 ): Parameters<typeof TimeProcessor.create>[1] {
    switch (version) {
       case 1:
-         return serializedBpmChanges(jsonDifficulty, version);
+         return editorBpmChanges(serializedBpmChanges(jsonDifficulty, version));
       case 2:
-         return (
-            beatmap.difficulty.customData._BPMChanges ?? beatmap.difficulty.customData._bpmChanges
+         return editorBpmChanges(
+            beatmap.difficulty.customData._BPMChanges ?? beatmap.difficulty.customData._bpmChanges,
          );
-      case 3:
+      case 3: {
+         const events = serializedBpmChanges(jsonDifficulty, version);
+         // The v3 `m` representation already interprets zero as the base BPM.
+         if (
+            !Array.isArray(events) ||
+            events.some(
+               (event) =>
+                  !event ||
+                  typeof event !== 'object' ||
+                  !('b' in event) ||
+                  !('m' in event) ||
+                  !Number.isFinite(event.b) ||
+                  typeof event.m !== 'number' ||
+                  !Number.isFinite(event.m) ||
+                  event.m < 0,
+            )
+         ) {
+            throw new Error('Difficulty has an invalid BPM event.');
+         }
          // Keep wrapper changes before serialized events, including equal-time entries.
-         return [
-            ...(beatmap.difficulty.customData.BPMChanges ?? []),
-            ...serializedBpmChanges(jsonDifficulty, version),
-         ];
+         return [...editorBpmChanges(beatmap.difficulty.customData.BPMChanges), ...events];
+      }
       default:
          return [];
    }
@@ -168,12 +239,12 @@ function reportLightshowError(
    infoDiff: wrapper.IWrapInfoBeatmap,
    options: IMapParseOptions,
    error: unknown,
+   warn?: (message: string) => void,
 ): undefined {
    if (options.dataError) throw error;
-   logger?.tError(
-      tag('extractLightshow'),
-      `Could not load ${infoDiff.lightshowFilename} lightshow file; ${error}`,
-   );
+   const message = `Could not load lightshow ${infoDiff.lightshowFilename}. ${error}`;
+   logger?.tError(tag('extractLightshow'), message);
+   warn?.(message);
    return undefined;
 }
 
@@ -182,21 +253,17 @@ function extractLightshowReader(
    infoDiff: wrapper.IWrapInfoBeatmap,
    path: string,
    parseOptions: IMapParseOptions,
+   warn?: (message: string) => void,
 ): LightshowReader | undefined {
    const logger = getLogger();
-   const file = zip.file(path + infoDiff.lightshowFilename);
-   if (!file) {
-      logger?.tError(
-         tag('extractLightshow'),
-         `Missing ${infoDiff.lightshowFilename} lightshow file for ${infoDiff.characteristic} ${infoDiff.difficulty}, ignoring.`,
-      );
-   }
    logger?.tInfo(
       tag('extractLightshow'),
       `Loading ${infoDiff.characteristic} ${infoDiff.difficulty} lightshow`,
    );
    try {
-      const text = file!.text();
+      const file = zip.file(path + infoDiff.lightshowFilename);
+      if (!file) throw new Error('File is missing.');
+      const text = file.text();
       // Each distinct preparation owns the graph consumed by the wrapper.
       let first: SerializedLightshow | undefined = JSON.parse(text);
       return () => {
@@ -205,7 +272,7 @@ function extractLightshowReader(
          return value;
       };
    } catch (error) {
-      return reportLightshowError(logger, infoDiff, parseOptions, error);
+      return reportLightshowError(logger, infoDiff, parseOptions, error, warn);
    }
 }
 
@@ -236,6 +303,7 @@ function loadParsedLightshow(
    json: SerializedLightshow,
    infoDiff: wrapper.IWrapInfoBeatmap,
    parseOptions: IMapParseOptions,
+   warn?: (message: string) => void,
 ): wrapper.IWrapBeatmap | undefined {
    const logger = getLogger();
    try {
@@ -244,7 +312,7 @@ function loadParsedLightshow(
          schemaCheck: checkedSchemaOptions('lightshow', json, parseOptions),
       });
    } catch (error) {
-      return reportLightshowError(logger, infoDiff, parseOptions, error);
+      return reportLightshowError(logger, infoDiff, parseOptions, error, warn);
    }
 }
 
@@ -256,13 +324,19 @@ function getCached<K, V>(cache: Map<K, V>, key: K, create: () => NoInfer<V>): V 
    return value;
 }
 
-export function extractBeatmaps(
+function prepareDifficultyEntries(
    info: wrapper.IWrapInfo,
    zip: IMapArchive,
    path = '',
    parseOptions: IMapParseOptions = DEFAULT_MAP_PARSE_OPTIONS,
    audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>,
+   warn?: (message: string) => void,
 ): Promise<IBeatmapContainer | null>[] {
+   assertUsableBaseBpm(info.audio.bpm);
+   const budget = {
+      chainLinks: PREPARATION_LIMITS.chainLinks,
+      swingSeconds: PREPARATION_LIMITS.swingSeconds,
+   };
    const lightshowReaders = new Map<string, Promise<LightshowReader | undefined>>();
    const loadedDifficultyJson = new Map<
       string,
@@ -285,10 +359,9 @@ export function extractBeatmaps(
       const lightshowPath = path + infoDiff.lightshowFilename;
       const difficultyFile = zip.file(difficultyPath);
       if (!difficultyFile) {
-         logger?.tError(
-            tag('extractBeatmaps'),
-            `Missing ${infoDiff.filename} file for ${infoDiff.characteristic} ${infoDiff.difficulty}, ignoring.`,
-         );
+         const message = `Missing ${infoDiff.filename} for ${infoDiff.characteristic} ${infoDiff.difficulty}.`;
+         logger?.tError(tag('extractBeatmaps'), message);
+         warn?.(message);
          return null;
       }
       logger?.tInfo(
@@ -299,7 +372,10 @@ export function extractBeatmaps(
       const preparations = getCached(loadedByLightshow, lightshowPath, () => []);
       // BPM, audio data and parse options are common to this extraction. Paths
       // identify serialized inputs; the resolved entry inputs identify preparation.
-      const inputs = resolvePreparationInputs(info, infoDiff);
+      const requirements = readRequirements(infoDiff.customData._requirements);
+      if (requirements === null)
+         warn?.(`Invalid requirements list for ${infoDiff.characteristic} ${infoDiff.difficulty}.`);
+      const inputs = resolvePreparationInputs(info, infoDiff, requirements);
       let loadedDifficulty = preparations.find((p) => deepEqual(p.inputs, inputs))?.result;
       const canonical = loadedDifficulty === undefined;
       if (!loadedDifficulty) {
@@ -315,20 +391,7 @@ export function extractBeatmaps(
             );
             if ('parseError' in parsed) return parsed;
             const jsonDifficulty = parsed.json;
-            const explicitSchemaVersion = serializedSchemaVersion(jsonDifficulty);
-            const schemaVersion = explicitSchemaVersion ?? 'Unknown';
-            const jsonVerStr = explicitSchemaVersion?.at(0);
-            let jsonDifficultyVer: number;
-            if (jsonVerStr) {
-               jsonDifficultyVer = parseInt(jsonVerStr);
-            } else {
-               logger?.tWarn(
-                  tag('extractBeatmaps'),
-                  'Could not identify beatmap version from JSON, assume implicit version',
-                  2,
-               );
-               jsonDifficultyVer = 2;
-            }
+            const schemaVersion = serializedSchemaVersion(jsonDifficulty) ?? 'Unknown';
 
             if ('_notes' in jsonDifficulty && 'version' in jsonDifficulty) {
                logger?.tError(
@@ -341,20 +404,23 @@ export function extractBeatmaps(
                customDataOwnership: 'transfer',
                schemaCheck: checkedSchemaOptions('difficulty', jsonDifficulty, parseOptions),
             });
+            const jsonDifficultyVer = data.version;
+            const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
+            if (jsonDifficultyVer === 4 && !mapAudioInfo?.bpm.length) {
+               throw new Error('Missing or invalid BPM audio timing data for v4 difficulty.');
+            }
             if (jsonDifficultyVer === 4) {
                const readLightshow = await getCached(lightshowReaders, lightshowPath, () =>
                   Promise.resolve().then(() =>
-                     extractLightshowReader(zip, infoDiff, path, parseOptions),
+                     extractLightshowReader(zip, infoDiff, path, parseOptions, warn),
                   ),
                );
                if (readLightshow) {
-                  const loaded = loadParsedLightshow(readLightshow(), infoDiff, parseOptions);
+                  const loaded = loadParsedLightshow(readLightshow(), infoDiff, parseOptions, warn);
                   if (loaded) data.lightshow = loaded.lightshow;
                }
             }
             if (parseOptions.sorting) sortLoadedBeatmap(data);
-
-            const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
 
             return {
                container: prepareBeatmapContainer(
@@ -367,6 +433,9 @@ export function extractBeatmaps(
                      audioInfo: mapAudioInfo,
                      schemaVersion,
                   },
+                  inputs,
+                  requirements,
+                  budget,
                   prepareLoadedObject,
                ),
             };
@@ -378,8 +447,83 @@ export function extractBeatmaps(
          throw new Error(
             `${infoDiff.characteristic} ${infoDiff.difficulty} ${loadedResult.parseError}`,
          );
-      return canonical ? loadedResult.container : { ...loadedResult.container, info: infoDiff };
+      return canonical
+         ? loadedResult.container
+         : { ...loadedResult.container, info: infoDiff, requirements };
    });
+}
+
+interface IExtractBeatmapOptions {
+   readonly path?: string;
+   readonly parse?: IMapParseOptions;
+   readonly audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>;
+   readonly onWarning?: (message: string) => void;
+   readonly onEntrySettled?: (
+      index: number,
+      outcome: PromiseSettledResult<IBeatmapContainer | null>,
+   ) => void;
+}
+
+/** Prepares the available difficulties in Info order, keeping the first usable entry per selection. */
+export async function extractBeatmaps(
+   info: wrapper.IWrapInfo,
+   zip: IMapArchive,
+   {
+      path = '',
+      parse = DEFAULT_MAP_PARSE_OPTIONS,
+      audioInfo,
+      onWarning,
+      onEntrySettled,
+   }: IExtractBeatmapOptions = {},
+): Promise<IBeatmapContainer[]> {
+   const logger = getLogger();
+   const entries = prepareDifficultyEntries(info, zip, path, parse, audioInfo, onWarning);
+   const loaded = await Promise.all(
+      entries.map((entry, index) =>
+         entry.then(
+            (beatmap) => {
+               onEntrySettled?.(index, { status: 'fulfilled', value: beatmap });
+               return beatmap;
+            },
+            (error: unknown) => {
+               const { characteristic, difficulty } = info.difficulties[index];
+               const reason = error instanceof Error ? error.message : String(error);
+               const message = `${characteristic} ${difficulty}: ${reason}`;
+               const failure =
+                  error instanceof BeatmapSchemaError
+                     ? new BeatmapSchemaError(message, { cause: error })
+                     : new Error(message, { cause: error });
+               if (!parse.dataError) {
+                  onWarning?.(`Skipped ${message}`);
+                  logger?.tError(tag('extractBeatmaps'), message);
+               }
+               onEntrySettled?.(index, { status: 'rejected', reason: failure });
+               if (parse.dataError) throw failure;
+               return null;
+            },
+         ),
+      ),
+   );
+
+   const seen = new Set<string>();
+   const duplicates = new Set<string>();
+   const beatmaps: IBeatmapContainer[] = [];
+   for (const beatmap of loaded) {
+      if (!beatmap) continue;
+      const { characteristic, difficulty } = beatmap.info;
+      const key = JSON.stringify([characteristic, difficulty]);
+      if (seen.has(key)) {
+         duplicates.add(`${characteristic} ${difficulty}`);
+      } else {
+         seen.add(key);
+         beatmaps.push(beatmap);
+      }
+   }
+   if (duplicates.size)
+      onWarning?.(
+         `Ignored duplicate difficulties after the first usable entry: ${[...duplicates].join(', ')}.`,
+      );
+   return beatmaps;
 }
 
 /** Inputs for preparing one difficulty and its loaded lightshow. */
@@ -409,7 +553,54 @@ export interface ICreateBeatmapContainerOptions {
  * @throws {Error} If preparation cannot produce complete metadata for an object kind.
  */
 export function createBeatmapContainer(options: ICreateBeatmapContainerOptions): IBeatmapContainer {
-   return prepareBeatmapContainer(options, prepareObject);
+   assertUsableBaseBpm(options.info.audio.bpm);
+   const requirements = readRequirements(options.infoBeatmap.customData._requirements);
+   return prepareBeatmapContainer(
+      options,
+      resolvePreparationInputs(options.info, options.infoBeatmap, requirements),
+      requirements,
+      { ...PREPARATION_LIMITS },
+      prepareObject,
+   );
+}
+
+interface IPreparationBudget {
+   chainLinks: number;
+   swingSeconds: number;
+}
+
+function assertUsableBaseBpm(bpm: number): void {
+   if (!Number.isFinite(bpm) || bpm <= 0) {
+      throw new Error('Map analysis requires a positive base BPM.');
+   }
+}
+
+function hasSaberColor(object: { color: number }): boolean {
+   return object.color === NoteColor.RED || object.color === NoteColor.BLUE;
+}
+
+function analysisOrder<
+   T extends { time: number; precalculated: { [PrecalculateKey.SECOND_TIME]: number } },
+>(source: T[], usable?: (object: T) => boolean): T[] {
+   let filtered: T[] | undefined;
+   let ordered = true;
+   let lastBeat = -Infinity;
+   for (let index = 0; index < source.length; index++) {
+      const object = source[index];
+      if (
+         !Number.isFinite(object.time) ||
+         !Number.isFinite(precalculated(object)[PrecalculateKey.SECOND_TIME]) ||
+         (usable && !usable(object))
+      ) {
+         filtered ??= source.slice(0, index);
+         continue;
+      }
+      if (object.time < lastBeat) ordered = false;
+      lastBeat = object.time;
+      filtered?.push(object);
+   }
+   const values = filtered ?? source;
+   return ordered ? values : values.toSorted((a, b) => a.time - b.time);
 }
 
 function prepareBeatmapContainer(
@@ -422,9 +613,11 @@ function prepareBeatmapContainer(
       audioInfo,
       schemaVersion,
    }: ICreateBeatmapContainerOptions,
+   inputs: PreparationInputs,
+   requirements: readonly string[] | null,
+   budget: IPreparationBudget,
    prepare: typeof prepareObject,
 ): IBeatmapContainer {
-   const inputs = resolvePreparationInputs(info, infoBeatmap);
    const resolvedSchemaVersion =
       schemaVersion ?? serializedSchemaVersion(jsonDifficulty) ?? 'Unknown';
    const timeProcessor = TimeProcessor.create(
@@ -435,16 +628,78 @@ function prepareBeatmapContainer(
    if (version === 4 && audioInfo) {
       timeProcessor.timescale = audioInfo.bpm;
    }
+   if (
+      timeProcessor.timescale.some(
+         ({ scale }) => scale === undefined || !Number.isFinite(scale) || scale <= 0,
+      )
+   ) {
+      throw new Error('Difficulty has an invalid BPM scale.');
+   }
    const stopIndexingTiming = indexTimingForBatch(timeProcessor);
-   let swingAnalysis = swing.info(beatmap, timeProcessor, inputs.characteristic, inputs.difficulty);
+   const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version, prepare);
+   const { difficulty } = preparedBeatmap;
+   const orderedDifficulty = {
+      ...difficulty,
+      colorNotes: analysisOrder(difficulty.colorNotes, hasSaberColor),
+      bombNotes: analysisOrder(difficulty.bombNotes),
+      arcs: analysisOrder(difficulty.arcs, hasSaberColor),
+      chains: analysisOrder(difficulty.chains, hasSaberColor),
+      obstacles: analysisOrder(
+         difficulty.obstacles,
+         (obstacle) =>
+            Number.isFinite(obstacle.time + obstacle.duration) &&
+            Number.isFinite(precalculated(obstacle)[PrecalculateKey.DURATION_SECOND_TIME]),
+      ),
+      njsEvents: analysisOrder(difficulty.njsEvents),
+   };
+   let first = Infinity;
+   let last = -Infinity;
+   for (const objects of [
+      orderedDifficulty.colorNotes,
+      orderedDifficulty.bombNotes,
+      orderedDifficulty.chains,
+   ]) {
+      if (objects.length === 0) continue;
+      first = Math.min(first, precalculated(objects[0])[PrecalculateKey.SECOND_TIME]);
+      last = Math.max(
+         last,
+         precalculated(objects[objects.length - 1])[PrecalculateKey.SECOND_TIME],
+      );
+   }
+   for (const obstacle of orderedDifficulty.obstacles) {
+      if (!isInteractiveObstacle(obstacle)) continue;
+      const start = precalculated(obstacle)[PrecalculateKey.SECOND_TIME];
+      first = Math.min(first, start);
+      last = Math.max(last, timeProcessor.toRealTime(obstacle.time + obstacle.duration), start);
+   }
+   const playableRange = first === Infinity ? null : { first, last };
+   // bsmap sizes its arrays from max(0, latest interactive beat) converted to seconds.
+   const swingSeconds = Math.floor(Math.max(0, last, timeProcessor.toRealTime(0)) + 1);
+   if (!Number.isFinite(swingSeconds) || swingSeconds > budget.swingSeconds) {
+      throw new Error(
+         `Swing analysis exceeds the ${PREPARATION_LIMITS.swingSeconds} second map preparation budget.`,
+      );
+   }
+   let chainLinks = 0;
+   for (const chain of orderedDifficulty.chains) {
+      if (chain.sliceCount > 1) chainLinks += Math.ceil(chain.sliceCount) - 1;
+   }
+   if (chainLinks > budget.chainLinks) {
+      throw new Error(
+         `Chain expansion exceeds the ${PREPARATION_LIMITS.chainLinks} link map preparation budget.`,
+      );
+   }
+   const orderedBeatmap = { ...preparedBeatmap, difficulty: orderedDifficulty };
+   let swingAnalysis = swing.info(
+      orderedBeatmap,
+      timeProcessor,
+      inputs.characteristic,
+      inputs.difficulty,
+   );
    // Remove this correction when bsmap's swing.info subtracts absolute timestamps
    // instead of converting a beat difference, which is incorrect with BPM changes or offsets.
    if (swingAnalysis.total.total !== 0) {
-      const duration = Math.max(
-         timeProcessor.toRealTime(getLastInteractiveTime(beatmap)) -
-            timeProcessor.toRealTime(getFirstInteractiveTime(beatmap)),
-         0,
-      );
+      const duration = playableRange ? playableRange.last - playableRange.first : 0;
       const withRate = (summary: typeof swingAnalysis.total) => ({
          ...summary,
          perSecond: duration > 0 ? summary.total / duration : 0,
@@ -456,21 +711,35 @@ function prepareBeatmapContainer(
          total: withRate(swingAnalysis.total),
       };
    }
-   const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version, prepare);
    // bsmap's swing generator retains the supplied color note references.
    const preparedSwing = swingAnalysis as swing.ISwingAnalysis<PreparedColorNote>;
    applySnappedAngles(preparedSwing);
 
    const env = inputs.environment;
+   const scoreChains = orderedDifficulty.chains;
+   const scoreBeatmap = scoreChains.some((chain) => !Number.isInteger(chain.sliceCount))
+      ? {
+           ...orderedBeatmap,
+           difficulty: {
+              ...orderedDifficulty,
+              chains: scoreChains.filter((chain) => Number.isInteger(chain.sliceCount)),
+           },
+        }
+      : orderedBeatmap;
    const container: IBeatmapContainer = {
       info: infoBeatmap,
       environment: env,
+      originalEnvironment: inputs.originalEnvironment,
+      requirements,
+      saberColors: [inputs.colorLeft, inputs.colorRight],
       timeProcessor,
       njs: new NoteJumpSpeed(timeProcessor.bpm, inputs.njs, inputs.njsOffset),
       data: preparedBeatmap,
-      noteContainer: getNoteContainer(preparedBeatmap, timeProcessor),
+      orderedDifficulty,
+      playableRange,
+      noteContainer: getNoteContainer(orderedBeatmap, timeProcessor),
       swingAnalysis: preparedSwing,
-      score: calculatePreparedScore(preparedBeatmap),
+      score: calculatePreparedScore(scoreBeatmap),
       stats: {
          basicEvents: stats.countEvent(
             beatmap.lightshow.basicEvents,
@@ -497,6 +766,8 @@ function prepareBeatmapContainer(
       rawVersion: version as 4,
       schemaVersion: resolvedSchemaVersion,
    };
+   budget.chainLinks -= chainLinks;
+   budget.swingSeconds -= swingSeconds;
    stopIndexingTiming?.();
    return container;
 }

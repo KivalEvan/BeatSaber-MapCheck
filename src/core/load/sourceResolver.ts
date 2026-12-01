@@ -16,12 +16,6 @@ export type MapSourceResolver = (
    onProgress: (progress: IDownloadProgress) => void,
 ) => Promise<IResolvedMapSource>;
 
-function validateHash(input: string): string {
-   const hash = input.trim();
-   if (!/^[0-9a-f]+$/i.test(hash)) throw new Error('invalid hash');
-   return hash;
-}
-
 export const resolveMapSource: MapSourceResolver = async (source, signal, onProgress) => {
    switch (source.kind) {
       case 'arrayBuffer':
@@ -44,7 +38,7 @@ export const resolveMapSource: MapSourceResolver = async (source, signal, onProg
          };
       }
       case 'hash': {
-         const url = sanitizeUrl(await fetchMapFromHash(validateHash(source.hash), signal));
+         const url = sanitizeUrl(await fetchMapFromHash(source.hash, signal));
          return { archive: await downloadArchive(url, signal, onProgress) };
       }
       case 'url': {

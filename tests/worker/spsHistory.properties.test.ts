@@ -19,8 +19,7 @@ function prepare(
    });
    const jsonDifficulty = { ...contents, version: '3.0.0' as const };
    const chart = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
-   const prepared = { info, beatmaps: [chart], nested: false, contributors: [], audioInfo: null };
-   return { chart, stats: buildStatsValues(prepared, chart, duration ?? 0) };
+   return { chart, stats: buildStatsValues(chart, duration) };
 }
 
 it.each([60, 120, 240])('takes the numeric median of ten-second sections at %s BPM', (bpm) => {
@@ -155,7 +154,7 @@ it.each([60, 120, 240])('keeps an instantaneous swing summary finite at %s BPM',
          expect(chart.swingAnalysis.total.total).toBe(1);
          for (const hand of ['total', 'red', 'blue'] as const) {
             expect(chart.swingAnalysis[hand].perSecond, `${hand} at beat ${beat}`).toBe(0);
-            expect(stats[`stats__table-sps-avg-${hand}`]).toBe('0');
+            expect(stats[`stats__table-sps-avg-${hand}`]).toBe('N/A');
          }
       }
    }

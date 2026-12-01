@@ -1,5 +1,6 @@
 import panelStyles from '../../components/Panel.module.scss';
 import { For, Show, createMemo, type JSX, type ParentProps, type Setter } from 'solid-js';
+import type { IBeatmapCounts } from '../../../worker/protocol.ts';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { useStatsModel } from './statsModel.ts';
 
@@ -78,13 +79,18 @@ interface IValueProps {
    id: string;
    colSpan?: number;
    children?: string;
+   count?: keyof IBeatmapCounts;
 }
 
 export function Value(props: IValueProps) {
    const model = useStatsModel();
+   const value = () =>
+      props.count === undefined
+         ? model().values[props.id]
+         : model().current?.beatmap?.counts[props.count];
    return (
       <td class={statsPanelStyles['stats__table-element']} id={props.id} colSpan={props.colSpan}>
-         {model().values[props.id] ?? props.children ?? <span aria-hidden="true">&nbsp;</span>}
+         {value() ?? props.children ?? <span aria-hidden="true">&nbsp;</span>}
       </td>
    );
 }
@@ -94,7 +100,7 @@ type StatsValueRowProps = IStatsRowProps & Omit<IValueProps, 'children'>;
 export function StatsValueRow(props: StatsValueRowProps) {
    return (
       <StatsRow label={props.label} labelSpan={props.labelSpan} class={props.class}>
-         <Value id={props.id} colSpan={props.colSpan} />
+         <Value id={props.id} colSpan={props.colSpan} count={props.count} />
       </StatsRow>
    );
 }

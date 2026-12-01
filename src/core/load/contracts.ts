@@ -1,5 +1,6 @@
 import type { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import type { IContributorImageUrl } from '../../beatmap/contributor.ts';
+import type { IMapPreparationOptions } from '../../beatmap/loading/prepare.ts';
 import type { IBeatmapDto, IPreparedMapDto } from '../../worker/protocol.ts';
 import type { IMediaSnapshot } from './mediaResources.ts';
 
@@ -61,6 +62,7 @@ export interface ILoadSessionReady {
    readonly id: string;
    readonly map: ILoadedMap;
    readonly message: string;
+   readonly workerError?: IAppError;
 }
 
 export interface ILoadSessionError {
@@ -83,31 +85,14 @@ export interface ILoadedMapMetadata {
    readonly beatmaps: readonly IBeatmapDto[];
    readonly contributors: readonly IContributorImageUrl[];
    readonly nested: boolean;
+   readonly warnings?: readonly string[];
    readonly audioInfo: IPreparedMapDto['audioInfo'];
    readonly duration: number | null;
-   readonly loadSettings: ILoadSettingsSnapshot;
+   readonly loadSettings: IMapPreparationOptions;
    readonly bpm: { readonly base: number; readonly minimum: number; readonly maximum: number };
 }
 
 export interface ILoadedMap {
    readonly metadata: ILoadedMapMetadata;
    readonly media: IMediaSnapshot;
-}
-
-export interface ILoadSettingsSnapshot {
-   readonly load: {
-      readonly audio: boolean;
-      readonly cover: boolean;
-      readonly contributor: boolean;
-   };
-   readonly parse: {
-      readonly sorting: boolean;
-      readonly dataCheck: boolean;
-      readonly dataError: boolean;
-      /** Opts into ZIP CRC verification and JSON value/nesting scans for this load. */
-      readonly archiveSafetyChecks?: boolean;
-   };
-   readonly facts: {
-      readonly aprilFooled: number;
-   };
 }

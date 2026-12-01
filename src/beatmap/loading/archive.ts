@@ -158,12 +158,11 @@ function toError(error: unknown, message: string): Error {
    return error instanceof Error ? error : new Error(message);
 }
 
+export const INFO_FILE_NAMES = ['Info.dat', 'info.dat', 'Info.json', 'info.json'] as const;
+
 export function isInfoFile(path: string): boolean {
    const segments = path.split('/');
-   return (
-      segments.length <= 2 &&
-      ['Info.dat', 'info.dat', 'Info.json', 'info.json'].includes(segments.at(-1) ?? '')
-   );
+   return segments.length <= 2 && INFO_FILE_NAMES.some((filename) => filename === segments.at(-1));
 }
 
 /** Loads an archive with optional CRC and JSON structure checks, disabled by default. */

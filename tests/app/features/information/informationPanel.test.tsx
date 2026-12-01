@@ -17,6 +17,7 @@ async function setup(initialTab = 'info') {
    const [activeMainTab, setActive] = createSignal(initialTab);
    const [sessionId, setSession] = createSignal<string | null>('map-a');
    const [loadError, setLoadError] = createSignal(false);
+   const [workerError, setWorkerError] = createSignal<Error>();
    const [media, setMedia] = createStore({ duration: 120 });
    const [selection, setSelection] = createStore({
       characteristic: 'Standard',
@@ -48,6 +49,7 @@ async function setup(initialTab = 'info') {
                  : {
                       kind: 'ready',
                       id: sessionId(),
+                      workerError: workerError(),
                       map: { media, metadata: { duration: 100, contributors: [] } },
                    },
       }),
@@ -62,6 +64,7 @@ async function setup(initialTab = 'info') {
       setActive,
       setSession,
       setLoadError,
+      setWorkerError,
       setMedia,
       setSelection,
       setSettings,
@@ -90,6 +93,7 @@ it('coalesces hidden selection, rounding and duration changes into one latest re
    h.setActive('info');
    expect(h.requestInformation).toHaveBeenCalledTimes(2);
    expect(h.requestInformation.mock.calls[1][0]).toEqual({
+      loadId: 'map-a',
       characteristic: 'Standard',
       difficulty: 'Hard',
       rounding: 1,
@@ -103,6 +107,18 @@ it('coalesces hidden selection, rounding and duration changes into one latest re
    h.setActive('info');
    expect(h.requestInformation).toHaveBeenCalledTimes(2);
    expect(h.host.textContent).toContain('latest');
+});
+
+it('retains matching cached information after the loaded worker fails', async () => {
+   const h = await setup();
+   h.pending[0].resolve(data('cached information'));
+   await Promise.resolve();
+
+   h.setWorkerError(new Error('Worker timed out.'));
+   expect(h.host.textContent).toContain('cached information');
+   h.setSelection('difficulty', 'Hard');
+   expect(h.host.textContent).not.toContain('cached information');
+   expect(h.requestInformation).toHaveBeenCalledTimes(1);
 });
 
 it('aborts hidden consumers, ignores late completion and retries on return', async () => {

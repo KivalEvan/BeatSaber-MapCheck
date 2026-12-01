@@ -9,12 +9,15 @@ import informationPanelStyles from './InformationPanel.module.scss';
 const statusClass = `${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`;
 const errorStatusClass = `${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`;
 
+type InformationRequestState =
+   | { readonly kind: 'idle' }
+   | { readonly kind: 'loading'; readonly key: string }
+   | { readonly kind: 'failed'; readonly message: string };
+
 interface IInformationState {
    readonly sessionId: string | null;
-   readonly requestKey: string | null;
    readonly cached: { readonly key: string; readonly data: IInformationData } | null;
-   readonly loading: boolean;
-   readonly error: string | null;
+   readonly request: InformationRequestState;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -42,10 +45,8 @@ export function InformationPanel() {
    const contributors = createMemo(() => map()?.metadata.contributors ?? []);
    const [information, setInformation] = createSignal<IInformationState>({
       sessionId: null,
-      requestKey: null,
       cached: null,
-      loading: false,
-      error: null,
+      request: { kind: 'idle' },
    });
    createEffect(() => {
       const session = app.session();
@@ -55,41 +56,54 @@ export function InformationPanel() {
       const retained = sameSession ? previous.cached : null;
       // Keep session invalidation live, but do not subscribe to hidden request inputs.
       // Effect cleanup cancels the previous consumer when the panel becomes hidden.
-      if (app.activeMainTab() !== 'info') {
+      if (app.activeMainTab() !== 'info' || session.kind !== 'ready') {
          setInformation({
             sessionId,
-            requestKey: null,
             cached: retained,
-            loading: false,
-            error: null,
+            request: { kind: 'idle' },
          });
          return;
       }
-      const loaded = map();
       const characteristic = app.selection.characteristic;
       const difficulty = app.selection.difficulty;
-      const duration = loaded?.media.duration ?? loaded?.metadata.duration ?? null;
-      const mapKey =
-         sessionId && characteristic && difficulty
-            ? `${sessionId}:${characteristic}:${difficulty}`
+      const duration = session.map.media.duration ?? session.map.metadata.duration;
+      const requestKey =
+         characteristic && difficulty
+            ? JSON.stringify([
+                 session.id,
+                 characteristic,
+                 difficulty,
+                 app.settings.rounding,
+                 duration,
+              ])
             : null;
-      const requestKey = mapKey ? JSON.stringify([mapKey, app.settings.rounding, duration]) : null;
-      const hasCachedResponse = retained?.key === requestKey;
-      setInformation({
-         sessionId,
-         requestKey,
-         cached: retained,
-         loading: !hasCachedResponse && loaded !== null && mapKey !== null,
-         error: null,
-      });
-      if (hasCachedResponse || !loaded || !characteristic || !difficulty || !requestKey) return;
+      if (session.workerError) {
+         setInformation({
+            sessionId,
+            cached: retained?.key === requestKey ? retained : null,
+            request: { kind: 'idle' },
+         });
+         return;
+      }
+      if (retained?.key === requestKey || !characteristic || !difficulty || !requestKey) {
+         setInformation({ sessionId, cached: retained, request: { kind: 'idle' } });
+         return;
+      }
+      const request = { kind: 'loading', key: requestKey } as const;
+      setInformation({ sessionId, cached: retained, request });
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       const isCurrentRequest = (): boolean =>
-         !controller.signal.aborted && untrack(() => information().requestKey) === requestKey;
+         !controller.signal.aborted && untrack(() => information().request) === request;
       void app
          .requestInformation(
-            { characteristic, difficulty, rounding: app.settings.rounding, duration },
+            {
+               loadId: session.id,
+               characteristic,
+               difficulty,
+               rounding: app.settings.rounding,
+               duration,
+            },
             controller.signal,
          )
          .then(
@@ -97,10 +111,8 @@ export function InformationPanel() {
                if (!isCurrentRequest()) return;
                setInformation({
                   sessionId,
-                  requestKey,
-                  cached: { key: requestKey, data },
-                  loading: false,
-                  error: null,
+                  cached: { key: request.key, data },
+                  request: { kind: 'idle' },
                });
             },
             (error: unknown) => {
@@ -108,14 +120,17 @@ export function InformationPanel() {
                const message = error instanceof Error ? error.message : String(error);
                setInformation({
                   sessionId,
-                  requestKey,
                   cached: null,
-                  loading: false,
-                  error: message,
+                  request: { kind: 'failed', message },
                });
             },
          );
    });
+   const loading = () => information().request.kind === 'loading';
+   const errorMessage = () => {
+      const request = information().request;
+      return request.kind === 'failed' ? request.message : null;
+   };
    const data = createMemo(() => information().cached?.data);
    return (
       <Show when={map() || sessionMessage()}>
@@ -210,16 +225,16 @@ export function InformationPanel() {
                </section>
                <div
                   class={`${panelStyles['panel-card']} ${informationPanelStyles['info__table-card']}`}
-                  aria-busy={information().loading ? 'true' : 'false'}
+                  aria-busy={loading() ? 'true' : 'false'}
                >
-                  <Show when={information()?.error}>
+                  <Show when={errorMessage()}>
                      {(error) => (
                         <div class={errorStatusClass} role="alert">
                            {`ERROR: ${error()}`}
                         </div>
                      )}
                   </Show>
-                  <Show when={information()?.loading}>
+                  <Show when={loading()}>
                      <div
                         class={statusClass}
                         classList={{ 'visually-hidden': information().cached !== null }}

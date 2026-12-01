@@ -12,6 +12,14 @@
    }
 }
 
+.load-error {
+   margin: 1rem clamp(1rem, 4vw, 3.5rem);
+
+   p {
+      margin: 0 0 0.5rem;
+   }
+}
+
 .topbar {
    &__inner {
       display: flex;

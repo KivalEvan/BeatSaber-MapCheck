@@ -140,10 +140,15 @@ function loadRequest(
    };
 }
 
-function informationRequest(requestId: string, duration: number | null = null): IMapWorkerRequest {
+function informationRequest(
+   requestId: string,
+   loadId: string,
+   duration: number | null = null,
+): IMapWorkerRequest {
    return {
       type: 'information',
       requestId,
+      loadId,
       characteristic: 'Standard',
       difficulty: 'Easy',
       rounding: 2,
@@ -819,7 +824,7 @@ describe('map worker lifecycle', () => {
             await preparedChart(harness, id, chartArchive(version, 'DefaultEnvironment', chart));
             for (const duration of [20, null]) {
                const requestId = `information-${id}-${duration}`;
-               harness.dispatch(informationRequest(requestId, duration));
+               harness.dispatch(informationRequest(requestId, id, duration));
                const response = await harness.waitFor(
                   (message): message is MapWorkerResponse =>
                      responseFor(requestId)(message) &&
@@ -1094,7 +1099,7 @@ describe('map worker lifecycle', () => {
             expect(load.type).toBe('prepared');
 
             const requestId = `info-${version}`;
-            harness.dispatch(informationRequest(requestId));
+            harness.dispatch(informationRequest(requestId, version));
             const response = await harness.waitFor(responseFor(requestId));
             expect(response).toMatchObject({ type: 'information' });
             if (response.type !== 'information') throw new Error('Information request failed.');
@@ -1235,7 +1240,7 @@ describe('map worker lifecycle', () => {
             .filter((entry) => responseFor('old-request')(entry.message)),
       ).toEqual([]);
 
-      harness.dispatch(informationRequest('information-request'));
+      harness.dispatch(informationRequest('information-request', 'new-load'));
       const information = await harness.waitFor(responseFor('information-request'));
       expect(information).toMatchObject({
          type: 'information',
@@ -1358,7 +1363,7 @@ describe('map worker lifecycle', () => {
       );
 
       harness.dispatch(loadRequest('pending-request', 'pending-load', archiveFor('Pending')));
-      harness.dispatch(informationRequest('pending-information'));
+      harness.dispatch(informationRequest('pending-information', 'pending-load'));
       const informationError = await harness.waitFor(
          messageFor<IMapWorkerError>('error', 'pending-information'),
       );
@@ -1379,7 +1384,12 @@ describe('map worker lifecycle', () => {
          loadRequest('second-information-load', 'second-information', archiveFor('Second')),
       );
 
-      harness.dispatch(informationRequest('newest-information'));
+      harness.dispatch(informationRequest('stale-information', 'first-information'));
+      expect(await harness.waitFor(responseFor('stale-information'))).toMatchObject({
+         type: 'error',
+         error: { message: 'Information load ID does not match the prepared map.' },
+      });
+      harness.dispatch(informationRequest('newest-information', 'second-information'));
       const information = await harness.waitFor(responseFor('newest-information'));
       const summary = (
          information as {
@@ -1515,6 +1525,74 @@ describe('map worker lifecycle', () => {
       expect(
          harness.messages.filter((entry) => responseFor('active-analysis')(entry.message)),
       ).toEqual([]);
+   });
+
+   it('keeps a legacy difficulty when v4 audio timing is unusable and ignores Info filename suffix decoys', async () => {
+      const files = archiveFiles('Nested');
+      const info = JSON.parse(strFromU8(files['Info.dat']));
+      const difficulties = info._difficultyBeatmapSets[0]._difficultyBeatmaps;
+      difficulties.push({
+         ...difficulties[0],
+         _difficulty: 'Expert',
+         _difficultyRank: 7,
+         _beatmapFilename: 'Modern.dat',
+      });
+      const bytes = zipFiles({
+         'NotInfo.dat': strToU8('{}'),
+         'Map/Info.dat': jsonBytes(info),
+         'Map/Easy.dat': files['Easy.dat'],
+         'Map/Modern.dat': jsonBytes({ version: '4.0.0' }),
+         'Map/BPMInfo.dat': jsonBytes({
+            _songFrequency: 0,
+            _songSampleCount: 44100,
+            _regions: [
+               { _startBeat: 0, _endBeat: 2, _startSampleIndex: 0, _endSampleIndex: 44100 },
+            ],
+         }),
+      });
+      const request = loadRequest('timing-request', 'timing-load', bytes);
+      request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError: false } };
+      harness = await createWorkerHarness();
+      const prepared = await loadPreparedMap(harness, request);
+      expect(prepared.data.nested).toBe(true);
+      expect(prepared.data.info.song.title).toBe('Nested');
+      expect(prepared.data.beatmaps.map((beatmap) => beatmap.info.difficulty)).toEqual(['Easy']);
+      expect(prepared.data.warnings).toEqual(
+         expect.arrayContaining([
+            expect.stringContaining('positive sample rate'),
+            expect.stringContaining('Skipped Standard Expert'),
+         ]),
+      );
+   });
+
+   it('fails before publishing a prepared map with no usable difficulties', async () => {
+      const files = archiveFiles('No Difficulties');
+      delete files['Easy.dat'];
+      const request = loadRequest('no-difficulties', 'empty', zipFiles(files));
+      request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError: false } };
+      harness = await createWorkerHarness();
+      harness.dispatch(request);
+      const failed = await harness.waitFor(messageFor<IMapWorkerError>('error', 'no-difficulties'));
+      expect(failed.error.message).toContain('No usable difficulties. Missing Easy.dat');
+   });
+
+   it('publishes the first usable chart for a repeated difficulty selection', async () => {
+      const files = archiveFiles('Duplicate');
+      const info = JSON.parse(strFromU8(files['Info.dat']));
+      const difficulties = info._difficultyBeatmapSets[0]._difficultyBeatmaps;
+      difficulties.unshift({ ...difficulties[0], _beatmapFilename: 'Missing.dat' });
+      difficulties.push({ ...difficulties[1], _beatmapFilename: 'Alternate.dat' });
+      files['Info.dat'] = jsonBytes(info);
+      files['Alternate.dat'] = files['Easy.dat'];
+      harness = await createWorkerHarness();
+      const prepared = await loadPreparedMap(
+         harness,
+         loadRequest('duplicates', 'duplicates-load', zipFiles(files)),
+      );
+      expect(prepared.data.beatmaps.map(({ info }) => info.filename)).toEqual(['Easy.dat']);
+      expect(prepared.data.warnings).toContain(
+         'Ignored duplicate difficulties after the first usable entry: Standard Easy.',
+      );
    });
 
    it('suppresses an active analysis error after a newer load starts', async () => {

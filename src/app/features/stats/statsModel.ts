@@ -40,13 +40,13 @@ export function createStatsModel(app: ReturnType<typeof useApp>): Accessor<IStat
    return createMemo<IStatsModel>(() => {
       const current = selected(app);
       if (!current?.beatmap) return { current, values: {} };
-      const duration = current.map.metadata.duration ?? 0;
-      const nps = duration ? current.beatmap.statsNoteCount / duration : 0;
+      const duration = current.map.metadata.duration;
+      const nps = duration === null ? null : current.beatmap.counts.notes / duration;
       return {
          current,
          values: {
             ...current.beatmap.statsValues,
-            'stats__table-nps-overall': String(Math.round(nps * 100) / 100),
+            'stats__table-nps-overall': nps === null ? 'N/A' : String(Math.round(nps * 100) / 100),
          },
       };
    });
