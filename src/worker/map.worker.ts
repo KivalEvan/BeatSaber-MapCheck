@@ -1,14 +1,15 @@
+import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../beatmap/loading/schemaError.ts';
 import { getLastInteractiveTime, getLogger } from 'bsmap';
 import {
    extractBeatmaps,
    extractBpmInfo,
-   type extractInfo,
    extractInfoWithVersion,
 } from '../beatmap/loading/index.ts';
 import {
    isInfoFile,
    loadArchive,
    type ArchiveResourceKind,
+   type IArchiveFile,
    type IMapArchive,
 } from '../beatmap/loading/archive.ts';
 import type {
@@ -26,11 +27,8 @@ import type {
 import type {
    IMapWorkerError,
    IMapWorkerAudio,
-   IMapWorkerInformation,
    IMapWorkerInformationRequest,
-   IMapWorkerGameplayDiff,
    IMapWorkerGameplayDiffRequest,
-   IMapWorkerGameplaySnapshot,
    IMapWorkerGameplaySnapshotRequest,
    IMapWorkerLoadRequest,
    IMapWorkerPrepared,
@@ -96,6 +94,7 @@ function serializeError(error: unknown): ISerializedWorkerError {
       return {
          name: error.name,
          message: error.message,
+         ...(error instanceof BeatmapSchemaError ? { code: BEATMAP_SCHEMA_ERROR } : {}),
          stack: error.stack,
       };
    }
@@ -132,10 +131,6 @@ function sendError(requestId: string, error: unknown): void {
    workerScope.postMessage(response);
 }
 
-function fileAt(zip: IMapArchive, path: string, filename: string) {
-   return zip.file(path + filename);
-}
-
 function imageMimeType(filename: string): string {
    switch (filename.split('.').at(-1)?.toLowerCase()) {
       case 'avif':
@@ -158,81 +153,69 @@ function imageMimeType(filename: string): string {
    }
 }
 
-async function extractCover(
-   zip: IMapArchive,
-   info: Awaited<ReturnType<typeof extractInfo>>,
-   path: string,
-   enabled: boolean,
-): Promise<IImageData | undefined> {
-   const logger = getLogger();
-   logger?.tInfo(tag('extractCover'), 'Loading cover image');
-   const imageFile = enabled ? fileAt(zip, path, info.coverImageFilename) : undefined;
-   if (enabled && imageFile) {
-      try {
-         return {
-            data: imageFile.arrayBuffer(),
-            mimeType: imageMimeType(info.coverImageFilename),
-         };
-      } catch (error) {
-         logger?.tError(tag('extractCover'), error);
-      }
-   } else {
-      logger?.tError(tag('extractCover'), `${info.coverImageFilename} does not exists.`);
-   }
-   return undefined;
-}
+const mediaLogSource = {
+   cover: 'extractCover',
+   contributor: 'extractContributors',
+   audio: 'extractAudio',
+} as const;
 
-async function extractContributors(
+function archiveMedia(
    zip: IMapArchive,
-   info: Awaited<ReturnType<typeof extractInfo>>,
    path: string,
-   enabled: boolean,
-): Promise<IPreparedMap['contributors']> {
-   const logger = getLogger();
-   const contributors: IPreparedMap['contributors'] = [];
-   if (!info.customData._contributors) {
-      return contributors;
+   load: IMapWorkerLoadRequest['options']['load'],
+) {
+   function read<T>(
+      kind: keyof typeof mediaLogSource,
+      filename: string,
+      logger: ReturnType<typeof getLogger>,
+      convert: (file: IArchiveFile, filename: string) => T,
+   ): T | undefined {
+      const file = load[kind] ? zip.file(path + filename) : undefined;
+      const source = mediaLogSource[kind];
+      if (!file) {
+         const suffix = kind === 'audio' ? 'does not exist.' : 'does not exists.';
+         logger?.tError(tag(source), `${filename} ${suffix}`);
+         return undefined;
+      }
+      try {
+         return convert(file, filename);
+      } catch (error) {
+         logger?.tError(tag(source), error);
+         return undefined;
+      }
    }
-   for (const contributor of info.customData._contributors) {
-      logger?.tInfo(tag('extractContributors'), 'Loading contributor image ' + contributor._name);
-      const imageFile = enabled ? fileAt(zip, path, contributor._iconPath) : undefined;
-      let image: IImageData | null = null;
-      if (enabled && imageFile) {
-         try {
-            image = {
-               data: imageFile.arrayBuffer(),
-               mimeType: imageMimeType(contributor._iconPath),
-            };
-         } catch (error) {
-            logger?.tError(tag('extractContributors'), error);
+
+   function image(file: IArchiveFile, filename: string): IImageData {
+      return { data: file.arrayBuffer(), mimeType: imageMimeType(filename) };
+   }
+
+   return {
+      async cover(filename: string) {
+         const logger = getLogger();
+         logger?.tInfo(tag('extractCover'), 'Loading cover image');
+         return read('cover', filename, logger, image);
+      },
+      async contributors(
+         entries: NonNullable<IPreparedMap['info']['customData']['_contributors']>,
+      ): Promise<IPreparedMap['contributors']> {
+         const logger = getLogger();
+         const contributors: IPreparedMap['contributors'] = [];
+         for (const contributor of entries) {
+            logger?.tInfo(
+               tag('extractContributors'),
+               'Loading contributor image ' + contributor._name,
+            );
+            const data = read('contributor', contributor._iconPath, logger, image);
+            contributors.push({ ...contributor, _image: data ?? null });
          }
-      } else {
-         logger?.tError(tag('extractContributors'), `${contributor._iconPath} does not exists.`);
-      }
-      contributors.push({ ...contributor, _image: image });
-   }
-   return contributors;
-}
-
-async function extractAudio(
-   zip: IMapArchive,
-   info: Awaited<ReturnType<typeof extractInfo>>,
-   path: string,
-   enabled: boolean,
-): Promise<ArrayBuffer | undefined> {
-   const logger = getLogger();
-   logger?.tInfo(tag('extractAudio'), 'Loading audio');
-   const audioFile = enabled ? fileAt(zip, path, info.audio.filename) : undefined;
-   if (enabled && audioFile) {
-      try {
-         return audioFile.arrayBuffer();
-      } catch (error) {
-         logger?.tError(tag('extractAudio'), error);
-      }
-   } else {
-      logger?.tError(tag('extractAudio'), `${info.audio.filename} does not exist.`);
-   }
-   return undefined;
+         return contributors;
+      },
+      async audio(filename: string) {
+         const logger = getLogger();
+         logger?.tInfo(tag('extractAudio'), 'Loading audio');
+         return read('audio', filename, logger, (file) => file.arrayBuffer());
+      },
+   };
 }
 
 function itemStatus(pending: Set<string>, completed: number, total: number): string {
@@ -335,16 +318,15 @@ async function prepareMap(
    if (mapCount === 0) {
       pending.delete('map');
    }
-   const coverPromise = extractCover(zip, info, path, request.options.load.cover).finally(() =>
-      reportItem('cover image'),
-   );
-   const contributorsPromise = extractContributors(
-      zip,
-      info,
-      path,
-      request.options.load.contributor,
-   ).finally(() => reportItem('contributors image'));
-   const audioTask = extractAudio(zip, info, path, request.options.load.audio)
+   const media = archiveMedia(zip, path, request.options.load);
+   const coverPromise = media
+      .cover(info.coverImageFilename)
+      .finally(() => reportItem('cover image'));
+   const contributorsPromise = media
+      .contributors(info.customData._contributors || [])
+      .finally(() => reportItem('contributors image'));
+   const audioTask = media
+      .audio(info.audio.filename)
       .then((audio) => {
          if (audio && isCurrent()) {
             const response: IMapWorkerAudio = {
@@ -428,31 +410,32 @@ async function handleRequest(request: IMapWorkerLoadRequest): Promise<void> {
    }
 }
 
-function handleInformation(request: IMapWorkerInformationRequest): void {
-   try {
-      const prepared = preparedLoad;
-      if (!prepared) throw new Error('No prepared map is available for information.');
-      const response: IMapWorkerInformation = {
-         type: 'information',
-         requestId: request.requestId,
-         data: createInformationData(prepared.map, request),
-      };
-      workerScope.postMessage(response);
-   } catch (error) {
-      sendError(request.requestId, error);
+type MapQuery =
+   IMapWorkerInformationRequest | IMapWorkerGameplaySnapshotRequest | IMapWorkerGameplayDiffRequest;
+
+function requirePreparedMap(
+   operation: 'information' | 'analysis' | 'gameplay snapshot' | 'gameplay comparison',
+   loadId?: () => string,
+): IPreparedMap {
+   const prepared = preparedLoad;
+   if (!prepared) throw new Error(`No prepared map is available for ${operation}.`);
+   if (loadId && loadId() !== prepared.loadId) {
+      const subject =
+         operation === 'analysis'
+            ? 'Analysis run'
+            : operation[0].toUpperCase() + operation.slice(1);
+      throw new Error(`${subject} load ID does not match the prepared map.`);
    }
+   return prepared.map;
 }
 
-function gameplayBeatmap(
+function readGameplaySnapshot(
    loadId: string,
    selection: IGameplaySelection,
-   operation: string,
-): { readonly preparedLoadId: string; readonly beatmap: IBeatmapContainer } {
-   const prepared = preparedLoad;
-   if (!prepared) throw new Error(`No prepared map is available for gameplay ${operation}.`);
-   if (loadId !== prepared.loadId)
-      throw new Error(`Gameplay ${operation} load ID does not match the prepared map.`);
-   const beatmap = prepared.map.beatmaps.find(
+   operation: 'snapshot' | 'comparison',
+) {
+   const prepared = requirePreparedMap(`gameplay ${operation}`, () => loadId);
+   const beatmap = prepared.beatmaps.find(
       (candidate) =>
          candidate.info.characteristic === selection.characteristic &&
          candidate.info.difficulty === selection.difficulty,
@@ -461,56 +444,43 @@ function gameplayBeatmap(
       throw new Error(
          `Gameplay ${operation} selection was not found: ${selection.characteristic} / ${selection.difficulty}.`,
       );
-   return { preparedLoadId: prepared.loadId, beatmap };
+   return createGameplaySnapshot(loadId, selection, beatmap);
 }
 
-function handleGameplaySnapshot(request: IMapWorkerGameplaySnapshotRequest): void {
-   try {
-      const { preparedLoadId, beatmap } = gameplayBeatmap(
-         request.loadId,
-         request.selection,
-         'snapshot',
-      );
-      const response: IMapWorkerGameplaySnapshot = {
-         type: 'gameplaySnapshot',
-         requestId: request.requestId,
-         snapshot: createGameplaySnapshot(preparedLoadId, request.selection, beatmap),
-      };
-      workerScope.postMessage(response);
-   } catch (error) {
-      sendError(request.requestId, error);
+function mapQueryResponse(request: MapQuery): MapWorkerResponse {
+   switch (request.type) {
+      case 'information': {
+         const map = requirePreparedMap('information');
+         return {
+            type: 'information',
+            requestId: request.requestId,
+            data: createInformationData(map, request),
+         };
+      }
+      case 'gameplaySnapshot':
+         return {
+            type: 'gameplaySnapshot',
+            requestId: request.requestId,
+            snapshot: readGameplaySnapshot(request.loadId, request.selection, 'snapshot'),
+         };
+      case 'compareGameplay': {
+         const before = readGameplaySnapshot(request.loadId, request.baseline, 'comparison');
+         const after =
+            request.target.kind === 'snapshot'
+               ? request.target.snapshot
+               : readGameplaySnapshot(request.loadId, request.target.selection, 'comparison');
+         return {
+            type: 'gameplayDiff',
+            requestId: request.requestId,
+            diff: compareGameplaySnapshots(before, after),
+         };
+      }
    }
 }
 
-function handleGameplayDiff(request: IMapWorkerGameplayDiffRequest): void {
+function handleMapQuery(request: MapQuery): void {
    try {
-      const baseline = gameplayBeatmap(request.loadId, request.baseline, 'comparison');
-      const before = createGameplaySnapshot(
-         baseline.preparedLoadId,
-         request.baseline,
-         baseline.beatmap,
-      );
-      const after =
-         request.target.kind === 'snapshot'
-            ? request.target.snapshot
-            : (() => {
-                 const target = gameplayBeatmap(
-                    request.loadId,
-                    request.target.selection,
-                    'comparison',
-                 );
-                 return createGameplaySnapshot(
-                    target.preparedLoadId,
-                    request.target.selection,
-                    target.beatmap,
-                 );
-              })();
-      const response: IMapWorkerGameplayDiff = {
-         type: 'gameplayDiff',
-         requestId: request.requestId,
-         diff: compareGameplaySnapshots(before, after),
-      };
-      workerScope.postMessage(response);
+      workerScope.postMessage(mapQueryResponse(request));
    } catch (error) {
       sendError(request.requestId, error);
    }
@@ -589,10 +559,7 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
    const controller = new AbortController();
    analysisControllers.set(request.requestId, controller);
    try {
-      const prepared = preparedLoad;
-      if (!prepared) throw new Error('No prepared map is available for analysis.');
-      if (request.run.loadId !== prepared.loadId)
-         throw new Error('Analysis run load ID does not match the prepared map.');
+      const map = requirePreparedMap('analysis', () => request.run.loadId);
       const [{ analyzeChecks }, { workerCheckRegistry }] = await loadAnalysisModules();
       let nextUpdate = -Infinity;
       const onProgress = (progress: IAnalysisProgress): void => {
@@ -606,7 +573,7 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
       };
       const snapshot = await analyzeChecks(
          {
-            contexts: analysisContexts(request, prepared.map),
+            contexts: analysisContexts(request, map),
             parameters: request.parameters,
             scope: request.scope,
             signal: controller.signal,
@@ -623,12 +590,7 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
             snapshot,
          });
    } catch (error) {
-      if (!controller.signal.aborted)
-         workerScope.postMessage({
-            type: 'error',
-            requestId: request.requestId,
-            error: serializeError(error),
-         });
+      if (!controller.signal.aborted) sendError(request.requestId, error);
    } finally {
       analysisControllers.delete(request.requestId);
    }
@@ -652,9 +614,12 @@ workerScope.addEventListener(
    (event: MessageEvent<IMapWorkerRequest | AnalysisWorkerRequest>) => {
       const request = event.data;
       if (request.type === 'load') void handleRequest(request);
-      else if (request.type === 'information') handleInformation(request);
-      else if (request.type === 'gameplaySnapshot') handleGameplaySnapshot(request);
-      else if (request.type === 'compareGameplay') handleGameplayDiff(request);
+      else if (
+         request.type === 'information' ||
+         request.type === 'gameplaySnapshot' ||
+         request.type === 'compareGameplay'
+      )
+         handleMapQuery(request);
       else if (request.type === 'analyze') void handleAnalysis(request);
       else if (request.type === 'preload') void handlePreload(request);
       else analysisControllers.get(request.requestId)?.abort();

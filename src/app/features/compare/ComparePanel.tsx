@@ -29,39 +29,53 @@ function difficultyLabel(selection: IGameplaySelection): string {
    return `${CHARACTERISTIC_LABELS[selection.characteristic] ?? selection.characteristic} / ${DIFFICULTY_LABELS[selection.difficulty] ?? selection.difficulty}`;
 }
 
-function DifficultySelect(props: {
-   readonly id: string;
-   readonly label: string;
+function CompareSource(props: {
+   readonly kind: 'baseline' | 'target';
+   readonly title: string | undefined;
    readonly beatmaps: readonly IBeatmapDto[];
    readonly value: string;
    readonly onChange: (key: string) => void;
 }) {
+   const baseline = props.kind === 'baseline';
+   const side = baseline ? 'Before' : 'After';
+   const headingId = `compare-${side.toLowerCase()}-heading`;
+   const selectId = `compare-${props.kind}`;
    return (
-      <label class={comparePanelStyles.compare__field} for={props.id}>
-         <span class="visually-hidden">{props.label}</span>
-         <select
-            id={props.id}
-            disabled={!props.beatmaps.length}
-            onChange={(event) => props.onChange(event.currentTarget.value)}
-         >
-            <Show when={!props.beatmaps.length}>
-               <option value="">No map loaded</option>
-            </Show>
-            <For each={props.beatmaps}>
-               {(beatmap) => (
-                  <option
-                     value={selectionKey(beatmap.info)}
-                     selected={selectionKey(beatmap.info) === props.value}
-                  >
-                     {difficultyLabel(beatmap.info)}
-                     {beatmap.info.customData._difficultyLabel
-                        ? ` - ${beatmap.info.customData._difficultyLabel}`
-                        : ''}
-                  </option>
-               )}
-            </For>
-         </select>
-      </label>
+      <section class={comparePanelStyles.compare__source} aria-labelledby={headingId}>
+         <div class={comparePanelStyles['compare__source-heading']}>
+            <h3 id={headingId}>{side}</h3>
+            <span class={comparePanelStyles['compare__map-name']} title={props.title}>
+               {props.title ?? (baseline ? undefined : 'No map selected')}
+            </span>
+         </div>
+         <label class={comparePanelStyles.compare__field} for={selectId}>
+            <span class="visually-hidden">
+               {baseline ? 'Baseline difficulty' : 'Comparison difficulty'}
+            </span>
+            <select
+               id={selectId}
+               disabled={!props.beatmaps.length}
+               onChange={(event) => props.onChange(event.currentTarget.value)}
+            >
+               <Show when={!props.beatmaps.length}>
+                  <option value="">No map loaded</option>
+               </Show>
+               <For each={props.beatmaps}>
+                  {(beatmap) => (
+                     <option
+                        value={selectionKey(beatmap.info)}
+                        selected={selectionKey(beatmap.info) === props.value}
+                     >
+                        {difficultyLabel(beatmap.info)}
+                        {beatmap.info.customData._difficultyLabel
+                           ? ` - ${beatmap.info.customData._difficultyLabel}`
+                           : ''}
+                     </option>
+                  )}
+               </For>
+            </select>
+         </label>
+      </section>
    );
 }
 
@@ -338,48 +352,20 @@ export function ComparePanel() {
                </p>
             </Show>
             <div class={comparePanelStyles.compare__sources}>
-               <section
-                  class={comparePanelStyles.compare__source}
-                  aria-labelledby="compare-before-heading"
-               >
-                  <div class={comparePanelStyles['compare__source-heading']}>
-                     <h3 id="compare-before-heading">Before</h3>
-                     <span
-                        class={comparePanelStyles['compare__map-name']}
-                        title={baselineSession()?.map.metadata.info.song.title}
-                     >
-                        {baselineSession()?.map.metadata.info.song.title}
-                     </span>
-                  </div>
-                  <DifficultySelect
-                     id="compare-baseline"
-                     label="Baseline difficulty"
-                     beatmaps={baselineBeatmaps()}
-                     value={baselineKey()}
-                     onChange={setBaselineKey}
-                  />
-               </section>
-               <section
-                  class={comparePanelStyles.compare__source}
-                  aria-labelledby="compare-after-heading"
-               >
-                  <div class={comparePanelStyles['compare__source-heading']}>
-                     <h3 id="compare-after-heading">After</h3>
-                     <span
-                        class={comparePanelStyles['compare__map-name']}
-                        title={targetSession()?.map.metadata.info.song.title}
-                     >
-                        {targetSession()?.map.metadata.info.song.title ?? 'No map selected'}
-                     </span>
-                  </div>
-                  <DifficultySelect
-                     id="compare-target"
-                     label="Comparison difficulty"
-                     beatmaps={targetBeatmaps()}
-                     value={selectedTargetKey()}
-                     onChange={setTargetKey}
-                  />
-               </section>
+               <CompareSource
+                  kind="baseline"
+                  title={baselineSession()?.map.metadata.info.song.title}
+                  beatmaps={baselineBeatmaps()}
+                  value={baselineKey()}
+                  onChange={setBaselineKey}
+               />
+               <CompareSource
+                  kind="target"
+                  title={targetSession()?.map.metadata.info.song.title}
+                  beatmaps={targetBeatmaps()}
+                  value={selectedTargetKey()}
+                  onChange={setTargetKey}
+               />
             </div>
             <Show when={comparison().kind === 'running'}>
                <p class={comparePanelStyles.compare__progress} role="status">

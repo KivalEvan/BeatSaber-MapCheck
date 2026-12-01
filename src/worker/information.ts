@@ -8,7 +8,6 @@ import {
    minToHhmmss,
    round,
    secToMmss,
-   type IColor,
    type wrapper,
 } from 'bsmap';
 import { EnvironmentRename } from 'bsmap/environment';
@@ -76,129 +75,94 @@ interface IInformationCustomEvent {
 const strings = (input: unknown): string[] =>
    Array.isArray(input) ? input.filter((item): item is string => typeof item === 'string') : [];
 
-function parseColorObject(color: unknown): IColor | null {
-   if (typeof color !== 'object' || color === null || Array.isArray(color)) return null;
-   const alpha = 'a' in color ? color.a : undefined;
-   if (
-      !('r' in color) ||
-      !('g' in color) ||
-      !('b' in color) ||
-      typeof color.r !== 'number' ||
-      typeof color.g !== 'number' ||
-      typeof color.b !== 'number' ||
-      (alpha !== undefined && typeof alpha !== 'number')
-   )
-      return null;
-   return alpha !== undefined
-      ? { r: color.r, g: color.g, b: color.b, a: alpha }
-      : { r: color.r, g: color.g, b: color.b };
-}
+const colorComponentHex = (value: number): string =>
+   Math.round(Math.max(0, Math.min(255, value <= 1 ? value * 255 : value)))
+      .toString(16)
+      .padStart(2, '0');
 
-const colorHex = (color: unknown): string | null => {
+function colorHex(color: unknown): string | null {
    if (typeof color === 'string') {
       const normalized = color.trim();
       if (!/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(normalized)) return null;
       return normalized.length === 7 ? `${normalized.toLowerCase()}ff` : normalized.toLowerCase();
    }
-   const objectColor = parseColorObject(color);
-   const values = Array.isArray(color)
-      ? color.slice(0, 3)
-      : objectColor
-        ? [objectColor.r, objectColor.g, objectColor.b]
-        : [];
-   const alpha = Array.isArray(color) ? (color[3] ?? 1) : objectColor ? (objectColor.a ?? 1) : null;
+   let values: unknown[];
+   let alpha: unknown;
+   if (Array.isArray(color)) {
+      values = color.slice(0, 3);
+      alpha = color[3] ?? 1;
+   } else if (typeof color === 'object' && color !== null) {
+      const { r, g, b, a = 1 } = color as Record<string, unknown>;
+      values = [r, g, b];
+      alpha = a;
+   } else return null;
    if (
       values.length < 3 ||
-      !values
-         .slice(0, 3)
-         .every((value): value is number => typeof value === 'number' && Number.isFinite(value)) ||
+      !values.every(
+         (value): value is number => typeof value === 'number' && Number.isFinite(value),
+      ) ||
       typeof alpha !== 'number' ||
       !Number.isFinite(alpha)
    )
       return null;
-   const component = (value: number) =>
-      Math.round(Math.max(0, Math.min(255, value <= 1 ? value * 255 : value)))
-         .toString(16)
-         .padStart(2, '0');
-   return `#${values
-      .slice(0, 3)
-      .map((value) => component(value))
-      .join('')}${component(alpha)}`;
-};
+   return `#${values.map(colorComponentHex).join('')}${colorComponentHex(alpha)}`;
+}
 
 function namedColors(source: object, names: Readonly<Record<string, string>>): IColorValues {
-   const entries = Object.entries(source).flatMap(([key, color]) => {
+   const values: string[] = [];
+   const colors: string[] = [];
+   for (const [key, color] of Object.entries(source)) {
       const hex = colorHex(color);
-      return hex && names[key] ? [[`${hex} -- ${names[key]}`, hex] as const] : [];
-   });
-   return { values: entries.map(([text]) => text), colors: entries.map(([, color]) => color) };
+      if (hex && names[key]) {
+         values.push(`${hex} -- ${names[key]}`);
+         colors.push(hex);
+      }
+   }
+   return { values, colors };
 }
+
+const customColorKeys = [
+   '_colorLeft',
+   '_colorRight',
+   '_envColorLeft',
+   '_envColorRight',
+   '_envColorWhite',
+   '_envColorLeftBoost',
+   '_envColorRightBoost',
+   '_envColorWhiteBoost',
+   '_obstacleColor',
+] as const;
 
 function customColors(
    custom: wrapper.IWrapInfoBeatmap['customData'],
    environment: string | undefined,
 ): IColorValues {
-   if (
-      ![
-         '_colorLeft',
-         '_colorRight',
-         '_envColorLeft',
-         '_envColorRight',
-         '_envColorLeftBoost',
-         '_envColorRightBoost',
-         '_envColorWhite',
-         '_envColorWhiteBoost',
-         '_obstacleColor',
-      ].some((key) => custom[key])
-   ) {
-      return { values: [], colors: [] };
-   }
+   if (!customColorKeys.some((key) => custom[key])) return { values: [], colors: [] };
    const schemeName = EnvironmentSchemeName[
       (environment ?? 'DefaultEnvironment') as keyof typeof EnvironmentSchemeName
    ] as keyof typeof ColorScheme | undefined;
    const scheme = schemeName ? ColorScheme[schemeName] : undefined;
-   const keys = [
-      '_colorLeft',
-      '_colorRight',
-      '_envColorLeft',
-      '_envColorRight',
-      '_envColorWhite',
-      '_envColorLeftBoost',
-      '_envColorRightBoost',
-      '_envColorWhiteBoost',
-      '_obstacleColor',
-   ] as const;
-   const colors = Object.fromEntries(keys.map((key) => [key, colorHex(scheme?.[key])])) as Record<
-      string,
-      string | null
-   >;
+   const colors = {} as Record<(typeof customColorKeys)[number], string | null>;
+   for (const key of customColorKeys)
+      colors[key] = colorHex(custom[key]) ?? colorHex(scheme?.[key]);
    const hasNote = !!(custom._colorLeft || custom._colorRight);
    const hasEvent = !!(custom._envColorLeft || custom._envColorRight);
    const hasBoost = !!(custom._envColorLeftBoost || custom._envColorRightBoost);
-   const hasObstacle = !!custom._obstacleColor;
-   for (const key of keys) {
-      const hex = colorHex(custom[key]);
-      if (hex) colors[key] = hex;
+   for (const side of ['Left', 'Right'] as const) {
+      const note = `_color${side}` as const;
+      const event = `_envColor${side}` as const;
+      const boost = `${event}Boost` as const;
+      if (!custom[event] && custom[note]) colors[event] = colorHex(custom[note]);
+      if (hasBoost) colors[boost] ??= colors[event];
+      if (!hasNote) colors[note] = null;
+      if (!hasEvent) colors[event] = hasNote ? colors[note] : null;
    }
-   if (!custom._envColorLeft && custom._colorLeft)
-      colors._envColorLeft = colorHex(custom._colorLeft);
-   if (!custom._envColorRight && custom._colorRight)
-      colors._envColorRight = colorHex(custom._colorRight);
-   if (hasBoost) {
-      colors._envColorLeftBoost =
-         colorHex(custom._envColorLeftBoost) ?? colors._envColorLeftBoost ?? colors._envColorLeft;
-      colors._envColorRightBoost =
-         colorHex(custom._envColorRightBoost) ??
-         colors._envColorRightBoost ??
-         colors._envColorRight;
-   }
-   if (!hasNote) colors._colorLeft = colors._colorRight = null;
-   if (!hasEvent) {
-      colors._envColorLeft = hasNote ? colors._colorLeft : null;
-      colors._envColorRight = hasNote ? colors._colorRight : null;
-   }
-   if (!hasObstacle) colors._obstacleColor = null;
+   if (!custom._obstacleColor) colors._obstacleColor = null;
    return namedColors(colors, CustomColorRename as Record<string, string>);
+}
+
+function summaryField(id: string, label: string, value: string) {
+   return { id, label, values: [{ value }] };
 }
 
 export function createInformationSummary(prepared: IPreparedMap): IInformationSummary {
@@ -229,11 +193,11 @@ export function createInformationSummary(prepared: IPreparedMap): IInformationSu
       : null;
    return {
       fields: [
-         {
-            id: 'info__info-version',
-            label: 'Info version',
-            values: [{ value: prepared.serializedInfoVersion ?? String(info.version) }],
-         },
+         summaryField(
+            'info__info-version',
+            'Info version',
+            prepared.serializedInfoVersion ?? String(info.version),
+         ),
          {
             id: 'preview',
             label: 'Preview',
@@ -242,19 +206,11 @@ export function createInformationSummary(prepared: IPreparedMap): IInformationSu
                { label: 'Duration', value: `${info.audio.previewDuration}s` },
             ],
          },
-         {
-            id: 'audio-file',
-            label: 'Audio file',
-            values: [{ value: info.audio.filename }],
-         },
-         {
-            id: 'cover-file',
-            label: 'Cover image',
-            values: [{ value: info.coverImageFilename }],
-         },
-         { id: 'level-author', label: 'Level author', values: [{ value: author }] },
-         { id: 'environment', label: 'Environment', values: [{ value: environmentNames }] },
-         { id: 'editor', label: 'Editor', values: [{ value: editorName ?? '' }] },
+         summaryField('audio-file', 'Audio file', info.audio.filename),
+         summaryField('cover-file', 'Cover image', info.coverImageFilename),
+         summaryField('level-author', 'Level author', author),
+         summaryField('environment', 'Environment', environmentNames),
+         summaryField('editor', 'Editor', editorName ?? ''),
       ]
          .map((field) => ({
             ...field,
@@ -281,6 +237,17 @@ export function createInformationRows(
    } finally {
       stopIndexingTiming?.();
    }
+}
+
+const paginated = { paginate: true };
+
+function informationRow(
+   name: string,
+   label: string,
+   values: readonly string[],
+   options?: Pick<IInformationRow, 'colors' | 'paginate'>,
+): IInformationRow {
+   return { id: `info__${name}`, label, values, ...options };
 }
 
 function createSelectedInformationRows(
@@ -348,110 +315,95 @@ function createSelectedInformationRows(
       prepared.info.environmentNames.at(selected.info.environmentId),
    );
    const timeSpent = difficulty.time ?? difficulty._time;
-   const first = time.toRealTime(getFirstInteractiveTime(selected.data));
-   const last = time.toRealTime(getLastInteractiveTime(selected.data));
+   const firstBeat = getFirstInteractiveTime(selected.data);
+   const range =
+      firstBeat === Number.MAX_VALUE
+         ? null
+         : {
+              first: time.toRealTime(firstBeat),
+              last: time.toRealTime(getLastInteractiveTime(selected.data)),
+           };
    return [
-      {
-         id: 'info__version',
-         label: 'Version',
-         values: selected.schemaVersion === 'Unknown' ? [] : [selected.schemaVersion],
-      },
-      {
-         id: 'info__mappers',
-         label: 'Mappers',
-         values: selected.info.authors.mappers,
-         paginate: true,
-      },
-      {
-         id: 'info__lighters',
-         label: 'Lighters',
-         values: selected.info.authors.lighters,
-         paginate: true,
-      },
-      {
-         id: 'info__environmentId',
-         label: 'Environment',
-         values: [prepared.info.environmentNames.at(selected.info.environmentId)].flatMap(
-            (environment) =>
-               environment
-                  ? [EnvironmentRename[environment as keyof typeof EnvironmentRename] ?? 'Unknown']
-                  : [],
-         ),
-      },
-      {
-         id: 'info__play-time',
-         label: 'Play Time',
-         values:
-            first || last
-               ? [
-                    `${secToMmss(first)} to ${secToMmss(last)}${request.duration ? ` -- [ ${secToMmss(last - first)} / ${secToMmss(request.duration)} ]` : ''}`,
-                 ]
+      informationRow(
+         'version',
+         'Version',
+         selected.schemaVersion === 'Unknown' ? [] : [selected.schemaVersion],
+      ),
+      informationRow('mappers', 'Mappers', selected.info.authors.mappers, paginated),
+      informationRow('lighters', 'Lighters', selected.info.authors.lighters, paginated),
+      informationRow(
+         'environmentId',
+         'Environment',
+         [prepared.info.environmentNames.at(selected.info.environmentId)].flatMap((environment) =>
+            environment
+               ? [EnvironmentRename[environment as keyof typeof EnvironmentRename] ?? 'Unknown']
                : [],
-      },
-      {
-         id: 'info__time-spend',
-         label: 'Time Spent',
-         values: typeof timeSpent === 'number' ? [minToHhmmss(timeSpent)] : [],
-      },
-      {
-         id: 'info__color-scheme',
-         label: 'Color Scheme',
-         values: colors.values,
+         ),
+      ),
+      informationRow(
+         'play-time',
+         'Play Time',
+         range
+            ? [
+                 `${secToMmss(range.first)} to ${secToMmss(range.last)}${request.duration ? ` -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(request.duration)} ]` : ''}`,
+              ]
+            : ['N/A'],
+      ),
+      informationRow(
+         'time-spend',
+         'Time Spent',
+         typeof timeSpent === 'number' ? [minToHhmmss(timeSpent)] : [],
+      ),
+      informationRow('color-scheme', 'Color Scheme', colors.values, {
          colors: colors.colors,
          paginate: false,
-      },
-      {
-         id: 'info__custom-color',
-         label: 'Custom Color',
-         values: inheritedCustomColors.values,
+      }),
+      informationRow('custom-color', 'Custom Color', inheritedCustomColors.values, {
          colors: inheritedCustomColors.colors,
          paginate: false,
-      },
-      {
-         id: 'info__requirements',
-         label: 'Requirements',
-         values: strings(custom.requirements ?? custom._requirements),
-         paginate: true,
-      },
-      {
-         id: 'info__suggestions',
-         label: 'Suggestions',
-         values: strings(custom.suggestions ?? custom._suggestions),
-         paginate: true,
-      },
-      {
-         id: 'info__information',
-         label: 'Information',
-         values: strings(custom.information ?? custom._information),
-         paginate: true,
-      },
-      {
-         id: 'info__warnings',
-         label: 'Warnings',
-         values: strings(custom.warnings ?? custom._warnings),
-         paginate: true,
-      },
-      {
-         id: 'info__bookmarks',
-         label: 'Bookmarks',
-         values: bookmarks.map((bookmark) => {
+      }),
+      informationRow(
+         'requirements',
+         'Requirements',
+         strings(custom.requirements ?? custom._requirements),
+         paginated,
+      ),
+      informationRow(
+         'suggestions',
+         'Suggestions',
+         strings(custom.suggestions ?? custom._suggestions),
+         paginated,
+      ),
+      informationRow(
+         'information',
+         'Information',
+         strings(custom.information ?? custom._information),
+         paginated,
+      ),
+      informationRow(
+         'warnings',
+         'Warnings',
+         strings(custom.warnings ?? custom._warnings),
+         paginated,
+      ),
+      informationRow(
+         'bookmarks',
+         'Bookmarks',
+         bookmarks.map((bookmark) => {
             return `${formatBeat(bookmark.time)} -- ${bookmark.name !== '' ? bookmark.name : '**EMPTY NAME**'}`;
          }),
-         colors: bookmarks.map((bookmark) => {
-            return colorHex(bookmark.color) ?? '#333333ff';
-         }),
-         paginate: true,
-      },
-      {
-         id: 'info__bpm-changes',
-         label: 'BPM Changes',
-         values: changes,
-         paginate: true,
-      },
-      {
-         id: 'info__environment-enhancement',
-         label: 'Environment',
-         values: environments.map((environment, index) => {
+         {
+            colors: bookmarks.map((bookmark) => {
+               return colorHex(bookmark.color) ?? '#333333ff';
+            }),
+            paginate: true,
+         },
+      ),
+      informationRow('bpm-changes', 'BPM Changes', changes, paginated),
+      informationRow(
+         'environment-enhancement',
+         'Environment',
+         environments.map((environment, index) => {
             const fields = abbreviateFields(
                environment.source,
                renamer.ChromaEnvironmentAbbreviation,
@@ -461,25 +413,28 @@ function createSelectedInformationRows(
                ? `${environment.geometry ? 'Geometry' : environment.lookupMethod} [${fields}]${environment.track ? `(${environment.track})` : ''} -> ${environment.geometry && typeof environment.geometry === 'object' ? ('type' in environment.geometry ? environment.geometry.type : '_type' in environment.geometry ? environment.geometry._type : 'Unknown') : environment.id}`
                : `Error parsing environment[${index}]`;
          }),
-         paginate: true,
-      },
-      {
-         id: 'info__point-definitions',
-         label: 'Point Definitions',
-         values: legacyPoints
-            ? legacyPoints.map((point) => `${point._name} -- ${point._points.length} point(s)`)
-            : modernPoints
-              ? Object.entries(modernPoints).map(
-                   ([name, point]) =>
-                      `${name} -- ${Array.isArray(point) ? point.length : 0} point(s)`,
+         paginated,
+      ),
+      informationRow(
+         'point-definitions',
+         'Point Definitions',
+         Array.isArray(legacyPoints)
+            ? legacyPoints.flatMap((point) =>
+                 typeof point?._name === 'string' && Array.isArray(point._points)
+                    ? [`${point._name} -- ${point._points.length} point(s)`]
+                    : [],
+              )
+            : modernPoints && typeof modernPoints === 'object' && !Array.isArray(modernPoints)
+              ? Object.entries(modernPoints).flatMap(([name, point]) =>
+                   Array.isArray(point) ? [`${name} -- ${point.length} point(s)`] : [],
                 )
               : [],
-         paginate: true,
-      },
-      {
-         id: 'info__custom-events',
-         label: 'Custom Events',
-         values: events.map((event) => {
+         paginated,
+      ),
+      informationRow(
+         'custom-events',
+         'Custom Events',
+         events.map((event) => {
             const at = formatBeat(event.time);
             const fields = abbreviateFields(event.data, renamer.NEDataAbbreviation, eventFields);
             const track =
@@ -490,8 +445,8 @@ function createSelectedInformationRows(
                     : null;
             return `${at} -- ${event.type} -> [${fields}]${track ? `(${track})` : ''}`;
          }),
-         paginate: true,
-      },
+         paginated,
+      ),
    ];
 }
 

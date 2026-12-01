@@ -1,5 +1,16 @@
 // @vitest-environment jsdom
 
+import { createBeatmap, createInfo, createInfoBeatmap } from 'bsmap';
+import {
+   serializeDifficulty as serializeV2Difficulty,
+   serializeInfo as serializeV2Info,
+} from 'bsmap/schema/v2';
+import { serializeDifficulty as serializeV3Difficulty } from 'bsmap/schema/v3';
+import {
+   serializeDifficulty as serializeV4Difficulty,
+   serializeInfo as serializeV4Info,
+   serializeLightshow as serializeV4Lightshow,
+} from 'bsmap/schema/v4';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IAnalysisRequest } from '../../src/checks/analysisService';
@@ -111,14 +122,14 @@ function loadRequest(
    };
 }
 
-function informationRequest(requestId: string): IMapWorkerRequest {
+function informationRequest(requestId: string, duration: number | null = null): IMapWorkerRequest {
    return {
       type: 'information',
       requestId,
       characteristic: 'Standard',
       difficulty: 'Easy',
       rounding: 2,
-      duration: null,
+      duration,
    };
 }
 
@@ -250,6 +261,61 @@ const responseFor =
       'requestId' in message &&
       message.requestId === requestId;
 
+function chartArchive(
+   version: 2 | 3 | 4,
+   environment: 'DefaultEnvironment' | 'WeaveEnvironment',
+   chart: ReturnType<typeof createBeatmap>,
+): ArrayBuffer {
+   const info = createInfo({
+      song: { title: 'Stats history' },
+      audio: { bpm: 120, filename: 'Song.ogg', audioDataFilename: 'AudioData.dat' },
+      environmentNames: [environment],
+      difficulties: [
+         createInfoBeatmap({
+            difficulty: 'Easy',
+            characteristic: 'Standard',
+            environmentId: 0,
+            njs: 10,
+            filename: 'Easy.dat',
+            lightshowFilename: 'Lightshow.dat',
+         }),
+      ],
+   });
+   const encode = (value: unknown) => strToU8(JSON.stringify(value));
+   const files: Record<string, Uint8Array> = {
+      'Info.dat': encode(version === 4 ? serializeV4Info(info) : serializeV2Info(info)),
+      'Easy.dat': encode(
+         version === 4
+            ? serializeV4Difficulty(chart)
+            : version === 3
+              ? serializeV3Difficulty(chart)
+              : serializeV2Difficulty(chart),
+      ),
+      'Song.ogg': Uint8Array.of(1),
+   };
+   if (version === 4) {
+      files['Lightshow.dat'] = encode(serializeV4Lightshow(chart));
+      files['AudioData.dat'] = encode({
+         songFrequency: 44100,
+         songSampleCount: 441000,
+         bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
+      });
+   }
+   return zipSync(files).slice().buffer as ArrayBuffer;
+}
+
+async function preparedChart(harness: WorkerHarness, id: string, archive: ArrayBuffer) {
+   harness.dispatch(loadRequest(id, id, archive));
+   const response = await harness.waitFor(
+      (message): message is MapWorkerResponse =>
+         responseFor(id)(message) && (message.type === 'prepared' || message.type === 'error'),
+   );
+   if (response.type === 'error') throw new Error(response.error.message);
+   if (response.type !== 'prepared') throw new Error('Expected a prepared map.');
+   expect(response.data.beatmaps).toHaveLength(1);
+   return response.data.beatmaps[0];
+}
+
 describe('map worker lifecycle', () => {
    let harness: WorkerHarness | undefined;
 
@@ -259,9 +325,277 @@ describe('map worker lifecycle', () => {
       vi.doUnmock('../../src/beatmap/loading/index.ts');
       vi.doUnmock('../../src/checks/analysisService.ts');
       vi.doUnmock('../../src/checks/workerRegistry.ts');
+      vi.doUnmock('../../src/app/features/stats/statsModel.ts');
       vi.resetModules();
       vi.restoreAllMocks();
    });
+
+   it.each(['invalid lane', 'unsupported version', 'invalid JSON'])(
+      'classifies the strict load response for %s',
+      async (problem) => {
+         const chart = createBeatmap({
+            version: 4,
+            difficulty: { colorNotes: [{ time: 1, posX: 1, posY: 1 }] },
+         });
+         const files = unzipSync(new Uint8Array(chartArchive(4, 'DefaultEnvironment', chart)));
+         const difficulty = JSON.parse(strFromU8(files['Easy.dat']));
+         if (problem === 'invalid lane') difficulty.colorNotesData[0].x = 0.5;
+         if (problem === 'unsupported version') difficulty.version = '9.0.0';
+         files['Easy.dat'] = strToU8(problem === 'invalid JSON' ? '{' : JSON.stringify(difficulty));
+
+         harness = await createWorkerHarness();
+         const archive = () => zipSync(files).slice().buffer as ArrayBuffer;
+         const strict = loadRequest('strict', 'strict-load', archive());
+         strict.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataCheck: true } };
+         harness.dispatch(strict);
+         const error = await harness.waitFor(
+            (message): message is IMapWorkerError =>
+               responseFor('strict')(message) && message.type === 'error',
+         );
+         if (problem === 'invalid lane') {
+            expect(error.error).toMatchObject({
+               code: 'beatmap-schema',
+               message: expect.stringContaining('colorNotesData[0].x'),
+            });
+            const relaxed = loadRequest('relaxed', 'relaxed-load', archive());
+            relaxed.options = {
+               ...strict.options,
+               parse: { ...strict.options.parse, dataError: false },
+            };
+            harness.dispatch(relaxed);
+            expect((await harness.waitFor(preparedFor('relaxed'))).data.beatmaps).toHaveLength(1);
+         } else {
+            expect(error.error.code).toBeUndefined();
+         }
+      },
+   );
+
+   it.each([2, 3, 4] as const)(
+      'counts boost transitions in the prepared v%i map',
+      async (version) => {
+         harness = await createWorkerHarness();
+         for (const environment of ['DefaultEnvironment', 'WeaveEnvironment'] as const) {
+            for (const toggles of [[], [false], [true, true, false, true, false]]) {
+               const chart = createBeatmap({
+                  version,
+                  lightshow: {
+                     basicEvents: [{ time: 1, type: 4, value: 1 }],
+                     colorBoostEvents: toggles.map((toggle, index) => ({
+                        time: 2 + index,
+                        toggle,
+                     })),
+                  },
+               });
+               const id = `${environment}-${toggles.length}`;
+               const map = await preparedChart(
+                  harness,
+                  id,
+                  chartArchive(version, environment, chart),
+               );
+               expect(map.eventNames[5]).toBe('Boost Colors');
+               expect(map.stats.basicEvents[5]).toEqual({
+                  total: toggles.length,
+                  chroma: 0,
+                  chromaOld: 0,
+               });
+               expect(
+                  Object.values(map.stats.basicEvents).reduce((sum, row) => sum + row.total, 0),
+               ).toBe(1 + toggles.length);
+            }
+         }
+      },
+   );
+
+   it.each([3, 4] as const)('keeps one-type v%i event box groups and totals', async (version) => {
+      harness = await createWorkerHarness();
+      let selected: IMapWorkerPrepared['data']['beatmaps'][number];
+      vi.doMock('../../src/app/features/stats/statsModel.ts', () => ({
+         useStatsModel: () => () => ({ current: { beatmap: selected } }),
+      }));
+      const { render } = await import('solid-js/web');
+      const { EventBoxRows } = await import('../../src/app/features/stats/StatsTableRows.tsx');
+      const countsFor = (i: number) => [i + 1, (i + 1) * (i + 2), ((i + 1) * (i + 2) ** 2) / 2];
+      const types =
+         version === 3
+            ? (['color', 'rotate', 'translate'] as const)
+            : (['color', 'rotate', 'translate', 'fx'] as const);
+      for (const startId of [101, 160]) {
+         const groups = types.map((_, typeIndex) =>
+            Array.from({ length: typeIndex + 1 }, (_, groupIndex) => ({
+               id: startId + typeIndex,
+               time: groupIndex + 1,
+               boxes: Array.from({ length: typeIndex + 2 }, () => ({
+                  events: Array.from({ length: groupIndex + 1 }, (_, index) => ({
+                     time: index / 4,
+                  })),
+               })),
+            })),
+         );
+         const chart = createBeatmap({
+            version,
+            lightshow: {
+               lightColorEventBoxGroups: groups[0],
+               lightRotationEventBoxGroups: groups[1],
+               lightTranslationEventBoxGroups: groups[2],
+               fxEventBoxGroups: groups[3] ?? [],
+            },
+         });
+         const map = await preparedChart(
+            harness,
+            String(startId),
+            chartArchive(version, 'DefaultEnvironment', chart),
+         );
+         expect(Object.keys(map.eventGroupNames)).toEqual(types.map((_, i) => String(startId + i)));
+         const categories = [
+            map.stats.lightColorEventBoxGroups,
+            map.stats.lightRotationEventBoxGroups,
+            map.stats.lightTranslationEventBoxGroups,
+            map.stats.fxEventBoxGroups,
+         ];
+         const totals = [0, 0, 0];
+         for (const [i, type] of types.entries()) {
+            const counts = countsFor(i);
+            expect(categories[i][startId + i]).toEqual({
+               groups: counts[0],
+               boxes: counts[1],
+               bases: counts[2],
+            });
+            ['group', 'box', 'base'].forEach((kind, j) => {
+               expect(map.statsValues[`stats__table-ebg-${kind}-${type}`]).toBe(String(counts[j]));
+               totals[j] += counts[j];
+            });
+         }
+         ['group', 'box', 'base'].forEach((kind, j) => {
+            expect(map.statsValues[`stats__table-ebg-${kind}-total`]).toBe(String(totals[j]));
+         });
+         selected = map;
+         const body = document.createElement('tbody');
+         const dispose = render(EventBoxRows, body);
+         try {
+            expect(
+               Array.from(
+                  body.querySelectorAll('th[scope="rowgroup"]'),
+                  (cell) => cell.textContent,
+               ),
+            ).toEqual(types.map((_, i) => String(startId + i)));
+            expect(
+               Array.from(body.rows, (row) =>
+                  Array.from(row.cells)
+                     .slice(-3)
+                     .map((cell) => Number(cell.textContent)),
+               ),
+            ).toEqual(
+               types.flatMap((_, i) =>
+                  Array.from({ length: 4 }, (_, j) => (j === i ? countsFor(i) : [0, 0, 0])),
+               ),
+            );
+         } finally {
+            dispose();
+         }
+      }
+   });
+
+   it.each([2, 3, 4] as const)(
+      'counts v%i basic-light Chroma fields using their source format',
+      async (version) => {
+         harness = await createWorkerHarness();
+         for (const count of [1, 3, 5]) {
+            const legacy = version === 2;
+            const color = [0.25, 0.5, 0.75];
+            const chart = createBeatmap({
+               version,
+               lightshow: {
+                  basicEvents: [
+                     ...Array.from({ length: count }, (_, i) => ({
+                        time: i + 1,
+                        type: 4,
+                        value: 1,
+                        customData: legacy ? { _color: color } : { color },
+                     })),
+                     { time: count + 1, type: 4, value: 1 },
+                  ],
+               },
+            });
+            const map = await preparedChart(
+               harness,
+               String(count),
+               chartArchive(version, 'DefaultEnvironment', chart),
+            );
+            expect(map.stats.basicEvents[4]).toEqual({
+               total: count + 1,
+               chroma: count,
+               chromaOld: 0,
+            });
+         }
+      },
+   );
+
+   it.each([60, 240])('uses active v3 tempo %i in mapped NPS', async (bpm) => {
+      harness = await createWorkerHarness();
+      for (const changeBeat of [2, 6, 10]) {
+         const chart = createBeatmap({
+            version: 3,
+            difficulty: {
+               bpmEvents: [{ time: changeBeat, bpm }],
+               colorNotes: [0, changeBeat, changeBeat + 8].map((time) => ({ time })),
+            },
+         });
+         const map = await preparedChart(
+            harness,
+            String(changeBeat),
+            chartArchive(3, 'DefaultEnvironment', chart),
+         );
+         const elapsed = changeBeat / 2 + (8 * 60) / bpm;
+         expect(map.statsValues['stats__table-nps-mapped']).toBe(
+            String(Math.round((3 / elapsed) * 100) / 100),
+         );
+      }
+   });
+
+   it.each([2, 3] as const)(
+      'projects Play Time endpoints in v%i including beat zero',
+      async (version) => {
+         harness = await createWorkerHarness();
+         const cases = [
+            { beats: [0], start: '0:00', end: '0:00', length: '0:00' },
+            { beats: [], start: null, end: null, length: null },
+            ...[2, 7, 11].flatMap((seconds) => {
+               const time = `0:${String(seconds).padStart(2, '0')}`;
+               return [
+                  { beats: [0, 2 * seconds], start: '0:00', end: time, length: time },
+                  { beats: [2 * seconds], start: time, end: time, length: '0:00' },
+               ];
+            }),
+         ];
+         for (const [index, { beats, start, end, length }] of cases.entries()) {
+            const id = String(index);
+            const chart = createBeatmap({
+               version,
+               difficulty: { colorNotes: beats.map((time) => ({ time })) },
+            });
+            await preparedChart(harness, id, chartArchive(version, 'DefaultEnvironment', chart));
+            for (const duration of [20, null]) {
+               const requestId = `information-${id}-${duration}`;
+               harness.dispatch(informationRequest(requestId, duration));
+               const response = await harness.waitFor(
+                  (message): message is MapWorkerResponse =>
+                     responseFor(requestId)(message) &&
+                     (message.type === 'information' || message.type === 'error'),
+               );
+               if (response.type === 'error') throw new Error(response.error.message);
+               if (response.type !== 'information') throw new Error('Expected Information rows.');
+               const values = response.data.rows.find(
+                  (row) => row.id === 'info__play-time',
+               )?.values;
+               expect(values, JSON.stringify({ beats, duration })).toEqual([
+                  start === null
+                     ? 'N/A'
+                     : `${start} to ${end}${duration ? ` -- [ ${length} / 0:20 ]` : ''}`,
+               ]);
+            }
+         }
+      },
+   );
 
    it('keeps single-load progress, audio, and prepared behavior', async () => {
       harness = await createWorkerHarness();

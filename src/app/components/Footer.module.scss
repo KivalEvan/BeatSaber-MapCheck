@@ -28,20 +28,29 @@ footer:where(.footer) {
       gap: 0.45rem;
    }
 
-   &__author {
+   &__author,
+   &__resource,
+   &__version {
       display: inline-flex;
-      min-height: 2.75rem;
       align-items: center;
-      padding-inline: 0.15rem;
-      color: var(--shell-text);
-      font-family: var(--font-display);
-      font-size: var(--type-section-title);
-      font-style: italic;
-      font-weight: 700;
-      letter-spacing: 0.025em;
-      line-height: 1;
       text-decoration: none;
       white-space: nowrap;
+   }
+
+   &__author,
+   &__version {
+      font-family: var(--font-display);
+      font-style: italic;
+      line-height: 1;
+   }
+
+   &__author {
+      min-height: 2.75rem;
+      padding-inline: 0.15rem;
+      color: var(--shell-text);
+      font-size: var(--type-section-title);
+      font-weight: 700;
+      letter-spacing: 0.025em;
 
       &:hover {
          color: var(--shell-accent-text);
@@ -90,13 +99,9 @@ footer:where(.footer) {
    }
 
    &__resource {
-      display: inline-flex;
       min-height: 2.5rem;
-      align-items: center;
       padding: 0.1rem;
       color: var(--shell-text-muted);
-      text-decoration: none;
-      white-space: nowrap;
 
       &-face {
          display: inline-flex;
@@ -145,34 +150,23 @@ footer:where(.footer) {
    }
 
    &__version {
-      display: inline-flex;
       min-height: 2.25rem;
-      align-items: center;
       padding-inline: 0.25rem;
       color: var(--shell-text-muted);
-      font-family: var(--font-display);
       font-size: var(--type-support);
-      font-style: italic;
       font-weight: 600;
-      line-height: 1;
-      text-decoration: none;
-      white-space: nowrap;
    }
 }
 
-.footer__version:hover,
-.footer__version:focus-visible,
 footer:where(.footer) a:focus-visible {
    color: var(--shell-accent-text);
-}
-
-footer:where(.footer) a:focus-visible {
    outline-color: var(--shell-focus);
    outline-offset: 3px;
 }
 
 .footer__version:focus-visible,
 .footer__version:hover {
+   color: var(--shell-accent-text);
    text-decoration: underline;
    text-underline-offset: 0.15em;
 }
@@ -206,7 +200,6 @@ footer:where(.footer) a:focus-visible {
          grid-template-columns: repeat(4, minmax(0, 1fr));
       }
 
-      &__author,
       &__resource,
       &__version {
          min-height: 2.75rem;

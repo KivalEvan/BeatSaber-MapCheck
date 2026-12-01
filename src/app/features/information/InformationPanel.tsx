@@ -116,29 +116,7 @@ export function InformationPanel() {
    const top = () => information()?.cached?.data.summary ?? null;
    const rows = () => information()?.cached?.data.rows ?? [];
    return (
-      <Show
-         when={map()}
-         fallback={
-            <Show when={sessionMessage()}>
-               {(message) => (
-                  <section
-                     class={`${panelStyles['panel']} ${panelStyles['panel--flex']} ${informationPanelStyles['info__content']}`}
-                     aria-labelledby="information-heading"
-                  >
-                     <h2 class="visually-hidden" id="information-heading">
-                        Information
-                     </h2>
-                     <p
-                        class={`${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`}
-                        role="status"
-                     >
-                        {message()}
-                     </p>
-                  </section>
-               )}
-            </Show>
-         }
-      >
+      <Show when={map() || sessionMessage()}>
          <section
             class={`${panelStyles['panel']} ${panelStyles['panel--flex']} ${informationPanelStyles['info__content']}`}
             aria-labelledby="information-heading"
@@ -146,103 +124,125 @@ export function InformationPanel() {
             <h2 class="visually-hidden" id="information-heading">
                Information
             </h2>
-            <section
-               class={informationPanelStyles['info__overview']}
-               aria-label="Map details and contributors"
-            >
-               <div class={informationPanelStyles['info__summary']}>
-                  <For each={top()?.fields}>
-                     {(field) => (
-                        <div
-                           class={informationPanelStyles['info__summary-field']}
-                           title={field.label}
-                        >
-                           <span class={informationPanelStyles['info__label']}>{field.label}</span>
-                           <span class={informationPanelStyles['info__values']}>
-                              <For each={field.values}>
-                                 {(value) => (
-                                    <span class={informationPanelStyles['info__value']}>
-                                       <Show when={value.label}>
-                                          {(label) => (
-                                             <span
-                                                class={informationPanelStyles['info__value-label']}
-                                             >
-                                                {label()}
-                                             </span>
-                                          )}
-                                       </Show>
-                                       {value.value}
-                                    </span>
-                                 )}
-                              </For>
-                           </span>
-                        </div>
-                     )}
-                  </For>
-               </div>
-               <Show when={contributors().length > 0}>
-                  <section
-                     class={informationPanelStyles['info__contributors']}
-                     aria-labelledby="contributors-heading"
-                  >
-                     <h3
-                        class={informationPanelStyles['info__section-title']}
-                        id="contributors-heading"
-                     >
-                        Contributors
-                     </h3>
-                     <div class={informationPanelStyles['info__contributors-list']}>
-                        <For each={contributors()}>
-                           {(contributor) => (
-                              <div class={informationPanelStyles['info__contributors-card']}>
-                                 <img
-                                    class={informationPanelStyles['info__contributors-image']}
-                                    src={
-                                       contributor._imageUrl ??
-                                       `${import.meta.env.BASE_URL}img/unknown.jpg`
-                                    }
-                                    alt=""
-                                 />
-                                 <div class={informationPanelStyles['info__contributors-content']}>
-                                    <span class={informationPanelStyles['info__contributors-name']}>
-                                       {contributor._name}
-                                    </span>
-                                    <span class={informationPanelStyles['info__contributors-role']}>
-                                       {contributor._role}
-                                    </span>
-                                 </div>
-                              </div>
-                           )}
-                        </For>
-                     </div>
-                  </section>
-               </Show>
-            </section>
-            <div
-               class={informationPanelStyles['info__table-card']}
-               aria-busy={information().loading ? 'true' : 'false'}
-            >
-               <Show when={information()?.error}>
-                  {(error) => (
-                     <div
-                        class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`}
-                        role="alert"
-                     >
-                        {`ERROR: ${error()}`}
-                     </div>
-                  )}
-               </Show>
-               <Show when={information()?.loading}>
-                  <div
+            <Show
+               when={map()}
+               fallback={
+                  <p
                      class={`${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`}
-                     classList={{ 'visually-hidden': information().cached !== null }}
                      role="status"
                   >
-                     Loading map information…
+                     {sessionMessage()}
+                  </p>
+               }
+            >
+               <section
+                  class={informationPanelStyles['info__overview']}
+                  aria-label="Map details and contributors"
+               >
+                  <div class={informationPanelStyles['info__summary']}>
+                     <For each={top()?.fields}>
+                        {(field) => (
+                           <div
+                              class={informationPanelStyles['info__summary-field']}
+                              title={field.label}
+                           >
+                              <span class={informationPanelStyles['info__label']}>
+                                 {field.label}
+                              </span>
+                              <span class={informationPanelStyles['info__values']}>
+                                 <For each={field.values}>
+                                    {(value) => (
+                                       <span class={informationPanelStyles['info__value']}>
+                                          <Show when={value.label}>
+                                             {(label) => (
+                                                <span
+                                                   class={
+                                                      informationPanelStyles['info__value-label']
+                                                   }
+                                                >
+                                                   {label()}
+                                                </span>
+                                             )}
+                                          </Show>
+                                          {value.value}
+                                       </span>
+                                    )}
+                                 </For>
+                              </span>
+                           </div>
+                        )}
+                     </For>
                   </div>
-               </Show>
-               <InformationTable rows={rows()} count={app.settings.infoRowCount} />
-            </div>
+                  <Show when={contributors().length > 0}>
+                     <section
+                        class={informationPanelStyles['info__contributors']}
+                        aria-labelledby="contributors-heading"
+                     >
+                        <h3
+                           class={informationPanelStyles['info__section-title']}
+                           id="contributors-heading"
+                        >
+                           Contributors
+                        </h3>
+                        <div class={informationPanelStyles['info__contributors-list']}>
+                           <For each={contributors()}>
+                              {(contributor) => (
+                                 <div class={informationPanelStyles['info__contributors-card']}>
+                                    <img
+                                       class={informationPanelStyles['info__contributors-image']}
+                                       src={
+                                          contributor._imageUrl ??
+                                          `${import.meta.env.BASE_URL}img/unknown.jpg`
+                                       }
+                                       alt=""
+                                    />
+                                    <div
+                                       class={informationPanelStyles['info__contributors-content']}
+                                    >
+                                       <span
+                                          class={informationPanelStyles['info__contributors-name']}
+                                       >
+                                          {contributor._name}
+                                       </span>
+                                       <span
+                                          class={informationPanelStyles['info__contributors-role']}
+                                       >
+                                          {contributor._role}
+                                       </span>
+                                    </div>
+                                 </div>
+                              )}
+                           </For>
+                        </div>
+                     </section>
+                  </Show>
+               </section>
+               <div
+                  class={informationPanelStyles['info__table-card']}
+                  aria-busy={information().loading ? 'true' : 'false'}
+               >
+                  <Show when={information()?.error}>
+                     {(error) => (
+                        <div
+                           class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`}
+                           role="alert"
+                        >
+                           {`ERROR: ${error()}`}
+                        </div>
+                     )}
+                  </Show>
+                  <Show when={information()?.loading}>
+                     <div
+                        class={`${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`}
+                        classList={{ 'visually-hidden': information().cached !== null }}
+                        role="status"
+                     >
+                        Loading map information…
+                     </div>
+                  </Show>
+                  <InformationTable rows={rows()} count={app.settings.infoRowCount} />
+               </div>
+            </Show>
          </section>
       </Show>
    );

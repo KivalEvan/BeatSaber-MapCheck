@@ -1,3 +1,5 @@
+import type { MapSource } from '../../core/load/contracts.ts';
+import { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import { createMemo, createSignal, Show } from 'solid-js';
 import audioStyles from './Audio.module.scss';
 import buttonsStyles from './Buttons.module.scss';
@@ -29,6 +31,7 @@ export function Header() {
    const app = useApp();
    const [mapInput, setMapInput] = createSignal('');
    const loading = () => app.session().kind === 'loading';
+   let loadHeading: HTMLParagraphElement | undefined;
    const metadata = createMemo(() => {
       const session = app.session();
       return session.kind === 'ready'
@@ -49,34 +52,67 @@ export function Header() {
       const fileSource = session.sourceKind === 'file' || session.sourceKind === 'arrayBuffer';
       const rawMessage = session.error.message;
       const errorSentence = /[.!?]$/.test(rawMessage) ? rawMessage : `${rawMessage}.`;
-      const message = /^invalid url$/i.test(rawMessage)
-         ? 'Invalid URL. Enter a BeatSaver URL, map ID, hash, or !bsr command.'
-         : /unsupported file format/i.test(rawMessage)
-           ? 'Unsupported file format. Choose a ZIP or BSL file.'
-           : `${errorSentence} ${
-                fileSource
-                   ? 'Choose another ZIP or BSL file.'
-                   : 'Check the map source and try again.'
-             }`;
+      const schemaError = session.error.code === BEATMAP_SCHEMA_ERROR;
+      const message = schemaError
+         ? errorSentence
+         : /^invalid url$/i.test(rawMessage)
+           ? 'Invalid URL. Enter a BeatSaver URL, map ID, hash, or !bsr command.'
+           : /unsupported file format/i.test(rawMessage)
+             ? 'Unsupported file format. Choose a ZIP or BSL file.'
+             : `${errorSentence} ${
+                  fileSource
+                     ? 'Choose another ZIP or BSL file.'
+                     : 'Check the map source and try again.'
+               }`;
       return {
          id: fileSource ? 'input__file-error' : 'input__map-error',
          target: fileSource ? ('file' as const) : ('map' as const),
          message,
+         schemaError,
       };
    });
+   const load = (source: MapSource) => {
+      const focusId = document.activeElement?.id;
+      const recoverFocus =
+         focusId === 'input__file' ||
+         focusId === 'input__intro-map' ||
+         focusId === 'input__search-button';
+      const pending = app.load(source);
+      const loadingSession = app.session();
+      if (!recoverFocus || loadingSession.kind !== 'loading') return;
+      const id = loadingSession.id;
+      void pending.then(() => {
+         const current = app.session();
+         // Staged media can temporarily hide the source controls during loading.
+         if (
+            current.kind === 'error' &&
+            current.id === id &&
+            document.activeElement === document.body
+         )
+            document.getElementById(focusId)?.focus();
+      });
+   };
    const fetch = () => {
+      if (loading()) return;
       const input = mapInput().trim();
       if (!input) return;
       const beatSaverId = input.match(/^(?:!bsr\s+)?([0-9a-f]{1,6})$/i)?.[1];
-      if (beatSaverId) return void app.load({ kind: 'id', id: beatSaverId });
-      if (/^[0-9a-f]{40}$/i.test(input)) return void app.load({ kind: 'hash', hash: input });
-      return void app.load({ kind: 'url', url: input });
+      if (beatSaverId) return load({ kind: 'id', id: beatSaverId });
+      if (/^[0-9a-f]{40}$/i.test(input)) return load({ kind: 'hash', hash: input });
+      return load({ kind: 'url', url: input });
    };
    const loadFile = (file: File | null | undefined) => {
-      if (file) void app.load({ kind: 'file', file });
+      if (file && !loading()) load({ kind: 'file', file });
+   };
+   const reset = () => {
+      app.reset();
+      queueMicrotask(() => loadHeading?.focus());
    };
    const showMetadata = () => metadata() !== null || media() !== null;
-   const songSubtitle = () => metadata()?.info.song.subTitle.trim() ?? '';
+   const songSubtitle = () => {
+      const subtitle = metadata()?.info.song.subTitle;
+      return typeof subtitle === 'string' ? subtitle.trim() : '';
+   };
    const bpm = () => metadata()?.bpm;
    const difficultyCount = () => metadata()?.info.difficulties.length ?? 0;
    const characteristicCount = () =>
@@ -113,7 +149,14 @@ export function Header() {
                            }}
                         >
                            <div class={headerStyles.intro__heading}>
-                              <p class={headerStyles['track__empty-title']}>Beat Saber Map Check</p>
+                              <p
+                                 class={headerStyles['track__empty-title']}
+                                 id="map-load-heading"
+                                 ref={loadHeading}
+                                 tabIndex={-1}
+                              >
+                                 Beat Saber Map Check
+                              </p>
                            </div>
                            <div class={headerStyles.intro__fields}>
                               <label for="input__intro-map">
@@ -129,7 +172,7 @@ export function Header() {
                                     aria-describedby={
                                        loadError()?.target === 'map' ? loadError()!.id : undefined
                                     }
-                                    disabled={loading()}
+                                    readOnly={loading()}
                                     onInput={(event) => {
                                        if (app.session().kind === 'error') app.reset();
                                        setMapInput(event.currentTarget.value);
@@ -140,7 +183,7 @@ export function Header() {
                                  class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
                                  id="input__search-button"
                                  type="submit"
-                                 disabled={loading()}
+                                 aria-disabled={loading() || undefined}
                               >
                                  Fetch map
                               </button>
@@ -156,7 +199,10 @@ export function Header() {
                               aria-describedby={
                                  loadError()?.target === 'file' ? loadError()!.id : undefined
                               }
-                              disabled={loading()}
+                              aria-disabled={loading() || undefined}
+                              onClick={(event) => {
+                                 if (loading()) event.preventDefault();
+                              }}
                               onChange={(event) => {
                                  loadFile(event.currentTarget.files?.[0]);
                                  event.currentTarget.value = '';
@@ -168,7 +214,7 @@ export function Header() {
                               onDragOver={(event) => event.preventDefault()}
                               onDrop={(event) => {
                                  event.preventDefault();
-                                 if (!loading()) loadFile(event.dataTransfer?.files[0]);
+                                 loadFile(event.dataTransfer?.files[0]);
                               }}
                            >
                               <span class={headerStyles['input__file-zone-span']}>
@@ -246,7 +292,7 @@ export function Header() {
                            type="button"
                            aria-label="Reset map"
                            title="Reset map"
-                           onClick={() => app.reset()}
+                           onClick={reset}
                         >
                            <Icon name="restart" />
                         </button>
@@ -270,12 +316,20 @@ export function Header() {
                   <Show when={loadError()}>
                      {(error) => (
                         <div
-                           class={headerStyles.input__error}
+                           class={`${headerStyles.input__error} ${error().schemaError ? headerStyles['input__error--retry'] : ''}`}
                            id={error().id}
                            role="alert"
                            tabIndex={0}
                         >
-                           {error().message}
+                           <Show when={error().schemaError} fallback={error().message}>
+                              <div class={headerStyles['input__error-details']} tabIndex={0}>
+                                 {error().message}
+                              </div>
+                              <p class={headerStyles.input__retry}>
+                                 To retry, turn off Stop on data errors in Settings and load this
+                                 map again. Some checks may be incomplete.
+                              </p>
+                           </Show>
                         </div>
                      )}
                   </Show>

@@ -1,8 +1,10 @@
 import { For, Show } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { IBeatmapDto } from '../../../worker/protocol.ts';
 import { toBeatTime, toRealTime } from '../../../beatmap/timeProcessor.ts';
 import type {
    ICheckDefinition,
+   INumberControlSpec,
    ControlSpec,
    IJsonObject,
    JsonValue,
@@ -55,6 +57,41 @@ export function CheckControl({
          ? 'visually-hidden'
          : undefined;
 
+   const numberField = (field: {
+      suffix: string;
+      label: string;
+      limits: Pick<INumberControlSpec, 'min' | 'max' | 'step'>;
+      value: () => number;
+      change: (input: HTMLInputElement) => void;
+      unit?: 'milliseconds' | 'beats';
+      disabled?: () => boolean;
+   }) => {
+      const inputId = id(field.suffix);
+      const key = 'key' in control ? control.key : '';
+      return (
+         <>
+            <label
+               class={field.unit === 'beats' ? undefined : labelClass(field.label)}
+               for={inputId}
+            >
+               {field.label}
+            </label>
+            <input
+               class={inputStyles['input--small']}
+               id={inputId}
+               type="number"
+               aria-label={accessibleName(field.label, key, field.unit)}
+               min={field.limits.min}
+               max={field.limits.max}
+               step={field.limits.step}
+               value={field.value()}
+               disabled={field.disabled?.()}
+               onChange={(event) => field.change(event.currentTarget)}
+            />
+         </>
+      );
+   };
+
    switch (control.type) {
       case 'toggle': {
          const toggle = (
@@ -92,36 +129,28 @@ export function CheckControl({
                <Show when={control.breakBefore}>
                   <br />
                </Show>
-               <label class={labelClass(control.label)} for={id(control.key)}>
-                  {control.label}
-               </label>
-               <input
-                  class={inputStyles['input--small']}
-                  id={id(control.key)}
-                  type="number"
-                  aria-label={accessibleName(control.label, control.key)}
-                  min={control.min}
-                  max={control.max}
-                  step={control.step}
-                  value={value() as number}
-                  onChange={(event) => {
+               {numberField({
+                  suffix: control.key,
+                  label: control.label,
+                  limits: control,
+                  value: () => value() as number,
+                  change: (input) => {
                      const parsed = control.integer
-                        ? Number.parseInt(event.currentTarget.value, 10)
-                        : Number.parseFloat(event.currentTarget.value);
+                        ? Number.parseInt(input.value, 10)
+                        : Number.parseFloat(input.value);
                      if (!Number.isFinite(parsed)) return;
                      const normalized = control.absolute ? Math.abs(parsed) : parsed;
                      const rounded =
                         control.decimals === undefined
                            ? normalized
                            : round(normalized, control.decimals);
-                     setValue(
-                        control.key,
+                     const next =
                         control.clampMin && control.min !== undefined
                            ? Math.max(rounded, control.min)
-                           : rounded,
-                     );
-                  }}
-               />
+                           : rounded;
+                     setValue(control.key, next);
+                  },
+               })}
             </>
          );
       case 'text':
@@ -224,64 +253,46 @@ export function CheckControl({
          };
          return (
             <div class={checkControlsStyles['checks__tempo-pair']}>
-               <label class={labelClass(control.label)} for={id(`${control.key}-ms`)}>
-                  {control.label}
-               </label>
-               <input
-                  class={inputStyles['input--small']}
-                  id={id(`${control.key}-ms`)}
-                  type="number"
-                  aria-label={accessibleName(control.label, control.key, 'milliseconds')}
-                  min={control.min}
-                  max={control.max}
-                  step={control.step}
-                  value={round(seconds() * 1000, control.decimals ?? 1)}
-                  onChange={(event) => updateSeconds(Number.parseFloat(event.currentTarget.value))}
-               />
-               <label for={id(`${control.key}-beat`)}>{control.beatLabel}</label>
-               <input
-                  class={inputStyles['input--small']}
-                  id={id(`${control.key}-beat`)}
-                  type="number"
-                  aria-label={accessibleName(control.beatLabel, control.key, 'beats')}
-                  min={control.beatMin}
-                  max={control.beatMax}
-                  step={control.beatStep}
-                  value={beatValue()}
-                  disabled={!beatmap()}
-                  onChange={(event) => {
+               {numberField({
+                  suffix: control.key + '-ms',
+                  label: control.label,
+                  limits: control,
+                  unit: 'milliseconds',
+                  value: () => round(seconds() * 1000, control.decimals ?? 1),
+                  change: (input) => updateSeconds(Number.parseFloat(input.value)),
+               })}
+               {numberField({
+                  suffix: control.key + '-beat',
+                  label: control.beatLabel,
+                  limits: { min: control.beatMin, max: control.beatMax, step: control.beatStep },
+                  unit: 'beats',
+                  value: beatValue,
+                  disabled: () => !beatmap(),
+                  change: (input) => {
                      const current = beatmap();
-                     const beats = Math.abs(Number.parseFloat(event.currentTarget.value));
+                     const beats = Math.abs(Number.parseFloat(input.value));
                      if (current && Number.isFinite(beats) && beats > 0)
                         updateSeconds(tempoToSeconds(definition.id, beats, current) * 1000);
-                  }}
-               />
+                  },
+               })}
             </div>
          );
       }
-      case 'group':
-         return control.container === 'list' ? (
-            <ul class={checkControlsStyles['checks__control-list']}>
-               <For each={control.controls}>
-                  {(child) => (
-                     <li
-                        class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${child.type}`] ?? ''}`}
-                     >
-                        <CheckControl definition={definition} control={child} />
-                     </li>
-                  )}
-               </For>
-            </ul>
-         ) : (
+      case 'group': {
+         const list = control.container === 'list';
+         const parts = (
             <For each={control.controls}>
                {(child) => (
-                  <div
+                  <Dynamic
+                     component={list ? 'li' : 'div'}
                      class={`${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${child.type}`] ?? ''}`}
                   >
                      <CheckControl definition={definition} control={child} />
-                  </div>
+                  </Dynamic>
                )}
             </For>
          );
+         return list ? <ul class={checkControlsStyles['checks__control-list']}>{parts}</ul> : parts;
+      }
    }
 }

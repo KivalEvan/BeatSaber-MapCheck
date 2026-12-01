@@ -1,29 +1,31 @@
 @use 'dark';
 @use 'light';
 @use 'monochrome';
-@use 'template';
 
-@mixin themify($themes) {
-   @each $theme, $map in $themes {
-      .theme-#{$theme} {
-         @each $key, $submap in $map {
-            --#{$key}: #{$submap};
-         }
-      }
+@mixin apply($theme) {
+   @each $token, $value in $theme {
+      --#{$token}: #{$value};
    }
 }
 
-$themes: (
-   dark: dark.$theme,
-   light: light.$theme,
-   monochrome: monochrome.$theme,
-);
+:root,
+body,
+.theme-dark {
+   @include apply(dark.$theme);
+}
 
-// default fallback theme
 body {
-   @each $key, $submap in template.$theme {
-      --#{$key}: #{$submap};
-   }
+   --bg-diff-easy: hsl(147, 50%, 47%);
+   --bg-diff-normal: hsl(206, 88%, 65%);
+   --bg-diff-hard: hsl(9, 100%, 64%);
+   --bg-diff-expert: hsl(350, 64%, 46%);
+   --bg-diff-expertplus: hsl(269, 67%, 57%);
 }
 
-@include themify($themes);
+.theme-light {
+   @include apply(light.$theme);
+}
+
+.theme-monochrome {
+   @include apply(monochrome.$theme);
+}

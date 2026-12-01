@@ -60,6 +60,21 @@ function withoutEnableControl(controls: readonly ControlSpec[]): readonly Contro
    return result;
 }
 
+const RESULT_SECTIONS = [
+   {
+      id: 'checks__difficulty-results-title',
+      title: 'Per Difficulty Results',
+      refresh: 'Refresh per-difficulty results',
+      scope: 'selected',
+   },
+   {
+      id: 'checks__general-results-title',
+      title: 'General results',
+      refresh: 'Refresh general results',
+      scope: 'general',
+   },
+] as const;
+
 export function ChecksPanel() {
    const app = useApp();
    const [actionError, setActionError] = createSignal<string | null>(null);
@@ -368,48 +383,30 @@ export function ChecksPanel() {
                }
             >
                <section class={checksPanelStyles.checks__results} aria-label="Analysis results">
-                  <section
-                     class={checksPanelStyles['checks__result-section']}
-                     aria-labelledby="checks__difficulty-results-title"
-                  >
-                     <div class={checksPanelStyles['checks__result-heading']}>
-                        <div>
-                           <strong id="checks__difficulty-results-title">
-                              Per Difficulty Results
-                           </strong>
-                        </div>
-                        <button
-                           class={`${checksPanelStyles.checks__refresh} ${buttonsStyles['action-button']}`}
-                           type="button"
-                           aria-label="Refresh per-difficulty results"
-                           title="Refresh per-difficulty results"
-                           onClick={() => run('selected')}
+                  <For each={RESULT_SECTIONS}>
+                     {(section) => (
+                        <section
+                           class={checksPanelStyles['checks__result-section']}
+                           aria-labelledby={section.id}
                         >
-                           <Icon name="refresh" />
-                        </button>
-                     </div>
-                     <OutputBox general={false} />
-                  </section>
-                  <section
-                     class={checksPanelStyles['checks__result-section']}
-                     aria-labelledby="checks__general-results-title"
-                  >
-                     <div class={checksPanelStyles['checks__result-heading']}>
-                        <div>
-                           <strong id="checks__general-results-title">General results</strong>
-                        </div>
-                        <button
-                           class={`${checksPanelStyles.checks__refresh} ${buttonsStyles['action-button']}`}
-                           type="button"
-                           aria-label="Refresh general results"
-                           title="Refresh general results"
-                           onClick={() => run('general')}
-                        >
-                           <Icon name="refresh" />
-                        </button>
-                     </div>
-                     <OutputBox general />
-                  </section>
+                           <div class={checksPanelStyles['checks__result-heading']}>
+                              <div>
+                                 <strong id={section.id}>{section.title}</strong>
+                              </div>
+                              <button
+                                 class={`${checksPanelStyles.checks__refresh} ${buttonsStyles['action-button']}`}
+                                 type="button"
+                                 aria-label={section.refresh}
+                                 title={section.refresh}
+                                 onClick={() => run(section.scope)}
+                              >
+                                 <Icon name="refresh" />
+                              </button>
+                           </div>
+                           <OutputBox general={section.scope === 'general'} />
+                        </section>
+                     )}
+                  </For>
                   <div
                      class={checksPanelStyles.checks__export}
                      aria-labelledby="checks__export-title"

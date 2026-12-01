@@ -1,3 +1,4 @@
+import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../../beatmap/loading/schemaError.ts';
 import type {
    IAppError,
    ILoadedMap,
@@ -69,6 +70,7 @@ function toAppError(error: unknown): IAppError {
       return {
          name: error.name,
          message: error.message,
+         ...(error instanceof BeatmapSchemaError ? { code: BEATMAP_SCHEMA_ERROR } : {}),
          ...(error.stack === undefined ? {} : { stack: error.stack }),
       };
    }

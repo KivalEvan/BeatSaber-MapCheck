@@ -1,7 +1,7 @@
 import type { PreparedColorNote } from '../../beatmap/precalculate';
-import { NoteColor, NoteDirection, wrapper } from 'bsmap';
+import { NoteColor, NoteDirection } from 'bsmap';
 import { ICheckArgs } from '../../types';
-import { IObjectContainerColor, ObjectContainerType } from '../../beatmap/container';
+import { ObjectContainerType } from '../../beatmap/container';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
@@ -11,68 +11,10 @@ import {
    type IHitboxReverseStairParams,
 } from './hitboxReverseStair.definition';
 
-const constant = 0.03414823529;
+const swingTimeOffset = 0.03414823529;
+const swingReach = 1.425; // Saber length plus the hitbox.
 const minimumWindowNoteCount = 5000;
-
-function checkLegacy(args: ICheckArgs, signal: AbortSignal) {
-   const { timeProcessor, njs, noteContainer } = args.beatmap;
-
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const swingNoteArray: { [key: number]: PreparedColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
-   };
-
-   const result: wrapper.IWrapColorNote[] = [];
-   for (let i = 0, len = noteContainer.length; i < len; i++) {
-      if (signal.aborted) return [];
-      if (noteContainer[i].type !== ObjectContainerType.COLOR) {
-         continue;
-      }
-      const note = noteContainer[i] as IObjectContainerColor;
-      if (lastNote[note.data.color]) {
-         if (
-            nextNoteSwing(
-               note.data,
-               lastNote[note.data.color],
-               timeProcessor,
-               swingNoteArray[note.data.color],
-            )
-         ) {
-            swingNoteArray[note.data.color] = [];
-         }
-      }
-      for (const other of swingNoteArray[(note.data.color + 1) % 2]) {
-         if (signal.aborted) return [];
-         if (other.direction !== NoteDirection.ANY) {
-            if (
-               !(
-                  precalculated(note.data)[PrecalculateKey.SECOND_TIME] >
-                  precalculated(other)[PrecalculateKey.SECOND_TIME] + 0.01
-               )
-            ) {
-               continue;
-            }
-            // magic number 1.425 from saber length + good/bad hitbox
-            if (
-               njs.value <
-                  1.425 /
-                     (precalculated(note.data)[PrecalculateKey.SECOND_TIME] -
-                        precalculated(other)[PrecalculateKey.SECOND_TIME] +
-                        constant) &&
-               noteDistance(note.data, other) <= 1.5 &&
-               isNotePointing(note.data, other, 15)
-            ) {
-               result.push(other);
-               break;
-            }
-         }
-      }
-      lastNote[note.data.color] = note.data;
-      swingNoteArray[note.data.color].push(note.data);
-   }
-   return result;
-}
+const minimumSwingWindowLength = 8;
 
 function hasFiniteMonotonicSecondTimes(noteContainer: ICheckArgs['beatmap']['noteContainer']) {
    let previousTime = -Infinity;
@@ -85,130 +27,73 @@ function hasFiniteMonotonicSecondTimes(noteContainer: ICheckArgs['beatmap']['not
    return true;
 }
 
-function checkOptimized(args: ICheckArgs, signal: AbortSignal) {
-   const { timeProcessor, njs, noteContainer } = args.beatmap;
-
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const swingNoteArray: { [key: number]: PreparedColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
-   };
-   const swingWindowStart: { [key: number]: number } = {
-      [NoteColor.RED]: 0,
-      [NoteColor.BLUE]: 0,
-   };
-   const result: wrapper.IWrapColorNote[] = [];
-   for (let i = 0, len = noteContainer.length; i < len; i++) {
-      if (signal.aborted) return [];
-      if (noteContainer[i].type !== ObjectContainerType.COLOR) {
-         continue;
-      }
-      const note = noteContainer[i] as IObjectContainerColor;
-      if (lastNote[note.data.color]) {
-         if (
-            nextNoteSwing(
-               note.data,
-               lastNote[note.data.color],
-               timeProcessor,
-               swingNoteArray[note.data.color],
-            )
-         ) {
-            swingNoteArray[note.data.color] = [];
-            swingWindowStart[note.data.color] = 0;
-         }
-      }
-      const otherColor = (note.data.color + 1) % 2;
-      const otherNotes = swingNoteArray[otherColor];
-      const currentSecondTime = precalculated(note.data)[PrecalculateKey.SECOND_TIME];
-      if (otherNotes.length < 8) {
-         for (const other of otherNotes) {
-            if (signal.aborted) return [];
-            if (other.direction !== NoteDirection.ANY) {
-               if (
-                  !(currentSecondTime > precalculated(other)[PrecalculateKey.SECOND_TIME] + 0.01)
-               ) {
-                  continue;
-               }
-               // magic number 1.425 from saber length + good/bad hitbox
-               if (
-                  njs.value <
-                     1.425 /
-                        (currentSecondTime -
-                           precalculated(other)[PrecalculateKey.SECOND_TIME] +
-                           constant) &&
-                  noteDistance(note.data, other) <= 1.5 &&
-                  isNotePointing(note.data, other, 15)
-               ) {
-                  result.push(other);
-                  break;
-               }
-            }
-         }
-      } else {
-         let windowStart = swingWindowStart[otherColor];
-         while (windowStart < otherNotes.length) {
-            if (signal.aborted) return [];
-            const other = otherNotes[windowStart];
-            if (other.direction === NoteDirection.ANY) {
-               windowStart++;
-               continue;
-            }
-            if (!(currentSecondTime > precalculated(other)[PrecalculateKey.SECOND_TIME] + 0.01)) {
-               break;
-            }
-            if (
-               !(
-                  njs.value <
-                  1.425 /
-                     (currentSecondTime -
-                        precalculated(other)[PrecalculateKey.SECOND_TIME] +
-                        constant)
-               )
-            ) {
-               windowStart++;
-               continue;
-            }
-            break;
-         }
-         swingWindowStart[otherColor] = windowStart;
-         for (let j = windowStart; j < otherNotes.length; j++) {
-            const other = otherNotes[j];
-            if (signal.aborted) return [];
-            if (!(currentSecondTime > precalculated(other)[PrecalculateKey.SECOND_TIME] + 0.01)) {
-               break;
-            }
-            if (other.direction !== NoteDirection.ANY) {
-               // magic number 1.425 from saber length + good/bad hitbox
-               if (
-                  njs.value <
-                     1.425 /
-                        (currentSecondTime -
-                           precalculated(other)[PrecalculateKey.SECOND_TIME] +
-                           constant) &&
-                  noteDistance(note.data, other) <= 1.5 &&
-                  isNotePointing(note.data, other, 15)
-               ) {
-                  result.push(other);
-                  break;
-               }
-            }
-         }
-      }
-      lastNote[note.data.color] = note.data;
-      swingNoteArray[note.data.color].push(note.data);
-   }
-   return result;
+function withinReach(njs: number, time: number, otherTime: number): boolean {
+   return njs < swingReach / (time - otherTime + swingTimeOffset);
 }
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    if (signal.aborted) return [];
-   if (args.beatmap.noteContainer.length < minimumWindowNoteCount) {
-      return checkLegacy(args, signal);
+   const { timeProcessor, njs, noteContainer } = args.beatmap;
+   const useWindow =
+      noteContainer.length >= minimumWindowNoteCount &&
+      hasFiniteMonotonicSecondTimes(noteContainer);
+
+   const lastNote: { [key: number]: PreparedColorNote } = {};
+   const swings: { [key: number]: PreparedColorNote[] } = {
+      [NoteColor.RED]: [],
+      [NoteColor.BLUE]: [],
+   };
+   const windowStarts = [0, 0];
+   const result: PreparedColorNote[] = [];
+   for (const object of noteContainer) {
+      if (signal.aborted) return [];
+      if (object.type !== ObjectContainerType.COLOR) continue;
+      const note = object.data;
+      const color = note.color;
+      if (lastNote[color] && nextNoteSwing(note, lastNote[color], timeProcessor, swings[color])) {
+         swings[color] = [];
+         windowStarts[color] = 0;
+      }
+      const otherColor = (color + 1) % 2;
+      const otherNotes = swings[otherColor];
+      const currentTime = precalculated(note)[PrecalculateKey.SECOND_TIME];
+      const useSwingWindow = useWindow && otherNotes.length >= minimumSwingWindowLength;
+      let start = useSwingWindow ? windowStarts[otherColor] : 0;
+      if (useSwingWindow) {
+         while (start < otherNotes.length) {
+            if (signal.aborted) return [];
+            const other = otherNotes[start];
+            if (other.direction !== NoteDirection.ANY) {
+               const time = precalculated(other)[PrecalculateKey.SECOND_TIME];
+               if (!(currentTime > time + 0.01) || withinReach(njs.value, currentTime, time)) break;
+            }
+            start++;
+         }
+         windowStarts[otherColor] = start;
+      }
+      for (let index = start; index < otherNotes.length; index++) {
+         if (signal.aborted) return [];
+         const other = otherNotes[index];
+         if (!useSwingWindow && other.direction === NoteDirection.ANY) continue;
+         const time = precalculated(other)[PrecalculateKey.SECOND_TIME];
+         if (!(currentTime > time + 0.01)) {
+            if (useSwingWindow) break;
+            continue;
+         }
+         if (
+            other.direction !== NoteDirection.ANY &&
+            withinReach(njs.value, currentTime, time) &&
+            noteDistance(note, other) <= 1.5 &&
+            isNotePointing(note, other, 15)
+         ) {
+            result.push(other);
+            break;
+         }
+      }
+      lastNote[color] = note;
+      swings[color].push(note);
    }
-   if (!hasFiniteMonotonicSecondTimes(args.beatmap.noteContainer)) {
-      return checkLegacy(args, signal);
-   }
-   return checkOptimized(args, signal);
+   return result;
 }
 
 export function runLegacy(

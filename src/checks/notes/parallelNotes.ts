@@ -1,60 +1,26 @@
 import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
-import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { lowestDifferenceMod, NoteDirection, wrapper } from 'bsmap';
+import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
+import { lowestDifferenceMod, NoteDirection } from 'bsmap';
 import { isNoteSwingable } from '../../beatmap/objects';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { parallelNotesDefinition, type IParallelNotesParams } from './parallelNotes.definition';
+import { nearbyNoteMatches, type HitboxObject } from './nearbyNoteMatches';
 
-function check(args: ICheckArgs, signal: AbortSignal) {
-   const noteContainer = args.beatmap.noteContainer.filter(
-      (n) => n.type === ObjectContainerType.BOMB || n.type === ObjectContainerType.COLOR,
-   );
-
-   const result: wrapper.IWrapColorNote[] = [];
-   // to avoid multiple of stack popping up, ignore anything within this time
-   let lastTime: number = 0;
-   for (let i = 0, len = noteContainer.length; i < len; i++) {
-      if (signal.aborted) return [];
-      const currentNote = noteContainer[i];
-      if (
-         currentNote.type !== ObjectContainerType.COLOR ||
-         precalculated(currentNote.data)[PrecalculateKey.SECOND_TIME] < lastTime + 0.01
-      ) {
-         continue;
-      }
-      for (let j = i + 1; j < len; j++) {
-         if (signal.aborted) return [];
-         const compareTo = noteContainer[j];
-         if (
-            precalculated(compareTo.data)[PrecalculateKey.SECOND_TIME] >
-            precalculated(currentNote.data)[PrecalculateKey.SECOND_TIME] + 0.01
-         ) {
-            break;
-         }
-
-         if (
-            compareTo.type !== ObjectContainerType.COLOR ||
-            currentNote.data.color !== compareTo.data.color ||
-            currentNote.data.direction === NoteDirection.ANY ||
-            compareTo.data.direction === NoteDirection.ANY ||
-            lowestDifferenceMod(
-               precalculated(currentNote.data)[PrecalculateKey.ANGLE],
-               precalculated(compareTo.data)[PrecalculateKey.ANGLE],
-               360,
-            ) > 45
-         ) {
-            continue;
-         }
-
-         // if note is not within swingable path, then we can assume it is parallel note
-         if (!isNoteSwingable(currentNote.data, compareTo.data, 30)) {
-            result.push(currentNote.data);
-            lastTime = precalculated(currentNote.data)[PrecalculateKey.SECOND_TIME];
-         }
-      }
-   }
-   return result;
+function matchesParallelNotes(current: PreparedColorNote, target: HitboxObject): boolean {
+   if (target.type !== ObjectContainerType.COLOR) return false;
+   const other = target.data;
+   if (
+      current.color !== other.color ||
+      other.direction === NoteDirection.ANY ||
+      lowestDifferenceMod(
+         precalculated(current)[PrecalculateKey.ANGLE],
+         precalculated(other)[PrecalculateKey.ANGLE],
+         360,
+      ) > 45
+   )
+      return false;
+   return !isNoteSwingable(current, other, 30);
 }
 
 export function runLegacy(
@@ -62,7 +28,7 @@ export function runLegacy(
    params: IParallelNotesParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const result = check(args, signal);
+   const result = nearbyNoteMatches(args.beatmap.noteContainer, signal, matchesParallelNotes);
 
    return result.length
       ? [timedNoteResult('error', 'parallel-notes', 'Parallel notes', result)]

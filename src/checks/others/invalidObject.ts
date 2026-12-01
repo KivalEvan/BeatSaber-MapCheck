@@ -67,9 +67,7 @@ function isValidBasicEvent(obj: wrapper.IWrapBasicEvent): boolean {
 }
 function isValidLightColorEvent(obj: wrapper.IWrapLightColorEvent): boolean {
    return (
-      (obj.previous === 0 || obj.previous === 1) &&
-      obj.easing >= -1 &&
-      obj.easing <= 103 &&
+      isValidEasingEvent(obj) &&
       obj.color >= -1 &&
       obj.color <= 2 &&
       obj.brightness >= 0 &&
@@ -87,14 +85,7 @@ function isValidLightColorEventBox(
    );
 }
 function isValidLightRotationEvent(obj: wrapper.IWrapLightRotationEvent): boolean {
-   return (
-      (obj.previous === 0 || obj.previous === 1) &&
-      obj.easing >= -1 &&
-      obj.easing <= 103 &&
-      obj.loop >= 0 &&
-      obj.direction >= 0 &&
-      obj.direction <= 2
-   );
+   return isValidEasingEvent(obj) && obj.loop >= 0 && obj.direction >= 0 && obj.direction <= 2;
 }
 function isValidLightRotationEventBox(
    obj: wrapper.IWrapLightRotationEventBox,
@@ -103,8 +94,7 @@ function isValidLightRotationEventBox(
    return (
       allValid(obj.events, isValidLightRotationEvent, signal) &&
       (obj.rotationDistributionType === 1 || obj.rotationDistributionType === 2) &&
-      (obj.axis === 0 || obj.axis === 1 || obj.axis === 2) &&
-      (obj.flip === 0 || obj.flip === 1) &&
+      isValidDirectionalBox(obj) &&
       (obj.affectFirst === 0 || obj.affectFirst === 1)
    );
 }
@@ -119,8 +109,7 @@ function isValidLightTranslationEventBox(
    return (
       allValid(obj.events, isValidEasingEvent, signal) &&
       (obj.gapDistributionType === 1 || obj.gapDistributionType === 2) &&
-      (obj.axis === 0 || obj.axis === 1 || obj.axis === 2) &&
-      (obj.flip === 0 || obj.flip === 1) &&
+      isValidDirectionalBox(obj) &&
       (obj.affectFirst === 0 || obj.affectFirst === 1)
    );
 }
@@ -132,6 +121,32 @@ function isValidFxEventBox(obj: wrapper.IWrapFxEventBox, signal: AbortSignal): b
    );
 }
 
+function isValidDirectionalBox(obj: Pick<wrapper.IWrapLightRotationEventBox, 'axis' | 'flip'>) {
+   return (
+      (obj.axis === 0 || obj.axis === 1 || obj.axis === 2) && (obj.flip === 0 || obj.flip === 1)
+   );
+}
+
+const invalidObjects = {
+   note: ['colorNote', 'Invalid note'],
+   bomb: ['bombNote', 'Invalid bomb'],
+   arc: ['arc', 'Invalid arc'],
+   chain: ['chain', 'Invalid chain'],
+   obstacle: ['obstacle', 'Invalid obstacle'],
+   'rotation-event': ['rotationEvent', 'Invalid rotation event'],
+   waypoint: ['waypoint', 'Invalid waypoint'],
+   event: ['basicEvent', 'Invalid event'],
+   'light-color-event': ['lightColorEventBoxGroup', 'Invalid light color event'],
+   'light-rotation-event': ['lightRotationEventBoxGroup', 'Invalid light rotation event'],
+   'light-translation-event': ['lightTranslationEventBoxGroup', 'Invalid light translation event'],
+   'fx-event': ['fxEventBoxGroup', 'Invalid FX event'],
+} as const;
+
+type InvalidObjectCode = keyof typeof invalidObjects;
+const outputOrder = Object.fromEntries(
+   Object.keys(invalidObjects).map((code, index) => [code, index]),
+);
+
 function result(code: string, label: string, locations: ILocationRef[]): ICheckResult {
    return {
       id: `invalidObject.${code}`,
@@ -142,21 +157,6 @@ function result(code: string, label: string, locations: ILocationRef[]): ICheckR
       locations,
    };
 }
-
-const outputOrder: Readonly<Record<string, number>> = {
-   note: 0,
-   bomb: 1,
-   arc: 2,
-   chain: 3,
-   obstacle: 4,
-   'rotation-event': 5,
-   waypoint: 6,
-   event: 7,
-   'light-color-event': 8,
-   'light-rotation-event': 9,
-   'light-translation-event': 10,
-   'fx-event': 11,
-};
 
 export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
    id: invalidObjectDefinition.id,
@@ -170,12 +170,11 @@ export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
       const noodleExtensions = requirements?.includes('Noodle Extensions');
       const results: ICheckResult[] = [];
       function appendInvalid<T extends wrapper.IWrapBaseObject>(
-         source: string,
-         code: string,
-         label: string,
+         code: InvalidObjectCode,
          values: readonly T[],
          valid: (value: T, signal: AbortSignal) => boolean,
       ): boolean {
+         const [source, label] = invalidObjects[code];
          const locations: ILocationRef[] = [];
          for (let index = 0; index < values.length; index++) {
             if (signal.aborted) return false;
@@ -198,93 +197,49 @@ export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
             : isValidObstacle;
          if (
             !appendInvalid(
-               'colorNote',
                'note',
-               'Invalid note',
                difficulty.colorNotes,
                noodleExtensions ? (note) => !hasMappingExtensionsNote(note) : isValidGridNote,
             ) ||
+            !appendInvalid('obstacle', difficulty.obstacles, validObstacle) ||
             !appendInvalid(
-               'obstacle',
-               'obstacle',
-               'Invalid obstacle',
-               difficulty.obstacles,
-               validObstacle,
-            ) ||
-            !appendInvalid(
-               'bombNote',
                'bomb',
-               'Invalid bomb',
                difficulty.bombNotes,
                noodleExtensions ? (bomb) => !hasMappingExtensionsBombNote(bomb) : isValidGridNote,
             ) ||
             !appendInvalid(
                'arc',
-               'arc',
-               'Invalid arc',
                difficulty.arcs,
                noodleExtensions ? (arc) => !hasMappingExtensionsArc(arc) : isValidArc,
             ) ||
             !appendInvalid(
                'chain',
-               'chain',
-               'Invalid chain',
                difficulty.chains,
                noodleExtensions ? (chain) => !hasMappingExtensionsChain(chain) : isValidChain,
             ) ||
             (!noodleExtensions &&
-               !appendInvalid(
-                  'rotationEvent',
-                  'rotation-event',
-                  'Invalid rotation event',
-                  difficulty.rotationEvents,
-                  isValidRotationEvent,
-               ))
+               !appendInvalid('rotation-event', difficulty.rotationEvents, isValidRotationEvent))
          )
             return [];
       }
       if (
-         !appendInvalid(
-            'waypoint',
-            'waypoint',
-            'Invalid waypoint',
-            lightshow.waypoints,
-            isValidWaypoint,
+         !appendInvalid('waypoint', lightshow.waypoints, isValidWaypoint) ||
+         !appendInvalid('event', lightshow.basicEvents, isValidBasicEvent) ||
+         !appendInvalid('light-color-event', lightshow.lightColorEventBoxGroups, (group, signal) =>
+            allValid(group.boxes, isValidLightColorEventBox, signal),
          ) ||
          !appendInvalid(
-            'basicEvent',
-            'event',
-            'Invalid event',
-            lightshow.basicEvents,
-            isValidBasicEvent,
-         ) ||
-         !appendInvalid(
-            'lightColorEventBoxGroup',
-            'light-color-event',
-            'Invalid light color event',
-            lightshow.lightColorEventBoxGroups,
-            (group, signal) => allValid(group.boxes, isValidLightColorEventBox, signal),
-         ) ||
-         !appendInvalid(
-            'lightRotationEventBoxGroup',
             'light-rotation-event',
-            'Invalid light rotation event',
             lightshow.lightRotationEventBoxGroups,
             (group, signal) => allValid(group.boxes, isValidLightRotationEventBox, signal),
          ) ||
          !appendInvalid(
-            'lightTranslationEventBoxGroup',
             'light-translation-event',
-            'Invalid light translation event',
             lightshow.lightTranslationEventBoxGroups,
             (group, signal) => allValid(group.boxes, isValidLightTranslationEventBox, signal),
          ) ||
-         !appendInvalid(
-            'fxEventBoxGroup',
-            'fx-event',
-            'Invalid FX event',
-            lightshow.fxEventBoxGroups,
-            (group, signal) => allValid(group.boxes, isValidFxEventBox, signal),
+         !appendInvalid('fx-event', lightshow.fxEventBoxGroups, (group, signal) =>
+            allValid(group.boxes, isValidFxEventBox, signal),
          )
       )
          return [];

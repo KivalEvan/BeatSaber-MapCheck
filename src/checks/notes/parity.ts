@@ -1,4 +1,4 @@
-import { NoteColor, wrapper } from 'bsmap';
+import { NoteColor, PosX, wrapper } from 'bsmap';
 import * as parity from 'bsmap/extensions/parity';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
@@ -24,10 +24,11 @@ export function runLegacy(
       [NoteColor.RED]: [],
       [NoteColor.BLUE]: [],
    };
+   const bombNotes = args.beatmap.data.difficulty.bombNotes;
    const checks: { [key: number]: parity.Parity<wrapper.IWrapColorNote, wrapper.IWrapBombNote> } = {
       [NoteColor.RED]: new parity.Parity(
          args.beatmap.data.difficulty.colorNotes,
-         args.beatmap.data.difficulty.bombNotes,
+         bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_LEFT),
          0,
          params.warningThres,
          params.errorThres,
@@ -35,7 +36,7 @@ export function runLegacy(
       ),
       [NoteColor.BLUE]: new parity.Parity(
          args.beatmap.data.difficulty.colorNotes,
-         args.beatmap.data.difficulty.bombNotes,
+         bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_RIGHT),
          1,
          params.warningThres,
          params.errorThres,
@@ -80,7 +81,10 @@ export function runLegacy(
    }
    for (let color = 0; color < 2; color++) {
       if (signal.aborted) return [];
-      if (last[color]) add(color, checks[color].check(swings[color], bombs[color]));
+      if (last[color]) {
+         const finalBombs = lastBombs[color].concat(bombs[color]);
+         add(color, checks[color].check(swings[color], finalBombs));
+      }
    }
    const output: NoteResult[] = [];
    if (warning.length)

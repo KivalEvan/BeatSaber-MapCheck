@@ -117,6 +117,41 @@ it.each([false, true])('projects named point definitions (legacy: %s)', async (l
    }
 });
 
+it.each([false, true])(
+   'keeps valid point definitions beside malformed entries (legacy: %s)',
+   async (legacy) => {
+      for (const firstCount of [0, 1, 3]) {
+         const valid = [firstCount, firstCount + 1, firstCount + 2].map((count, index) => ({
+            name: 'Pulse ' + (index + 1),
+            points: Array.from({ length: count }, (_, i) => [i, 0]),
+         }));
+         for (const invalid of [null, 'scalar', { length: 9 }, false]) {
+            const raw = legacy
+               ? {
+                    _pointDefinitions: valid.flatMap(({ name, points }, index) => [
+                       { _name: 'Invalid ' + index, _points: invalid },
+                       { _points: points },
+                       { _name: name, _points: points },
+                       invalid,
+                    ]),
+                 }
+               : {
+                    pointDefinitions: Object.fromEntries(
+                       valid.flatMap(({ name, points }, index) => [
+                          ['Invalid ' + index, invalid],
+                          [name, points],
+                       ]),
+                    ),
+                 };
+            const row = await readRows(legacy, raw);
+            expect(row('point-definitions')?.values).toEqual(
+               valid.map(({ name, points }) => name + ' -- ' + points.length + ' point(s)'),
+            );
+         }
+      }
+   },
+);
+
 it.each([false, true])('shows authored Chroma geometry types (legacy: %s)', async (legacy) => {
    const types = ['Cube', 'Sphere', 'Cylinder'];
    for (const firstType of types) {

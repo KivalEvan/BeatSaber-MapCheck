@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { IGameplayDiff, IGameplayTimeGroup } from '../../../types/gameplayDiff.ts';
 import type { JsonValue } from '../../../types/checks/contracts.ts';
 import comparePanelStyles from './ComparePanel.module.scss';
-import buttonsStyles from '../../components/Buttons.module.scss';
+import { TablePagination } from '../../components/TablePagination.tsx';
 
 type Change = IGameplayDiff['changes'][number];
 interface ITimeGroup extends IGameplayTimeGroup {
@@ -17,6 +17,7 @@ const KIND_LABELS: Record<Change['kind'], string> = {
    chain: 'Chain',
    njs: 'VNJS',
 };
+const STATUSES = ['added', 'removed', 'modified'] as const;
 const STATUS_LABELS = { added: 'Added', removed: 'Removed', modified: 'Modified' } as const;
 const FIELD_LABELS: Readonly<Record<string, string>> = {
    posX: 'Lane',
@@ -71,68 +72,55 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
          return values.some((value) => value !== values[0]);
       });
    });
-   const side = (position: 'before' | 'after') => (
-      <For each={sideChanges(position)} fallback="-">
-         {(change) => (
-            <div class={comparePanelStyles.compare__object}>
-               <span class={comparePanelStyles['compare__object-marker']} aria-hidden="true">
-                  {position === 'before' ? '-' : '+'}
-               </span>
-               <strong>{KIND_LABELS[change.kind]}</strong>
-               <For
-                  each={(change.status === 'modified'
-                     ? change.changedFields
-                     : replacementFields()
-                  ).filter((field) => Object.hasOwn(change[position]!.fields, field))}
-               >
-                  {(field) => (
-                     <span class={comparePanelStyles['compare__object-field']}>
-                        <span class={comparePanelStyles.compare__property}>
-                           {FIELD_LABELS[field] ?? field}
-                        </span>{' '}
-                        {displayValue(change[position]?.fields[field])}
+   const side = (position: 'before' | 'after') => {
+      const entries = createMemo(() => sideChanges(position));
+      return (
+         <td
+            classList={{ [comparePanelStyles[`compare__side--${position}`]]: entries().length > 0 }}
+         >
+            <For each={entries()} fallback="-">
+               {(change) => (
+                  <div class={comparePanelStyles.compare__object}>
+                     <span class={comparePanelStyles['compare__object-marker']} aria-hidden="true">
+                        {position === 'before' ? '-' : '+'}
                      </span>
-                  )}
-               </For>
-            </div>
-         )}
-      </For>
-   );
+                     <strong>{KIND_LABELS[change.kind]}</strong>
+                     <For
+                        each={(change.status === 'modified'
+                           ? change.changedFields
+                           : replacementFields()
+                        ).filter((field) => Object.hasOwn(change[position]!.fields, field))}
+                     >
+                        {(field) => (
+                           <span class={comparePanelStyles['compare__object-field']}>
+                              <span class={comparePanelStyles.compare__property}>
+                                 {FIELD_LABELS[field] ?? field}
+                              </span>{' '}
+                              {displayValue(change[position]?.fields[field])}
+                           </span>
+                        )}
+                     </For>
+                  </div>
+               )}
+            </For>
+         </td>
+      );
+   };
    return (
       <tbody aria-label={`Beat ${props.group.beat}`}>
          <tr class={comparePanelStyles.compare__time}>
             <th scope="rowgroup" colSpan={2}>
                <span class={comparePanelStyles.compare__beat}>Beat {props.group.beat}</span>{' '}
                <span
-                  class={comparePanelStyles['compare__group-status']}
-                  classList={{
-                     [comparePanelStyles['compare__group-status--added']]:
-                        props.group.status === 'added',
-                     [comparePanelStyles['compare__group-status--removed']]:
-                        props.group.status === 'removed',
-                     [comparePanelStyles['compare__group-status--modified']]:
-                        props.group.status === 'modified',
-                  }}
+                  class={`${comparePanelStyles['compare__group-status']} ${comparePanelStyles[`compare__group-status--${props.group.status}`]}`}
                >
                   {STATUS_LABELS[props.group.status]}
                </span>
             </th>
          </tr>
          <tr class={comparePanelStyles.compare__change}>
-            <td
-               classList={{
-                  [comparePanelStyles['compare__side--before']]: sideChanges('before').length > 0,
-               }}
-            >
-               {side('before')}
-            </td>
-            <td
-               classList={{
-                  [comparePanelStyles['compare__side--after']]: sideChanges('after').length > 0,
-               }}
-            >
-               {side('after')}
-            </td>
+            {side('before')}
+            {side('after')}
          </tr>
          <Show when={props.group.omittedChanges > 0}>
             <tr>
@@ -153,18 +141,25 @@ export function CompareResults(props: {
    const [kind, setKind] = createSignal('all');
    const [status, setStatus] = createSignal('all');
    const [page, setPage] = createSignal(0);
+   const filters = [
+      {
+         id: 'compare-kind',
+         label: 'Object type',
+         all: 'All objects',
+         options: Object.entries(KIND_LABELS),
+         value: kind,
+         setValue: setKind,
+      },
+      {
+         id: 'compare-status',
+         label: 'Change type',
+         all: 'All changes',
+         options: Object.entries(STATUS_LABELS),
+         value: status,
+         setValue: setStatus,
+      },
+   ];
    let resultsTable: HTMLTableElement | undefined;
-   const changePage = (nextPage: number, button: HTMLButtonElement) => {
-      const hadFocus = document.activeElement === button;
-      setPage(nextPage);
-      queueMicrotask(() => {
-         resultsTable?.scrollIntoView({ block: 'start', behavior: 'instant' });
-         if (hadFocus && button.disabled)
-            button.parentElement
-               ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-               ?.focus({ preventScroll: true });
-      });
-   };
    const timeGroups = createMemo(() => {
       const changes = new Map<number, Change[]>();
       for (const change of props.result.changes) {
@@ -188,18 +183,14 @@ export function CompareResults(props: {
    return (
       <section aria-label="Comparison results">
          <dl class={comparePanelStyles.compare__counts} aria-label="Changed beat counts">
-            <div class={comparePanelStyles['compare__count--added']}>
-               <dt>Added</dt>
-               <dd>{props.result.groupCounts.added}</dd>
-            </div>
-            <div class={comparePanelStyles['compare__count--removed']}>
-               <dt>Removed</dt>
-               <dd>{props.result.groupCounts.removed}</dd>
-            </div>
-            <div class={comparePanelStyles['compare__count--modified']}>
-               <dt>Modified</dt>
-               <dd>{props.result.groupCounts.modified}</dd>
-            </div>
+            <For each={STATUSES}>
+               {(kind) => (
+                  <div class={comparePanelStyles[`compare__count--${kind}`]}>
+                     <dt>{STATUS_LABELS[kind]}</dt>
+                     <dd>{props.result.groupCounts[kind]}</dd>
+                  </div>
+               )}
+            </For>
          </dl>
          <p role="status" class={comparePanelStyles.compare__summary}>
             {totalGroups() === 0 ? 'No gameplay differences.' : `${totalGroups()} changed beats`}
@@ -212,38 +203,26 @@ export function CompareResults(props: {
          </Show>
          <Show when={totalGroups() > 0}>
             <div class={comparePanelStyles.compare__filters}>
-               <label class={comparePanelStyles.compare__field} for="compare-kind">
-                  <span>Object type</span>
-                  <select
-                     id="compare-kind"
-                     value={kind()}
-                     onChange={(event) => {
-                        setKind(event.currentTarget.value);
-                        setPage(0);
-                     }}
-                  >
-                     <option value="all">All objects</option>
-                     <For each={Object.entries(KIND_LABELS)}>
-                        {([key, label]) => <option value={key}>{label}</option>}
-                     </For>
-                  </select>
-               </label>
-               <label class={comparePanelStyles.compare__field} for="compare-status">
-                  <span>Change type</span>
-                  <select
-                     id="compare-status"
-                     value={status()}
-                     onChange={(event) => {
-                        setStatus(event.currentTarget.value);
-                        setPage(0);
-                     }}
-                  >
-                     <option value="all">All changes</option>
-                     <For each={Object.entries(STATUS_LABELS)}>
-                        {([key, label]) => <option value={key}>{label}</option>}
-                     </For>
-                  </select>
-               </label>
+               <For each={filters}>
+                  {(filter) => (
+                     <label class={comparePanelStyles.compare__field} for={filter.id}>
+                        <span>{filter.label}</span>
+                        <select
+                           id={filter.id}
+                           value={filter.value()}
+                           onChange={(event) => {
+                              filter.setValue(event.currentTarget.value);
+                              setPage(0);
+                           }}
+                        >
+                           <option value="all">{filter.all}</option>
+                           <For each={filter.options}>
+                              {([key, label]) => <option value={key}>{label}</option>}
+                           </For>
+                        </select>
+                     </label>
+                  )}
+               </For>
             </div>
             <Show when={timeGroups().length} fallback={<p role="status">No matching changes.</p>}>
                <div>
@@ -268,30 +247,14 @@ export function CompareResults(props: {
                      <For each={visible()}>{(group) => <TimeGroupRows group={group} />}</For>
                   </table>
                   <Show when={pages() > 1}>
-                     <nav
+                     <TablePagination
                         class={comparePanelStyles.compare__pagination}
-                        aria-label="Comparison result pages"
-                     >
-                        <button
-                           type="button"
-                           class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
-                           disabled={page() === 0}
-                           onClick={(event) => changePage(page() - 1, event.currentTarget)}
-                        >
-                           Previous
-                        </button>
-                        <span role="status">
-                           {page() + 1} / {pages()}
-                        </span>
-                        <button
-                           type="button"
-                           class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
-                           disabled={page() + 1 >= pages()}
-                           onClick={(event) => changePage(page() + 1, event.currentTarget)}
-                        >
-                           Next
-                        </button>
-                     </nav>
+                        label="Comparison result pages"
+                        page={page()}
+                        pages={pages()}
+                        onPage={setPage}
+                        scrollTarget={() => resultsTable}
+                     />
                   </Show>
                </div>
             </Show>

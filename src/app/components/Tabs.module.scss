@@ -29,7 +29,7 @@
       white-space: nowrap;
       border: 0;
       &:checked + .tabs__label {
-         border-bottom-color: var(--bg-checks-tab-select);
+         border-bottom-color: var(--shell-accent);
          filter: contrast(110%) brightness(1.05);
       }
       &:focus-visible + .tabs__label {
@@ -42,7 +42,7 @@
       border: 0;
       font: inherit;
       &[aria-selected='true'] {
-         border-bottom-color: var(--bg-checks-tab-select);
+         border-bottom-color: var(--shell-accent);
          filter: contrast(110%) brightness(1.05);
       }
       &-block {
@@ -52,15 +52,15 @@
          width: 100%;
          height: 100%;
          padding: 0.25em;
-         background-color: var(--bg-tabs-base);
-         color: var(--c-tabs-text);
+         background-color: var(--shell-surface);
+         color: var(--shell-text);
          cursor: pointer;
          font-size: var(--type-card-title);
          font-weight: 800;
          text-align: center;
          text-transform: uppercase;
          line-height: 1.5;
-         border-bottom: 1px solid var(--bg-checks-tab);
+         border-bottom: 1px solid var(--shell-border);
          transition: filter 0.05s ease;
          &:hover {
             filter: contrast(110%) brightness(1.05);
@@ -76,11 +76,11 @@
          cursor: pointer;
          text-align: center;
          line-height: 1.5;
-         border-bottom: 1px solid var(--bg-checks-tab);
+         border-bottom: 1px solid var(--shell-border);
          transition: border-color 0.125s ease;
       }
       &:hover {
-         border-bottom: 1px solid var(--bg-checks-tab-select);
+         border-bottom: 1px solid var(--shell-accent);
       }
    }
 

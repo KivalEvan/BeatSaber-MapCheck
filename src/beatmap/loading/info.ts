@@ -1,7 +1,7 @@
 import { getLogger, loadInfo, wrapper } from 'bsmap';
 import type { IMapParseOptions } from '../../worker/protocol.ts';
 import type { IMapArchive } from './archive.ts';
-import { DEFAULT_MAP_PARSE_OPTIONS, schemaCheckOptions } from './schemaCheck.ts';
+import { DEFAULT_MAP_PARSE_OPTIONS, checkedSchemaOptions } from './schemaCheck.ts';
 
 function tag(name: string) {
    return ['load', name];
@@ -54,7 +54,7 @@ export async function extractInfoWithVersion(
    const serializedInfo = JSON.parse(infoFile.text());
    const infoVersion = serializedInfoVersion(serializedInfo);
    const info = loadInfo(serializedInfo, {
-      schemaCheck: schemaCheckOptions(parseOptions),
+      schemaCheck: checkedSchemaOptions('info', serializedInfo, parseOptions),
    });
    return { info, serializedInfoVersion: infoVersion };
 }

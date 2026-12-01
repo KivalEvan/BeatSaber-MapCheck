@@ -1,3 +1,5 @@
+@use 'selectChevron';
+
 $theme: (
    shell-color-scheme: light,
    shell-bg: #edf3f8,
@@ -13,10 +15,8 @@ $theme: (
    shell-accent-hover: #00698b,
    shell-accent-soft: #007fa81f,
    shell-on-accent: #ffffff,
-   shell-select-chevron:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23425466' d='M11.625 14.913q-.175-.063-.325-.213l-4.6-4.6q-.275-.275-.275-.7t.275-.7t.7-.275t.7.275l3.9 3.9l3.9-3.9q.275-.275.7-.275t.7.275t.275.7t-.275.7l-4.6 4.6q-.15.15-.325.213t-.375.062t-.375-.062'/%3E%3C/svg%3E"),
-   shell-select-chevron-hover:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2300698b' d='M11.625 14.913q-.175-.063-.325-.213l-4.6-4.6q-.275-.275-.275-.7t.275-.7t.7-.275t.7.275l3.9 3.9l3.9-3.9q.275-.275.7-.275t.7.275t.275.7t-.275.7l-4.6 4.6q-.15.15-.325.213t-.375.062t-.375-.062'/%3E%3C/svg%3E"),
+   shell-select-chevron: selectChevron.image('425466'),
+   shell-select-chevron-hover: selectChevron.image('00698b'),
    shell-success: #18733d,
    shell-success-soft: #18733d1f,
    shell-success-text: #145c32,
@@ -32,29 +32,4 @@ $theme: (
    shell-icon-filter: invert(1),
    shell-accent-icon-filter: brightness(0) saturate(100%) invert(38%) sepia(96%) saturate(844%)
       hue-rotate(153deg) brightness(88%) contrast(101%),
-   bg-body: #edf3f8,
-   c-text-primary: #101820,
-   c-text-secondary: #ffffff,
-   c-text-tertiary: #c62c43,
-   c-link-base: #007fa8,
-   c-link-hover: #c62c43,
-   bg-header: #ffffff,
-   c-header-text: #101820,
-   bg-file-zone: #e8eef4,
-   bg-file-zone-border: #7f91a3,
-   bg-tabs-base: #ffffff,
-   c-tabs-text: #101820,
-   bg-loading-base: #dce7f0,
-   bg-loading-info: #007fa8,
-   bg-loading-download: #007fa8,
-   bg-loading-error: #c62c43,
-   c-loading-text: #ffffff,
-   bg-checks-tab: #7f91a3,
-   bg-checks-tab-select: #007fa8,
-   bg-diff-easy: hsl(147, 50%, 47%),
-   bg-diff-normal: hsl(206, 88%, 65%),
-   bg-diff-hard: hsl(9, 100%, 64%),
-   bg-diff-expert: hsl(350, 64%, 46%),
-   bg-diff-expertplus: hsl(269, 67%, 57%),
-   c-border-table: #7f91a3,
 );

@@ -5,42 +5,50 @@ import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { noteDistance } from '../../beatmap/objects';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
 import { inlineAngleDefinition, type IInlineAngleParams } from './inlineAngle.definition';
+
+const inlineDistance = 0.25;
 
 function checkInline(
    current: PreparedColorNote,
    compares: IObjectContainer[],
    index: number,
+   time: number,
    maxTime: number,
    signal: AbortSignal,
 ) {
-   for (
-      let i = index;
-      precalculated(compares[i].data)[PrecalculateKey.SECOND_TIME] <
-      precalculated(current)[PrecalculateKey.SECOND_TIME];
-      i++
-   ) {
-      if (signal.aborted) return false;
+   const [x, y] = precalculated(current)[PrecalculateKey.POSITION];
+   for (let i = index; ; i++) {
       const compare = compares[i];
-      if (compare.type !== ObjectContainerType.COLOR) continue;
-      if (
-         noteDistance(current, compare.data) < 0.25 &&
-         precalculated(current)[PrecalculateKey.SECOND_TIME] -
-            precalculated(compare.data)[PrecalculateKey.SECOND_TIME] <=
-            maxTime
-      )
-         return true;
+      const otherTime = precalculated(compare.data)[PrecalculateKey.SECOND_TIME];
+      if (signal.aborted || !(otherTime < time)) return false;
+      if (compare.type !== ObjectContainerType.COLOR || !(time - otherTime <= maxTime)) continue;
+      const [otherX, otherY] = precalculated(compare.data)[PrecalculateKey.POSITION];
+      const dx = otherX - x;
+      const dy = otherY - y;
+      if (Math.abs(dx) >= inlineDistance || Math.abs(dy) >= inlineDistance) continue;
+      if (Math.sqrt(Math.pow(dx, 2) + Math.pow(dy, 2)) < inlineDistance) return true;
    }
-   return false;
 }
 export function runLegacy(
    args: ICheckArgs,
    params: IInlineAngleParams,
    signal: AbortSignal,
 ): NoteResult[] {
+   if (signal.aborted) return [];
    const { timeProcessor, noteContainer } = args.beatmap;
+   // Permissive timing can produce a non-monotone sequence. Retain its previous scan.
+   let orderedTimes = true;
+   let previousTime = -Infinity;
+   for (const entry of noteContainer) {
+      const time = precalculated(entry.data)[PrecalculateKey.SECOND_TIME];
+      if (!Number.isFinite(time) || time < previousTime) {
+         orderedTimes = false;
+         break;
+      }
+      previousTime = time;
+   }
    const lastNote: { [key: number]: PreparedColorNote } = {};
    const lastAngle: { [key: number]: number } = {};
    const startDot: { [key: number]: PreparedColorNote | null } = {};
@@ -51,11 +59,20 @@ export function runLegacy(
    const result: wrapper.IWrapColorNote[] = [];
    let lastTime = 0;
    let lastIndex = 0;
+   let windowStart = noteContainer.length
+      ? precalculated(noteContainer[0].data)[PrecalculateKey.SECOND_TIME]
+      : 0;
    for (let i = 0; i < noteContainer.length; i++) {
       if (signal.aborted) return [];
       const note = noteContainer[i];
-      if (lastTime + params.maxTime < precalculated(note.data)[PrecalculateKey.SECOND_TIME]) {
-         lastTime = precalculated(note.data)[PrecalculateKey.SECOND_TIME];
+      const time = precalculated(note.data)[PrecalculateKey.SECOND_TIME];
+      if (orderedTimes) {
+         while (lastIndex < i && time - windowStart > params.maxTime) {
+            lastIndex++;
+            windowStart = precalculated(noteContainer[lastIndex].data)[PrecalculateKey.SECOND_TIME];
+         }
+      } else if (lastTime + params.maxTime < time) {
+         lastTime = time;
          lastIndex = i;
       }
       if (note.type === ObjectContainerType.COLOR && lastNote[note.data.color]) {
@@ -72,7 +89,7 @@ export function runLegacy(
                lastAngle[note.data.color] = (lastAngle[note.data.color] + 180) % 360;
             }
             if (
-               checkInline(note.data, noteContainer, lastIndex, params.maxTime, signal) &&
+               checkInline(note.data, noteContainer, lastIndex, time, params.maxTime, signal) &&
                placement.checkDirection(note.data, lastAngle[note.data.color], 90, true)
             )
                result.push(note.data);
@@ -82,7 +99,7 @@ export function runLegacy(
          } else {
             if (
                startDot[note.data.color] &&
-               checkInline(note.data, noteContainer, lastIndex, params.maxTime, signal) &&
+               checkInline(note.data, noteContainer, lastIndex, time, params.maxTime, signal) &&
                placement.checkDirection(note.data, lastAngle[note.data.color], 90, true)
             ) {
                result.push(startDot[note.data.color]!);

@@ -56,6 +56,9 @@
    }
    &__filename {
       flex: 1 1 8rem;
+   }
+   &__filename,
+   &__map-name {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -86,11 +89,6 @@
       }
    }
    &__map-name {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--shell-text-muted);
       font-size: var(--type-support);
    }
    &__source &__field {
@@ -176,18 +174,6 @@
          font-weight: 700;
       }
    }
-   &__count--added dt,
-   &__count--added dd {
-      color: var(--shell-success-text);
-   }
-   &__count--removed dt,
-   &__count--removed dd {
-      color: var(--shell-danger-text);
-   }
-   &__count--modified dt,
-   &__count--modified dd {
-      color: var(--shell-warning-text);
-   }
    &__summary {
       margin: 0.75rem 0;
    }
@@ -245,20 +231,15 @@
       font-weight: 600;
       line-height: 1.2;
       vertical-align: 0.08em;
-
-      &--added {
-         color: var(--shell-success-text);
-         background: var(--shell-success-soft);
+   }
+   @each $status, $tone in (added: success, removed: danger, modified: warning) {
+      &__count--#{$status} dt,
+      &__count--#{$status} dd,
+      &__group-status--#{$status} {
+         color: var(--shell-#{$tone}-text);
       }
-
-      &--removed {
-         color: var(--shell-danger-text);
-         background: var(--shell-danger-soft);
-      }
-
-      &--modified {
-         color: var(--shell-warning-text);
-         background: var(--shell-warning-soft);
+      &__group-status--#{$status} {
+         background: var(--shell-#{$tone}-soft);
       }
    }
    &__object {

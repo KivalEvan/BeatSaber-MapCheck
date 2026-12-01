@@ -1,3 +1,5 @@
+@use 'sass:string';
+
 .map-context {
    position: sticky;
    top: 0;
@@ -104,24 +106,10 @@
 }
 
 .difficulty {
-   .selection__radio[value='Easy'] + .selection__label {
-      --difficulty-signal: var(--bg-diff-easy);
-   }
-
-   .selection__radio[value='Normal'] + .selection__label {
-      --difficulty-signal: var(--bg-diff-normal);
-   }
-
-   .selection__radio[value='Hard'] + .selection__label {
-      --difficulty-signal: var(--bg-diff-hard);
-   }
-
-   .selection__radio[value='Expert'] + .selection__label {
-      --difficulty-signal: var(--bg-diff-expert);
-   }
-
-   .selection__radio[value='ExpertPlus'] + .selection__label {
-      --difficulty-signal: var(--bg-diff-expertplus);
+   @each $difficulty in Easy, Normal, Hard, Expert, ExpertPlus {
+      .selection__radio[value='#{$difficulty}'] + .selection__label {
+         --difficulty-signal: var(--bg-diff-#{string.to-lower-case($difficulty)});
+      }
    }
 
    .selection__radio:checked + .selection__label {
@@ -143,13 +131,10 @@
    }
 
    &__label-text {
-      display: block;
       min-width: 0;
-      overflow: visible;
-      overflow-wrap: anywhere;
-      white-space: normal;
    }
 
+   &__label-text,
    &__label-line {
       display: block;
       overflow: visible;
@@ -233,11 +218,6 @@
          flex: 1 0 4.75rem;
       }
 
-      .selection__label,
-      .selection__content {
-         min-height: 3rem;
-      }
-
       .selection__label {
          flex-direction: column;
          gap: 0.08rem;
@@ -268,7 +248,6 @@
 
       .selection__label {
          padding-inline: 0.15rem;
-         font-size: var(--type-input);
       }
    }
 }
@@ -285,9 +264,7 @@
       .selection__label-primary {
          font-size: var(--type-support);
       }
-   }
 
-   .difficulty {
       .selection__option {
          min-width: 3.25rem;
          flex-basis: 3.25rem;

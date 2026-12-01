@@ -1,6 +1,7 @@
 import { TimeProcessor } from 'bsmap';
 
 const MIN_INDEXED_TEMPO_EVENTS = 32;
+const BEAT_UNITS = 2 ** 20;
 
 function indexBefore(target: number, length: number, valueAt: (index: number) => number): number {
    let left = 0;
@@ -51,9 +52,26 @@ export function indexTimingForBatch(processor: TimeProcessor): (() => void) | un
    }
    const beatAt = (index: number) => beats[index];
 
+   // Positive terms on a common binary grid can be summed in any order while
+   // their total fits the integer precision of a double.
+   const exactPrefixes = [0];
+   for (const width of wholeSegments) {
+      const units = width * BEAT_UNITS;
+      const total = exactPrefixes[exactPrefixes.length - 1] + units;
+      if (!Number.isSafeInteger(units) || !Number.isSafeInteger(total)) break;
+      exactPrefixes.push(total);
+   }
+
    const elapsedSeconds = (beat: number, segment: number): number => {
       if (segment === -1) return ((beat + 0) / bpm) * 60;
       let elapsedBeat = 0 + (beat - beats[segment]) * scales[segment];
+      const prefix = exactPrefixes[segment];
+      if (prefix !== undefined) {
+         const units = elapsedBeat * BEAT_UNITS;
+         const total = units + prefix;
+         if (Number.isSafeInteger(units) && Number.isSafeInteger(total))
+            return ((beats[0] + total / BEAT_UNITS) / bpm) * 60;
+      }
       // Keep the legacy addition order so floating-point rounding and comparisons are unchanged.
       for (let index = segment - 1; index >= 0; index--) elapsedBeat += wholeSegments[index];
       return ((beats[0] + elapsedBeat) / bpm) * 60;

@@ -1,3 +1,4 @@
+import type { BEATMAP_SCHEMA_ERROR } from '../beatmap/loading/schemaError.ts';
 import type { IBeatmapAudio, IBeatmapContainer } from '../beatmap/container.ts';
 import type { IContributorImage } from '../beatmap/contributor.ts';
 import type { IImageData } from '../beatmap/image.ts';
@@ -167,6 +168,7 @@ export interface IMapWorkerGameplayDiff {
 }
 
 export interface ISerializedWorkerError {
+   code?: typeof BEATMAP_SCHEMA_ERROR;
    name: string;
    message: string;
    stack?: string;

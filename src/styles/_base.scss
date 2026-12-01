@@ -85,10 +85,10 @@ button {
    text-decoration: underline;
    text-decoration-thickness: 0.08em;
    text-underline-offset: 0.18em;
-   color: var(--shell-accent-text, var(--c-link-base));
+   color: var(--shell-accent-text);
    transition: color ease 0.125s;
    &:hover {
-      color: var(--shell-accent-text, var(--shell-accent-hover, var(--c-link-hover)));
+      color: var(--shell-accent-text);
    }
    &:focus-visible {
       text-decoration: underline;

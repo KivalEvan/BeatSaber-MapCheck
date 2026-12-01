@@ -51,9 +51,7 @@
    &__preset {
       @include form.control;
       @include form.select;
-   }
 
-   &__preset {
       width: 8rem;
    }
 
@@ -253,35 +251,14 @@
       padding: 0.8rem 1rem;
       border-bottom: 1px solid var(--shell-border-soft);
 
-      span,
-      strong,
-      small {
-         display: block;
-      }
-
-      span {
-         margin-bottom: 0.12rem;
-         color: var(--shell-text-muted);
-         font-size: var(--type-compact);
-         font-weight: 700;
-         letter-spacing: 0.08em;
-         text-transform: uppercase;
-      }
-
       strong {
+         display: block;
          font-family: var(--font-display);
          font-size: var(--type-result-title);
          font-style: italic;
          font-weight: 600;
          letter-spacing: 0.04em;
          text-transform: uppercase;
-      }
-
-      small {
-         margin-top: 0.12rem;
-         color: var(--shell-text-muted);
-         font-size: var(--type-caption);
-         font-weight: 400;
       }
    }
 
@@ -371,9 +348,6 @@
 
       &__category-tabs .checks__category-tab {
          min-height: 2.75rem;
-      }
-
-      &__category-tabs .checks__category-tab {
          min-width: 2.75rem;
       }
    }

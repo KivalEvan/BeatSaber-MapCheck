@@ -1,7 +1,5 @@
+import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../beatmap/loading/schemaError.ts';
 import type {
-   IMapWorkerInformationRequest,
-   IMapWorkerGameplayDiffRequest,
-   IMapWorkerGameplaySnapshotRequest,
    IMapWorkerRequest,
    MapWorkerResponse,
    IPreparedMapDto,
@@ -48,34 +46,7 @@ export interface IAnalysisRequest extends Omit<IAnalysisWorkerRequest, 'type' | 
 let requestSequence = 0;
 const WORKER_REQUEST_TIMEOUT_MS = 120_000;
 
-interface IWorkerMessageShape {
-   readonly [key: string]: unknown;
-   readonly requestId?: unknown;
-   readonly type?: unknown;
-   readonly completed?: unknown;
-   readonly total?: unknown;
-   readonly percentage?: unknown;
-   readonly status?: unknown;
-   readonly data?: unknown;
-   readonly mimeType?: unknown;
-   readonly info?: unknown;
-   readonly beatmaps?: unknown;
-   readonly nested?: unknown;
-   readonly contributors?: unknown;
-   readonly cover?: unknown;
-   readonly audioInfo?: unknown;
-   readonly summary?: unknown;
-   readonly rows?: unknown;
-   readonly audio?: unknown;
-   readonly error?: unknown;
-   readonly name?: unknown;
-   readonly message?: unknown;
-   readonly stack?: unknown;
-   readonly progress?: unknown;
-   readonly snapshot?: unknown;
-   readonly diff?: unknown;
-   readonly _image?: unknown;
-}
+type IWorkerMessageShape = Record<string, unknown>;
 
 function createAbortError(): DOMException {
    return new DOMException('The operation was aborted.', 'AbortError');
@@ -86,7 +57,10 @@ function createWorkerTimeoutError(): Error {
 }
 
 function createWorkerError(error: ISerializedWorkerError): Error {
-   const result = new Error(error.message);
+   const result =
+      error.code === BEATMAP_SCHEMA_ERROR
+         ? new BeatmapSchemaError(error.message)
+         : new Error(error.message);
    result.name = error.name;
    if (error.stack) result.stack = error.stack;
    return result;
@@ -99,6 +73,16 @@ function createWorkerEventError(event: Event, fallback: string): Error {
 
 function isMessageObject(value: unknown): value is IWorkerMessageShape {
    return typeof value === 'object' && value !== null;
+}
+
+function hasWorkerErrorFields(error: unknown): error is IWorkerMessageShape {
+   return (
+      isMessageObject(error) &&
+      'name' in error &&
+      'message' in error &&
+      typeof error.name === 'string' &&
+      typeof error.message === 'string'
+   );
 }
 
 function isJsonValue(value: unknown): boolean {
@@ -121,14 +105,17 @@ function isGameplaySelection(value: unknown): boolean {
    );
 }
 
+const gameplayKinds = ['note', 'bomb', 'obstacle', 'arc', 'chain', 'njs'];
+
+function isNonNegativeInteger(value: unknown): value is number {
+   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
 function isGameplayObject(value: unknown): boolean {
    return (
       isMessageObject(value) &&
-      ['note', 'bomb', 'obstacle', 'arc', 'chain', 'njs'].includes(String(value.kind)) &&
-      typeof value.index === 'number' &&
-      Number.isInteger(value.index) &&
-      value.index >= 0 &&
-      typeof value.beat === 'number' &&
+      gameplayKinds.includes(String(value.kind)) &&
+      isNonNegativeInteger(value.index) &&
       Number.isFinite(value.beat) &&
       isMessageObject(value.fields) &&
       isJsonValue(value.fields)
@@ -145,39 +132,38 @@ function isGameplaySnapshot(value: unknown): value is IGameplaySnapshot {
    );
 }
 
+function isGameplayCounts(
+   value: unknown,
+): value is IWorkerMessageShape & IGameplayDiff['groupCounts'] {
+   return (
+      isMessageObject(value) &&
+      isNonNegativeInteger(value.added) &&
+      isNonNegativeInteger(value.removed) &&
+      isNonNegativeInteger(value.modified)
+   );
+}
+
 function isGameplayDiff(value: unknown): value is IGameplayDiff {
-   if (
-      !isMessageObject(value) ||
-      !isMessageObject(value.counts) ||
-      !isMessageObject(value.groupCounts) ||
-      !Array.isArray(value.changes) ||
-      !Array.isArray(value.timeGroups)
-   )
-      return false;
-   const nonNegativeInteger = (candidate: unknown) =>
-      typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 0;
+   if (!isMessageObject(value)) return false;
+   const { counts, groupCounts, beforeCount, afterCount, changes, timeGroups, omittedChanges } =
+      value;
    const isStatus = (candidate: unknown) =>
       candidate === 'added' || candidate === 'removed' || candidate === 'modified';
-   const counts = value.counts;
-   const groupCounts = value.groupCounts;
-   if (!(
-      nonNegativeInteger(counts.added) &&
-      nonNegativeInteger(counts.removed) &&
-      nonNegativeInteger(counts.modified) &&
-      nonNegativeInteger(counts.unchanged) &&
-      nonNegativeInteger(groupCounts.added) &&
-      nonNegativeInteger(groupCounts.removed) &&
-      nonNegativeInteger(groupCounts.modified) &&
-      nonNegativeInteger(value.beforeCount) &&
-      nonNegativeInteger(value.afterCount) &&
-      nonNegativeInteger(value.omittedChanges) &&
-      value.changes.length <= 1_000 &&
-      value.changes.every(
+   if (
+      !isGameplayCounts(counts) ||
+      !isNonNegativeInteger(counts.unchanged) ||
+      !isGameplayCounts(groupCounts) ||
+      !isNonNegativeInteger(beforeCount) ||
+      !isNonNegativeInteger(afterCount) ||
+      !isNonNegativeInteger(omittedChanges) ||
+      !Array.isArray(changes) ||
+      changes.length > 1_000 ||
+      !Array.isArray(timeGroups) ||
+      !changes.every(
          (change) =>
             isMessageObject(change) &&
             isStatus(change.status) &&
-            ['note', 'bomb', 'obstacle', 'arc', 'chain', 'njs'].includes(String(change.kind)) &&
-            typeof change.beat === 'number' &&
+            gameplayKinds.includes(String(change.kind)) &&
             Number.isFinite(change.beat) &&
             Array.isArray(change.changedFields) &&
             change.changedFields.every((field) => typeof field === 'string') &&
@@ -185,60 +171,50 @@ function isGameplayDiff(value: unknown): value is IGameplayDiff {
                isGameplayObject({ ...change.before, kind: change.kind })) &&
             (change.after === undefined ||
                isGameplayObject({ ...change.after, kind: change.kind })),
-      ) &&
-      value.timeGroups.every(
+      ) ||
+      !timeGroups.every(
          (group) =>
             isMessageObject(group) &&
-            typeof group.beat === 'number' &&
             Number.isFinite(group.beat) &&
             isStatus(group.status) &&
-            nonNegativeInteger(group.omittedChanges),
+            isNonNegativeInteger(group.omittedChanges),
       )
-   ))
+   )
       return false;
 
-   const validatedCounts = counts as unknown as IGameplayDiff['counts'];
-   const validatedGroupCounts = groupCounts as unknown as IGameplayDiff['groupCounts'];
-   const changes = value.changes as unknown as IGameplayDiff['changes'];
-   const timeGroups = value.timeGroups as unknown as IGameplayDiff['timeGroups'];
-   const beforeCount = value.beforeCount as number;
-   const afterCount = value.afterCount as number;
-   const omittedChanges = value.omittedChanges as number;
-   const objectChangeCount =
-      validatedCounts.added + validatedCounts.removed + validatedCounts.modified;
-   const groupCount =
-      validatedGroupCounts.added + validatedGroupCounts.removed + validatedGroupCounts.modified;
+   const objectChangeCount = counts.added + counts.removed + counts.modified;
+   const groupCount = groupCounts.added + groupCounts.removed + groupCounts.modified;
    if (
-      beforeCount !==
-         validatedCounts.unchanged + validatedCounts.modified + validatedCounts.removed ||
-      afterCount !== validatedCounts.unchanged + validatedCounts.modified + validatedCounts.added ||
+      beforeCount !== counts.unchanged + counts.modified + counts.removed ||
+      afterCount !== counts.unchanged + counts.modified + counts.added ||
       objectChangeCount !== changes.length + omittedChanges ||
       groupCount > objectChangeCount ||
       timeGroups.length > groupCount
    )
       return false;
 
-   const changeBeats = new Set(changes.map((change) => change.beat));
-   const groupBeats = new Set<number>();
+   const changesByBeat = new Map<number, number>();
+   changes.forEach(({ beat }) => changesByBeat.set(beat, (changesByBeat.get(beat) ?? 0) + 1));
    const displayedStatuses = { added: 0, removed: 0, modified: 0 };
    let previousBeat = -Infinity;
+   let representedDetails = 0;
    let representedObjectChanges = 0;
    let representedOmittedChanges = 0;
-   for (const group of timeGroups) {
-      if (group.beat <= previousBeat || !changeBeats.has(group.beat)) return false;
+   for (const group of timeGroups as IGameplayDiff['timeGroups']) {
+      const changesAtBeat = changesByBeat.get(group.beat);
+      if (group.beat <= previousBeat || changesAtBeat === undefined) return false;
       previousBeat = group.beat;
-      groupBeats.add(group.beat);
       displayedStatuses[group.status]++;
+      representedDetails += changesAtBeat;
       representedOmittedChanges += group.omittedChanges;
-      representedObjectChanges +=
-         changes.filter((change) => change.beat === group.beat).length + group.omittedChanges;
+      representedObjectChanges += changesAtBeat + group.omittedChanges;
    }
+   // The groups are unique and each beat contributes its full count of detail rows.
    return (
-      changeBeats.size === groupBeats.size &&
-      [...changeBeats].every((beat) => groupBeats.has(beat)) &&
-      displayedStatuses.added <= validatedGroupCounts.added &&
-      displayedStatuses.removed <= validatedGroupCounts.removed &&
-      displayedStatuses.modified <= validatedGroupCounts.modified &&
+      representedDetails === changes.length &&
+      displayedStatuses.added <= groupCounts.added &&
+      displayedStatuses.removed <= groupCounts.removed &&
+      displayedStatuses.modified <= groupCounts.modified &&
       representedOmittedChanges <= omittedChanges &&
       representedObjectChanges <= objectChangeCount &&
       (omittedChanges !== 0 || groupCount === timeGroups.length)
@@ -301,11 +277,7 @@ function isWorkerResponse(value: unknown): value is MapWorkerResponse {
          return isGameplayDiff(value.diff);
       case 'error':
          return (
-            isMessageObject(value.error) &&
-            'name' in value.error &&
-            'message' in value.error &&
-            typeof value.error.name === 'string' &&
-            typeof value.error.message === 'string' &&
+            hasWorkerErrorFields(value.error) &&
             (value.error.stack === undefined || typeof value.error.stack === 'string')
          );
       default:
@@ -322,13 +294,7 @@ function isAnalysisWorkerResponse(value: unknown): value is AnalysisWorkerRespon
       case 'complete':
          return isMessageObject(value.snapshot);
       case 'error':
-         return (
-            isMessageObject(value.error) &&
-            'name' in value.error &&
-            'message' in value.error &&
-            typeof value.error.name === 'string' &&
-            typeof value.error.message === 'string'
-         );
+         return hasWorkerErrorFields(value.error);
       default:
          return false;
    }
@@ -359,6 +325,33 @@ interface IWorkerRequestOptions<T> {
    readonly onWorkerError?: (reason: unknown) => void;
    readonly timeoutMs?: number;
 }
+
+type MapCommand = IMapWorkerRequest['type'];
+type MapResponseType = MapWorkerResponse['type'];
+type MapResponse<Type extends MapResponseType> = Extract<MapWorkerResponse, { type: Type }>;
+
+function matchesMapResponseType<Type extends MapResponseType>(
+   response: MapWorkerResponse,
+   type: Type,
+): response is MapResponse<Type> {
+   return response.type === type;
+}
+
+interface IMapRequestOptions<Result> extends Pick<
+   IWorkerRequestOptions<Result>,
+   'signal' | 'onFailure' | 'onCleanup' | 'timeoutMs'
+> {
+   readonly transfer?: Transferable[];
+   readonly onUpdate?: (response: MapWorkerResponse) => void;
+}
+
+const mapRequestLabels = {
+   load: ['Worker', 'worker'],
+   preload: ['Worker preload', 'preload worker'],
+   information: ['Information worker', 'information worker'],
+   gameplaySnapshot: ['Gameplay snapshot worker', 'gameplay snapshot worker'],
+   compareGameplay: ['Gameplay comparison worker', 'gameplay comparison worker'],
+} as const satisfies Record<MapCommand, readonly [worker: string, response: string]>;
 
 function createWorkerRequest<T>(options: IWorkerRequestOptions<T>): Promise<T> {
    return new Promise<T>((resolve, rejectPromise) => {
@@ -490,34 +483,56 @@ export class MapWorkerClient {
       return this.worker;
    }
 
+   private requestMap<Command extends MapCommand, Response extends MapResponseType, Result>(
+      worker: IWorkerLike,
+      type: Command,
+      payload: Omit<Extract<IMapWorkerRequest, { type: Command }>, 'type' | 'requestId'>,
+      expected: Response,
+      read: (response: MapResponse<Response>) => Result,
+      { transfer, onUpdate, ...options }: IMapRequestOptions<Result> = {},
+   ): Promise<Result> {
+      const requestId = `${Date.now()}-${++requestSequence}`;
+      const message = { type, requestId, ...payload } as IMapWorkerRequest;
+      const [workerLabel, responseLabel] = mapRequestLabels[type];
+      const decodeSubject = type === 'preload' ? 'response' : 'message';
+      return this.request<Result>({
+         ...options,
+         worker,
+         requestId,
+         errorMessage: `${workerLabel} error`,
+         messageErrorMessage: `${workerLabel} ${decodeSubject} could not be decoded.`,
+         postMessage: () => {
+            if (transfer) worker.postMessage(message, transfer);
+            else worker.postMessage(message);
+         },
+         onMessage: (response, { settle, resolve }) => {
+            if (!isWorkerResponse(response)) throw new Error(`Invalid ${responseLabel} response.`);
+            if (response.type === 'error') throw createWorkerError(response.error);
+            if (matchesMapResponseType(response, expected)) settle(() => resolve(read(response)));
+            else onUpdate?.(response);
+         },
+      });
+   }
+
    async warmup(): Promise<void> {
       const worker = this.ensureWorker();
       if (this.warmedWorker === worker) return;
       if (this.warmupOperation?.worker === worker) return this.warmupOperation.promise;
 
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const request: IMapWorkerRequest = { type: 'preload', requestId };
-      const promise = this.request<void>({
+      const promise = this.requestMap(
          worker,
-         requestId,
-         errorMessage: 'Worker preload error',
-         messageErrorMessage: 'Worker preload response could not be decoded.',
-         postMessage: () => worker.postMessage(request),
-         onCleanup: () => {
-            if (this.warmupOperation?.worker === worker) this.warmupOperation = null;
+         'preload',
+         {},
+         'preloaded',
+         () => {
+            this.warmedWorker = worker;
          },
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isWorkerResponse(response))
-               return settle(() => reject(new Error('Invalid preload worker response.')));
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            if (response.type !== 'preloaded') return;
-            settle(() => {
-               this.warmedWorker = worker;
-               resolve();
-            });
+         {
+            onCleanup: () => {
+               if (this.warmupOperation?.worker === worker) this.warmupOperation = null;
+            },
          },
-      });
+      );
       this.warmupOperation = { worker, promise };
       return promise;
    }
@@ -532,65 +547,47 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.ensureWorker();
       void this.warmup().catch(() => {});
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const request: IMapWorkerRequest = { type: 'load', requestId, loadId, archive, options };
       let audioReceived = false;
-      return this.request<IPreparedMapDto>({
+      return this.requestMap(
          worker,
-         requestId,
-         signal,
-         errorMessage: 'Worker error',
-         messageErrorMessage: 'Worker message could not be decoded.',
-         timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
-         postMessage: () => worker.postMessage(request, [archive]),
-         onFailure: (reason) => {
-            if (this.worker === worker) this.terminateWorker(worker, reason);
+         'load',
+         { loadId, archive, options },
+         'prepared',
+         (response) => response.data,
+         {
+            signal,
+            transfer: [archive],
+            timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
+            onFailure: (reason) => {
+               if (this.worker === worker) this.terminateWorker(worker, reason);
+            },
+            onUpdate: (response) => {
+               if (response.type === 'progress') return callbacks.onProgress?.(response);
+               if (response.type === 'audio') {
+                  if (audioReceived) throw new Error('Received multiple audio responses.');
+                  audioReceived = true;
+                  callbacks.onAudio?.(response.audio);
+                  return;
+               }
+               throw new Error('Unexpected worker response.');
+            },
          },
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isWorkerResponse(response))
-               return settle(() => reject(new Error('Invalid worker response.')));
-            if (response.type === 'progress') return callbacks.onProgress?.(response);
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            if (response.type === 'audio') {
-               if (audioReceived)
-                  return settle(() => reject(new Error('Received multiple audio responses.')));
-               audioReceived = true;
-               callbacks.onAudio?.(response.audio);
-               return;
-            }
-            if (response.type !== 'prepared')
-               return settle(() => reject(new Error('Unexpected worker response.')));
-            settle(() => resolve(response.data));
-         },
-      });
+      );
    }
 
    information(request: IInformationRequest, signal: AbortSignal): Promise<IInformationData> {
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const message: IMapWorkerInformationRequest = {
-         type: 'information',
-         requestId,
-         ...request,
-      };
-      return this.request<IInformationData>({
+      return this.requestMap(
          worker,
-         requestId,
-         signal,
-         errorMessage: 'Information worker error',
-         messageErrorMessage: 'Information worker message could not be decoded.',
-         postMessage: () => worker.postMessage(message),
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isWorkerResponse(response))
-               return settle(() => reject(new Error('Invalid information worker response.')));
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            if (response.type !== 'information') return;
-            settle(() => resolve(response.data));
+         'information',
+         request,
+         'information',
+         (response) => response.data,
+         {
+            signal,
          },
-      });
+      );
    }
 
    analyze(request: IAnalysisRequest, signal: AbortSignal): Promise<IAnalysisSnapshot> {
@@ -655,29 +652,14 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const message: IMapWorkerGameplaySnapshotRequest = {
-         type: 'gameplaySnapshot',
-         requestId,
-         ...request,
-      };
-      return this.request<IGameplaySnapshot>({
+      return this.requestMap(
          worker,
-         requestId,
-         signal,
-         errorMessage: 'Gameplay snapshot worker error',
-         messageErrorMessage: 'Gameplay snapshot worker message could not be decoded.',
-         timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
-         postMessage: () => worker.postMessage(message),
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isWorkerResponse(response))
-               return settle(() => reject(new Error('Invalid gameplay snapshot worker response.')));
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            if (response.type !== 'gameplaySnapshot') return;
-            settle(() => resolve(response.snapshot));
-         },
-      });
+         'gameplaySnapshot',
+         request,
+         'gameplaySnapshot',
+         (response) => response.snapshot,
+         { signal, timeoutMs: WORKER_REQUEST_TIMEOUT_MS },
+      );
    }
 
    /**
@@ -688,30 +670,13 @@ export class MapWorkerClient {
       if (signal.aborted) return Promise.reject(createAbortError());
       const worker = this.worker;
       if (!worker) return Promise.reject(new Error('No loaded map worker is available.'));
-      const requestId = `${Date.now()}-${++requestSequence}`;
-      const message: IMapWorkerGameplayDiffRequest = {
-         type: 'compareGameplay',
-         requestId,
-         ...request,
-      };
-      return this.request<IGameplayDiff>({
+      return this.requestMap(
          worker,
-         requestId,
-         signal,
-         errorMessage: 'Gameplay comparison worker error',
-         messageErrorMessage: 'Gameplay comparison worker message could not be decoded.',
-         timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
-         postMessage: () => worker.postMessage(message),
-         onMessage: (response, { settle, resolve, reject }) => {
-            if (!isWorkerResponse(response))
-               return settle(() =>
-                  reject(new Error('Invalid gameplay comparison worker response.')),
-               );
-            if (response.type === 'error')
-               return settle(() => reject(createWorkerError(response.error)));
-            if (response.type !== 'gameplayDiff') return;
-            settle(() => resolve(response.diff));
-         },
-      });
+         'compareGameplay',
+         request,
+         'gameplayDiff',
+         (response) => response.diff,
+         { signal, timeoutMs: WORKER_REQUEST_TIMEOUT_MS },
+      );
    }
 }

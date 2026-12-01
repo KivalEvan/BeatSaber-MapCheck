@@ -62,8 +62,8 @@
       margin-left: calc(var(--stats-card-padding) * -1);
    }
 
-   &__card-title {
-      margin: 0 0 0.65rem;
+   &__card-title,
+   &__table-caption {
       color: var(--shell-text);
       font-family: var(--font-display);
       font-size: var(--type-card-title);
@@ -71,6 +71,10 @@
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
+   }
+
+   &__card-title {
+      margin: 0 0 0.65rem;
    }
 
    &__table {
@@ -82,13 +86,6 @@
 
       &-caption {
          padding: 0 var(--stats-card-padding) 0.55rem;
-         color: var(--shell-text);
-         font-family: var(--font-display);
-         font-size: var(--type-card-title);
-         font-style: italic;
-         font-weight: 600;
-         letter-spacing: 0.04em;
-         text-transform: uppercase;
          text-align: left;
       }
 
@@ -234,15 +231,13 @@
       --note-signal: var(--bg-diff-normal);
    }
 
-   &__selector-option--red:has(input:checked),
-   &__selector-option--blue:has(input:checked) {
+   :is(&__selector-option--red, &__selector-option--blue):has(input:checked) {
       color: color-mix(in srgb, var(--note-signal) 45%, var(--shell-text));
       background: color-mix(in srgb, var(--note-signal) 10%, transparent);
       box-shadow: inset 0 -2px 0 var(--note-signal);
    }
 
-   &__selector-option--red &__table-select:checked,
-   &__selector-option--blue &__table-select:checked {
+   :is(&__selector-option--red, &__selector-option--blue) &__table-select:checked {
       border-color: var(--note-signal);
 
       &::after {
@@ -253,15 +248,11 @@
       }
    }
 
-   &__note-row--red > &__table-header,
-   &__note-row--red > &__table-element,
-   &__note-row--blue > &__table-header,
-   &__note-row--blue > &__table-element {
+   :is(&__note-row--red, &__note-row--blue) > :is(&__table-header, &__table-element) {
       background: color-mix(in srgb, var(--note-signal) 9%, var(--shell-bg));
    }
 
-   &__note-row--red > &__table-header,
-   &__note-row--blue > &__table-header {
+   :is(&__note-row--red, &__note-row--blue) > &__table-header {
       color: color-mix(in srgb, var(--note-signal) 45%, var(--shell-text));
    }
 
@@ -283,16 +274,25 @@
       }
    }
 
+   &__distribution-cell,
+   &__bar-value {
+      strong,
+      span {
+         display: block;
+      }
+
+      span {
+         color: var(--shell-text-muted);
+         font-size: var(--type-caption);
+         font-weight: 500;
+      }
+   }
+
    &__distribution-cell {
       padding: 0.55rem 0.25rem;
       border-color: color-mix(in srgb, var(--stats-signal) 25%, var(--shell-border-soft));
       background: color-mix(in srgb, var(--stats-signal) var(--stats-fill), var(--shell-bg));
       text-align: center;
-
-      strong,
-      span {
-         display: block;
-      }
 
       strong {
          font-size: var(--type-body);
@@ -300,9 +300,6 @@
 
       span {
          margin-top: 0.05rem;
-         color: var(--shell-text-muted);
-         font-size: var(--type-caption);
-         font-weight: 500;
       }
    }
 
@@ -353,8 +350,6 @@
    }
 
    &__table--event-groups {
-      table-layout: fixed;
-
       th:first-child {
          width: 2.35rem;
       }
@@ -390,17 +385,6 @@
             transparent var(--stats-fill)
          ),
          color-mix(in srgb, var(--shell-bg) 35%, transparent);
-
-      strong,
-      span {
-         display: block;
-      }
-
-      span {
-         color: var(--shell-text-muted);
-         font-size: var(--type-caption);
-         font-weight: 500;
-      }
    }
 
    &__empty {

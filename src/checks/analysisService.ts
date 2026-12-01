@@ -184,10 +184,7 @@ function describeFailure(error: unknown): Pick<IAnalysisFailure, 'name' | 'messa
       : { name: 'Error', message: String(error) };
 }
 
-function difficultySnapshot(
-   context: CheckContext,
-   results: readonly ICheckResult[],
-): IDifficultyAnalysisSnapshot {
+function difficultySnapshot(context: CheckContext, results: readonly ICheckResult[]) {
    if (context.target !== 'difficulty') throw new Error('Expected a difficulty check context.');
    return {
       characteristic: context.beatmap.info.characteristic,
@@ -216,25 +213,27 @@ function cloneAndFreezeRichTextGraph(
    seen.set(value, clone);
 
    const source = topLevel ? clone : value;
+   const array = !topLevel && Array.isArray(clone);
    for (const key of Reflect.ownKeys(source)) {
-      if (!topLevel && Array.isArray(clone) && key === 'length') continue;
-      Object.defineProperty(clone, key, {
-         value: cloneAndFreezeRichTextValue(Reflect.get(source, key), seen, topLevelParts),
-         enumerable: Object.prototype.propertyIsEnumerable.call(source, key),
-         writable: true,
-         configurable: true,
-      });
+      if (array && key === 'length') continue;
+      const value = Reflect.get(source, key);
+      const copied =
+         typeof value === 'object' && value !== null
+            ? cloneAndFreezeRichTextGraph(value, seen, topLevelParts)
+            : value;
+      if (topLevel) {
+         // Object spread already owns enumerable, writable data properties.
+         if (copied !== value) Reflect.set(clone, key, copied);
+      } else {
+         Object.defineProperty(clone, key, {
+            value: copied,
+            enumerable: Object.prototype.propertyIsEnumerable.call(source, key),
+            writable: true,
+            configurable: true,
+         });
+      }
    }
    return Object.freeze(clone);
-}
-
-function cloneAndFreezeRichTextValue(
-   value: unknown,
-   seen: Map<object, object>,
-   topLevelParts: ReadonlySet<object>,
-): unknown {
-   if (typeof value !== 'object' || value === null) return value;
-   return cloneAndFreezeRichTextGraph(value, seen, topLevelParts);
 }
 
 function cloneAndFreezeRichText(message: ICheckResult['message']): ICheckResult['message'] {
@@ -245,10 +244,6 @@ function cloneAndFreezeRichText(message: ICheckResult['message']): ICheckResult[
          (part) => cloneAndFreezeRichTextGraph(part, seen, topLevelParts) as IAnalysisRichTextPart,
       ),
    );
-}
-
-function cloneAndFreezeNumbers(numbers: readonly number[]): readonly number[] {
-   return Object.freeze([...numbers]);
 }
 
 function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming): ILocationRef {
@@ -302,7 +297,7 @@ function cloneAndFreezeResult(result: ICheckResult, timing?: ILocationTiming): I
    };
    if (result.severity !== undefined) clone.severity = result.severity;
    clone.message = cloneAndFreezeRichText(result.message);
-   if (result.numbers !== undefined) clone.numbers = cloneAndFreezeNumbers(result.numbers);
+   if (result.numbers !== undefined) clone.numbers = Object.freeze([...result.numbers]);
    if (result.locations !== undefined)
       clone.locations = Object.freeze(
          result.locations.map((location) => cloneAndFreezeLocation(location, timing)),
@@ -330,8 +325,8 @@ function cloneAndFreezeResults(
    }
 }
 
-function cloneAndFreezeDifficulties(
-   difficulties: readonly IDifficultyAnalysisSnapshot[],
+function freezeDifficulties(
+   difficulties: ReturnType<typeof difficultySnapshot>[],
    timedBeatmaps?: CheckContext['allDifficulties'],
 ): readonly IDifficultyAnalysisSnapshot[] {
    const difficultyKey = (characteristic: string, difficulty: string) =>
@@ -344,48 +339,14 @@ function cloneAndFreezeDifficulties(
             timeProcessor,
          ]),
       );
-   return Object.freeze(
-      difficulties.map(({ characteristic, difficulty, results }) =>
-         Object.freeze({
-            characteristic,
-            difficulty,
-            results: cloneAndFreezeResults(
-               results,
-               timings?.get(difficultyKey(characteristic, difficulty)),
-            ),
-         }),
-      ),
-   );
-}
-
-function cloneAndFreezeFailure(failure: IAnalysisFailure): IAnalysisFailure {
-   return Object.freeze({
-      checkId: failure.checkId,
-      contextIndex: failure.contextIndex,
-      target: failure.target,
-      name: failure.name,
-      message: failure.message,
-   });
-}
-
-function cloneAndFreezeFailures(
-   failures: readonly IAnalysisFailure[],
-): readonly IAnalysisFailure[] {
-   return Object.freeze(failures.map(cloneAndFreezeFailure));
-}
-
-function freezeSnapshot(
-   snapshot: IAnalysisSnapshot,
-   timedBeatmaps?: CheckContext['allDifficulties'],
-): IAnalysisSnapshot {
-   return Object.freeze({
-      loadId: snapshot.loadId,
-      runId: snapshot.runId,
-      scope: snapshot.scope,
-      general: cloneAndFreezeResults(snapshot.general),
-      difficulties: cloneAndFreezeDifficulties(snapshot.difficulties, timedBeatmaps),
-      failures: cloneAndFreezeFailures(snapshot.failures),
-   });
+   for (const difficulty of difficulties) {
+      difficulty.results = cloneAndFreezeResults(
+         difficulty.results,
+         timings?.get(difficultyKey(difficulty.characteristic, difficulty.difficulty)),
+      );
+      Object.freeze(difficulty);
+   }
+   return Object.freeze(difficulties);
 }
 
 export async function analyzeChecks(
@@ -475,25 +436,28 @@ export async function analyzeChecks(
    }
 
    const general: ICheckResult[] = [];
-   const difficulties: IDifficultyAnalysisSnapshot[] = [];
+   const difficulties: ReturnType<typeof difficultySnapshot>[] = [];
    for (const [index, context] of request.contexts.entries()) {
       const { results } = planned[index];
       if (context.target === 'general') general.push(...results);
       else difficulties.push(difficultySnapshot(context, results));
    }
 
-   const run = request.contexts[0].run;
-   return freezeSnapshot(
-      {
-         loadId: run.loadId,
-         runId: run.runId,
-         scope: request.scope,
-         general,
-         difficulties,
-         failures,
-      },
+   const { loadId, runId } = request.contexts[0].run;
+   const { scope } = request;
+   const timedBeatmaps =
       request.includeLocationTimes && difficulties.length
          ? request.contexts[0].allDifficulties
-         : undefined,
-   );
+         : undefined;
+   const generalResults = cloneAndFreezeResults(general);
+   const difficultyResults = freezeDifficulties(difficulties, timedBeatmaps);
+   failures.forEach(Object.freeze);
+   return Object.freeze({
+      loadId,
+      runId,
+      scope,
+      general: generalResults,
+      difficulties: difficultyResults,
+      failures: Object.freeze(failures),
+   });
 }

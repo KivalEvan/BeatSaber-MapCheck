@@ -1,3 +1,4 @@
+import type { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import type { IContributorImageUrl } from '../../beatmap/contributor.ts';
 import type { IBeatmapDto, IPreparedMapDto } from '../../worker/protocol.ts';
 import type { IMediaSnapshot } from './mediaResources.ts';
@@ -35,6 +36,7 @@ export type LoadStage =
    'resolving' | 'downloading' | 'extracting' | 'parsing' | 'preparing' | 'analysing';
 
 export interface IAppError {
+   readonly code?: typeof BEATMAP_SCHEMA_ERROR;
    readonly name: string;
    readonly message: string;
    readonly stack?: string;

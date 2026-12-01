@@ -20,7 +20,8 @@
       background: var(--shell-surface);
    }
 
-   &__summary {
+   &__summary,
+   &__contributors-list {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
    }
@@ -96,8 +97,6 @@
    }
 
    &__contributors-list {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
       gap: 0.6rem;
    }
 
@@ -165,9 +164,6 @@
 
       &-row {
          width: 100%;
-      }
-
-      &-row {
          border-bottom: 1px solid var(--shell-border-soft);
       }
 
@@ -277,10 +273,6 @@
       &__content {
          grid-template-columns: minmax(0, 1fr);
          padding: 1rem 1rem 2rem;
-      }
-
-      &__summary {
-         grid-template-columns: minmax(0, 1fr);
       }
 
       &__overview,

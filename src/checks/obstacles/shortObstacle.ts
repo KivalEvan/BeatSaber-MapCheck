@@ -35,10 +35,8 @@ export const shortObstacleExecutor: ICheckExecutor<IShortObstacleParams> = {
 
       const locations: ILocationRef[] = [];
       const obstacles = context.beatmap.data.difficulty.obstacles;
-      let obstacleLFull = emptyObstacle();
-      let obstacleRFull = emptyObstacle();
-      let obstacleLHalf = emptyObstacle();
-      let obstacleRHalf = emptyObstacle();
+      const fullBySide = [emptyObstacle(), emptyObstacle()];
+      const halfBySide = [emptyObstacle(), emptyObstacle()];
       const addLocation = (index: number) => {
          locations.push({ source: 'obstacle', index, beat: obstacles[index].time });
       };
@@ -50,108 +48,32 @@ export const shortObstacleExecutor: ICheckExecutor<IShortObstacleParams> = {
          const wallDuration = precalculated(obstacle)[PrecalculateKey.DURATION_SECOND_TIME];
          if (nearEqual(wallDuration, 0)) {
             addLocation(i);
-         } else if (obstacle.posY === PosY.BOTTOM && obstacle.height > 2) {
-            if (obstacle.width > 2 || (obstacle.width > 1 && obstacle.posX === 1)) {
-               if (customIsLonger(obstacle, obstacleLFull)) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleLFull = obstacle;
-               }
-               if (customIsLonger(obstacle, obstacleRFull)) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleRFull = obstacle;
-               }
-            } else if (obstacle.width === 2) {
-               if (obstacle.posX === PosX.LEFT && customIsLonger(obstacle, obstacleLFull)) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleLFull = obstacle;
-               } else if (
-                  obstacle.posX === PosX.MIDDLE_RIGHT &&
-                  customIsLonger(obstacle, obstacleRFull)
-               ) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleRFull = obstacle;
-               }
-            } else if (obstacle.width === 1) {
-               if (obstacle.posX === PosX.MIDDLE_LEFT && customIsLonger(obstacle, obstacleLFull)) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleLFull = obstacle;
-               } else if (
-                  obstacle.posX === PosX.MIDDLE_RIGHT &&
-                  customIsLonger(obstacle, obstacleRFull)
-               ) {
-                  if (wallDuration < params.minDuration) addLocation(i);
-                  obstacleRFull = obstacle;
-               }
-            }
-         } else if (obstacle.posY === PosY.TOP && obstacle.height > 2 && wallDuration > 0) {
-            if (obstacle.width > 2 || (obstacle.width > 1 && obstacle.posX === PosX.MIDDLE_LEFT)) {
-               if (customIsLonger(obstacle, obstacleLHalf)) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleLFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleLHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleLHalf = obstacle;
-               }
-               if (customIsLonger(obstacle, obstacleRHalf)) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleRFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleRHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleRHalf = obstacle;
-               }
-            } else if (obstacle.width === 2) {
-               if (obstacle.posX === PosX.LEFT && customIsLonger(obstacle, obstacleLHalf)) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleLFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleLHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleLHalf = obstacle;
-               } else if (
-                  obstacle.posX === PosX.MIDDLE_RIGHT &&
-                  customIsLonger(obstacle, obstacleRHalf)
-               ) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleRFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleRHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleRHalf = obstacle;
-               }
-            } else if (obstacle.width === 1) {
-               if (obstacle.posX === PosX.MIDDLE_LEFT && customIsLonger(obstacle, obstacleLHalf)) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleLFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleLHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleLHalf = obstacle;
-               } else if (
-                  obstacle.posX === PosX.MIDDLE_RIGHT &&
-                  customIsLonger(obstacle, obstacleRHalf)
-               ) {
-                  if (
-                     wallDuration < params.minDuration &&
-                     customIsLonger(obstacle, obstacleRFull, params.minDuration) &&
-                     customIsLonger(obstacle, obstacleRHalf, params.minDuration)
-                  ) {
-                     addLocation(i);
-                  }
-                  obstacleRHalf = obstacle;
-               }
-            }
+            continue;
+         }
+         if (!(obstacle.height > 2)) continue;
+         const fullHeight = obstacle.posY === PosY.BOTTOM;
+         if (!fullHeight && !(obstacle.posY === PosY.TOP && wallDuration > 0)) continue;
+
+         const { posX, width } = obstacle;
+         const bothSides = width > 2 || (width > 1 && posX === PosX.MIDDLE_LEFT);
+         const left =
+            bothSides ||
+            (width === 2 && posX === PosX.LEFT) ||
+            (width === 1 && posX === PosX.MIDDLE_LEFT);
+         const right = bothSides || ((width === 1 || width === 2) && posX === PosX.MIDDLE_RIGHT);
+         const previousBySide = fullHeight ? fullBySide : halfBySide;
+         for (let side = 0; side < 2; side++) {
+            if (side === 0 ? !left : !right) continue;
+            const previous = previousBySide[side];
+            if (!customIsLonger(obstacle, previous)) continue;
+            if (
+               wallDuration < params.minDuration &&
+               (fullHeight ||
+                  (customIsLonger(obstacle, fullBySide[side], params.minDuration) &&
+                     customIsLonger(obstacle, previous, params.minDuration)))
+            )
+               addLocation(i);
+            previousBySide[side] = obstacle;
          }
       }
 

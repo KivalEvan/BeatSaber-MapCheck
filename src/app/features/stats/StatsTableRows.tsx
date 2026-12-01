@@ -1,6 +1,77 @@
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createMemo, type ParentProps } from 'solid-js';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { useStatsModel } from './statsModel.ts';
+
+interface IStatsTableProps {
+   caption: string;
+   variant?: 'sps' | 'events' | 'event-groups';
+}
+
+export function StatsTable(props: ParentProps<IStatsTableProps>) {
+   const tableClass = () =>
+      props.variant
+         ? [statsPanelStyles.stats__table, statsPanelStyles[`stats__table--${props.variant}`]].join(
+              ' ',
+           )
+         : statsPanelStyles.stats__table;
+   return (
+      <div class={statsPanelStyles.stats__card}>
+         <table class={tableClass()}>
+            <caption class={statsPanelStyles['stats__table-caption']}>{props.caption}</caption>
+            {props.children}
+         </table>
+      </div>
+   );
+}
+
+interface IStatsHeadingProps {
+   scope?: 'row' | 'rowgroup' | 'col';
+   colSpan?: number;
+   rowSpan?: number;
+}
+
+export function StatsHeading(props: ParentProps<IStatsHeadingProps>) {
+   return (
+      <th
+         class={statsPanelStyles['stats__table-header']}
+         scope={props.scope ?? 'row'}
+         colSpan={props.colSpan}
+         rowSpan={props.rowSpan}
+      >
+         {props.children}
+      </th>
+   );
+}
+
+export function StatsColumnHeadings(props: { labels: readonly string[]; hiddenLabel?: string }) {
+   return (
+      <tr>
+         <Show when={props.hiddenLabel}>
+            <StatsHeading scope="col">
+               <span class="visually-hidden">{props.hiddenLabel}</span>
+            </StatsHeading>
+         </Show>
+         <For each={props.labels}>
+            {(label) => <StatsHeading scope="col">{label}</StatsHeading>}
+         </For>
+      </tr>
+   );
+}
+
+interface IStatsRowProps {
+   label: string;
+   labelSpan?: number;
+   class?: string;
+}
+
+export function StatsRow(props: ParentProps<IStatsRowProps>) {
+   return (
+      <tr class={props.class}>
+         <StatsHeading colSpan={props.labelSpan}>{props.label}</StatsHeading>
+         {props.children}
+      </tr>
+   );
+}
 
 interface IValueProps {
    id: string;
@@ -13,6 +84,48 @@ export function Value(props: IValueProps) {
    return (
       <td class={statsPanelStyles['stats__table-element']} id={props.id} colSpan={props.colSpan}>
          {model().values[props.id] ?? props.children ?? <span aria-hidden="true">&nbsp;</span>}
+      </td>
+   );
+}
+
+export function StatsValueRow(props: IStatsRowProps & Omit<IValueProps, 'children'>) {
+   return (
+      <StatsRow label={props.label} labelSpan={props.labelSpan} class={props.class}>
+         <Value id={props.id} colSpan={props.colSpan} />
+      </StatsRow>
+   );
+}
+
+interface IDistributionCellProps {
+   label: string;
+   cell: { count: number; percentage: number; intensity: number };
+   symbol?: string;
+}
+
+export function DistributionCell(props: IDistributionCellProps) {
+   return (
+      <td
+         class={`${statsPanelStyles['stats__table-element']} ${statsPanelStyles['stats__distribution-cell']}`}
+         style={`--stats-fill: ${props.cell.count ? 12 + props.cell.intensity * 38 : 0}%`}
+         aria-label={`${props.label}: ${props.cell.count} objects, ${props.cell.percentage}%`}
+      >
+         <Show when={props.symbol}>
+            <span class={statsPanelStyles['stats__direction']} aria-hidden="true">
+               {props.symbol}
+            </span>
+         </Show>
+         <strong>{props.cell.count}</strong>
+         <span>{props.cell.percentage}%</span>
+      </td>
+   );
+}
+
+export function DistributionShare(props: { percentage: number }) {
+   return (
+      <td
+         class={`${statsPanelStyles['stats__table-element']} ${statsPanelStyles['stats__distribution-total']}`}
+      >
+         {props.percentage}%
       </td>
    );
 }

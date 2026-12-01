@@ -51,35 +51,15 @@ function secondsToText(seconds: number, milliseconds: boolean): string {
       : base;
 }
 
-function severityTitle(severity: ICheckResult['severity']): string | null {
-   switch (severity) {
-      case 'rank':
-         return 'Ranking: for rankability reason.';
-      case 'error':
-         return 'Error: should be fixed unless you know what you are doing.';
-      case 'warning':
-         return 'Warning: not necessarily needed to be fixed, worth considering.';
-      case 'info':
-         return 'Info: no action necessary, take note.';
-      default:
-         return null;
-   }
-}
-
-function severityLabel(severity: ICheckResult['severity']): string {
-   switch (severity) {
-      case 'rank':
-         return 'Ranking';
-      case 'error':
-         return 'Error';
-      case 'warning':
-         return 'Warning';
-      case 'info':
-         return 'Info';
-      default:
-         return 'Notice';
-   }
-}
+const severities = {
+   rank: { label: 'Ranking', title: 'Ranking: for rankability reason.' },
+   error: { label: 'Error', title: 'Error: should be fixed unless you know what you are doing.' },
+   warning: {
+      label: 'Warning',
+      title: 'Warning: not necessarily needed to be fixed, worth considering.',
+   },
+   info: { label: 'Info', title: 'Info: no action necessary, take note.' },
+};
 
 function RichText({ value }: { value: RichTextDto }) {
    const app = useApp();
@@ -125,39 +105,33 @@ function adjustedBeat(location: ILocationRef): number {
    return location.adjustedBeat ?? location.beat;
 }
 
-function alternativeTime(
+function formatCoordinate(
    location: ILocationRef,
-   beatNumbering: ISettingsProps['beatNumbering'],
-   rounding: number,
-): string {
-   if (beatNumbering === 'realtime' || beatNumbering === 'realtimems')
-      return location.seconds === undefined
-         ? 'Time unavailable (seconds not provided)'
-         : `Beat ${round(adjustedBeat(location), rounding)}`;
-   return location.seconds === undefined
-      ? 'Time unavailable (seconds not provided)'
-      : `Time ${secondsToText(location.seconds, true)}`;
+   { beatNumbering, rounding }: PresentationSettings,
+) {
+   const seconds = location.seconds;
+   const unavailable = 'Time unavailable (seconds not provided)';
+   if (beatNumbering === 'realtime' || beatNumbering === 'realtimems') {
+      const beat = `Beat ${round(adjustedBeat(location), rounding)}`;
+      return seconds === undefined
+         ? { text: `${beat} (time unavailable)`, title: unavailable }
+         : { text: secondsToText(seconds, beatNumbering === 'realtimems'), title: beat };
+   }
+   return {
+      text: String(
+         round(beatNumbering === 'jsontime' ? location.beat : adjustedBeat(location), rounding),
+      ),
+      title: seconds === undefined ? unavailable : `Time ${secondsToText(seconds, true)}`,
+   };
 }
 
-function formatLocation(
-   location: ILocationRef,
-   beatNumbering: ISettingsProps['beatNumbering'],
-   rounding: number,
-): string {
-   switch (beatNumbering) {
-      case 'realtime':
-         return location.seconds === undefined
-            ? `Beat ${round(adjustedBeat(location), rounding)} (time unavailable)`
-            : secondsToText(location.seconds, false);
-      case 'realtimems':
-         return location.seconds === undefined
-            ? `Beat ${round(adjustedBeat(location), rounding)} (time unavailable)`
-            : secondsToText(location.seconds, true);
-      case 'jsontime':
-         return String(round(location.beat, rounding));
-      default:
-         return String(round(adjustedBeat(location), rounding));
-   }
+function formatGroupCoordinate(location: IGroupLocationRef, settings: PresentationSettings) {
+   const item = formatCoordinate(location.item, settings);
+   const group = formatCoordinate(location.group, settings);
+   return {
+      text: `${item.text} in group ${location.groupId} time ${group.text} box ${location.boxIndex}`,
+      title: `Item: ${item.title}; group ${location.groupId} time: ${group.title}; box ${location.boxIndex}`,
+   };
 }
 
 function deduplicateLocations(
@@ -181,7 +155,6 @@ function CoordinateList<T>(props: {
    ) => {
       text: string;
       title: string;
-      label?: string;
    };
 }) {
    // Coordinates share presentation settings. Update them in one list-level effect,
@@ -212,7 +185,8 @@ function CoordinateList<T>(props: {
    createRenderEffect(() => {
       const settings = props.settings();
       for (const entry of entries()) {
-         const { text, title, label = title } = props.format(entry.location, settings);
+         const { text, title } = props.format(entry.location, settings);
+         const label = `${text}. ${title}`;
          if (entry.text.data !== text) entry.text.data = text;
          if (entry.title !== title) entry.node.title = entry.title = title;
          if (entry.label !== label) {
@@ -232,54 +206,6 @@ function CoordinateList<T>(props: {
    return <span role="list">{nodes()}</span>;
 }
 
-function LocationList(props: {
-   locations: readonly ILocationRef[];
-   resultId: string;
-   settings: Accessor<PresentationSettings>;
-}) {
-   return (
-      <CoordinateList
-         locations={() => props.locations}
-         settings={props.settings}
-         id={(location) =>
-            `checks__location-${props.resultId}-${location.source}-${location.index}`
-         }
-         format={(location, { beatNumbering, rounding }) => {
-            const text = formatLocation(location, beatNumbering, rounding);
-            const title = alternativeTime(location, beatNumbering, rounding);
-            return { text, title, label: `${text}. ${title}` };
-         }}
-      />
-   );
-}
-
-function GroupLocationList(props: {
-   locations: readonly IGroupLocationRef[];
-   resultId: string;
-   settings: Accessor<PresentationSettings>;
-}) {
-   return (
-      <CoordinateList
-         locations={() => props.locations}
-         settings={props.settings}
-         id={(location) =>
-            `checks__gls-location-${props.resultId}-${location.group.source}-${location.group.index}-${location.boxIndex}-${location.item.source}-${location.item.index}`
-         }
-         format={(location, { beatNumbering, rounding }) => {
-            const item = formatLocation(location.item, beatNumbering, rounding);
-            const group = formatLocation(location.group, beatNumbering, rounding);
-            const title = `Item: ${alternativeTime(location.item, beatNumbering, rounding)}; group ${location.groupId} time: ${alternativeTime(location.group, beatNumbering, rounding)}; box ${location.boxIndex}`;
-            const text = `${item} in group ${location.groupId} time ${group} box ${location.boxIndex}`;
-            return {
-               text,
-               title,
-               label: `${text}. ${title}`,
-            };
-         }}
-      />
-   );
-}
-
 function ResultOutput({
    result,
    settings,
@@ -287,7 +213,10 @@ function ResultOutput({
    result: ICheckResult;
    settings: Accessor<PresentationSettings>;
 }) {
-   const marker = severityTitle(result.severity);
+   const severity =
+      result.severity && Object.hasOwn(severities, result.severity)
+         ? severities[result.severity]
+         : undefined;
    const locations = result.locations ?? [];
    const displayedLocations = createMemo(() =>
       deduplicateLocations(locations, settings().deduplicateTime),
@@ -319,10 +248,10 @@ function ResultOutput({
       <div
          class={`${checkResultsStyles['checks__output-result']} ${checkResultsStyles[`checks__output-result--${result.severity}`] ?? ''}`}
       >
-         <Show when={marker}>
+         <Show when={severity}>
             {(current) => (
-               <span class={checkResultsStyles['checks__output-severity']} title={current()}>
-                  {severityLabel(result.severity)}
+               <span class={checkResultsStyles['checks__output-severity']} title={current().title}>
+                  {current().label}
                </span>
             )}
          </Show>
@@ -357,21 +286,46 @@ function ResultOutput({
             </Show>
             <Show when={locations.length}>
                {' '}
-               <LocationList
-                  locations={visibleLocations()}
-                  resultId={result.id}
+               <CoordinateList
+                  locations={() => visibleLocations()}
                   settings={settings}
+                  format={formatCoordinate}
+                  id={(location) =>
+                     `checks__location-${result.id}-${location.source}-${location.index}`
+                  }
                />
             </Show>
             <Show when={groupLocations.length}>
                {' '}
-               <GroupLocationList
-                  locations={visibleGroupLocations()}
-                  resultId={result.id}
+               <CoordinateList
+                  locations={() => visibleGroupLocations()}
                   settings={settings}
+                  format={formatGroupCoordinate}
+                  id={(location) =>
+                     `checks__gls-location-${result.id}-${location.group.source}-${location.group.index}-${location.boxIndex}-${location.item.source}-${location.item.index}`
+                  }
                />
             </Show>
          </div>
+      </div>
+   );
+}
+
+function OutputStatus(props: { completed?: string }) {
+   return (
+      <div
+         class={checkResultsStyles['checks__output-empty']}
+         classList={{ [checkResultsStyles['checks__output-empty--clear']]: !!props.completed }}
+         role="status"
+      >
+         <span class={checkResultsStyles['checks__output-empty-mark']} aria-hidden="true">
+            <Icon
+               name={props.completed ? 'check-circle' : 'hourglass'}
+               class={checkResultsStyles['checks__output-empty-glyph']}
+            />
+         </span>
+         <strong>{props.completed ? 'No issues found.' : 'Awaiting analysis'}</strong>
+         <span>{props.completed ?? 'Waiting for queued checks to complete.'}</span>
       </div>
    );
 }
@@ -566,47 +520,17 @@ export function OutputBox({ general }: { general: boolean }) {
             )}
          </Show>
          <Show when={!errorMessage()}>
-            <Show
-               when={output().available}
-               fallback={
-                  <div class={checkResultsStyles['checks__output-empty']} role="status">
-                     <span
-                        class={checkResultsStyles['checks__output-empty-mark']}
-                        aria-hidden="true"
-                     >
-                        <Icon
-                           name="hourglass"
-                           class={checkResultsStyles['checks__output-empty-glyph']}
-                        />
-                     </span>
-                     <strong>Awaiting analysis</strong>
-                     <span>Waiting for queued checks to complete.</span>
-                  </div>
-               }
-            >
+            <Show when={output().available} fallback={<OutputStatus />}>
                <Show
                   when={output().results.length}
                   fallback={
-                     <div
-                        class={`${checkResultsStyles['checks__output-empty']} ${checkResultsStyles['checks__output-empty--clear']}`}
-                        role="status"
-                     >
-                        <span
-                           class={checkResultsStyles['checks__output-empty-mark']}
-                           aria-hidden="true"
-                        >
-                           <Icon
-                              name="check-circle"
-                              class={checkResultsStyles['checks__output-empty-glyph']}
-                           />
-                        </span>
-                        <strong>No issues found.</strong>
-                        <span>
-                           {general
+                     <OutputStatus
+                        completed={
+                           general
                               ? 'Beatmap-wide checks completed successfully.'
-                              : 'Selected difficulty checks completed successfully.'}
-                        </span>
-                     </div>
+                              : 'Selected difficulty checks completed successfully.'
+                        }
+                     />
                   }
                >
                   <For each={output().results}>

@@ -50,40 +50,26 @@ function arcImproper(noteContainer: ICheckArgs['beatmap']['noteContainer'], sign
             if (otherSecondTime > tailSecondTime + 0.25) {
                break;
             }
-            if (other.type === ObjectContainerType.COLOR) {
-               if (
-                  arcData.color !== otherData.color &&
-                  ((arcData.posX === otherData.posX &&
-                     arcData.posY === otherData.posY &&
-                     nearEqual(otherData.time, arcData.time)) ||
-                     (arcData.tailPosX === otherData.posX &&
-                        arcData.tailPosY === otherData.posY &&
-                        nearEqual(otherData.time, arcData.tailTime)) ||
-                     (!tailNotes.length &&
-                        nearEqual(tailSecondTime, otherSecondTime, 0.25) &&
-                        noteDistance(tail!, otherData) <= 1.5 &&
-                        isNotePointing(tail!, otherData, 15)))
-               ) {
-                  result.push(arcData);
-                  break;
-               }
+            if (
+               other.type !== ObjectContainerType.BOMB &&
+               (other.type !== ObjectContainerType.COLOR || arcData.color === other.data.color)
+            ) {
+               continue;
             }
-            if (other.type === ObjectContainerType.BOMB) {
-               if (
-                  (arcData.posX === otherData.posX &&
-                     arcData.posY === otherData.posY &&
-                     nearEqual(otherData.time, arcData.time)) ||
-                  (arcData.tailPosX === otherData.posX &&
-                     arcData.tailPosY === otherData.posY &&
-                     nearEqual(otherData.time, arcData.tailTime)) ||
-                  (!tailNotes.length &&
-                     nearEqual(tailSecondTime, otherSecondTime, 0.25) &&
-                     noteDistance(tail!, otherData) <= 1.5 &&
-                     isNotePointing(tail!, otherData, 15))
-               ) {
-                  result.push(arcData);
-                  break;
-               }
+            if (
+               (arcData.posX === otherData.posX &&
+                  arcData.posY === otherData.posY &&
+                  nearEqual(otherData.time, arcData.time)) ||
+               (arcData.tailPosX === otherData.posX &&
+                  arcData.tailPosY === otherData.posY &&
+                  nearEqual(otherData.time, arcData.tailTime)) ||
+               (!tailNotes.length &&
+                  nearEqual(tailSecondTime, otherSecondTime, 0.25) &&
+                  noteDistance(tail!, otherData) <= 1.5 &&
+                  isNotePointing(tail!, otherData, 15))
+            ) {
+               result.push(arcData);
+               break;
             }
          }
       }

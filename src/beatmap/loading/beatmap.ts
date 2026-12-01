@@ -3,7 +3,6 @@ import { IObjectContainer, ObjectContainerType } from '../container';
 import type { IBeatmapAudio } from '../container';
 import type { IMapParseOptions } from '../../worker/protocol';
 import {
-   calculateScore,
    ColorScheme,
    colorFrom,
    createBeatmap,
@@ -39,6 +38,8 @@ import {
    wrapper,
 } from 'bsmap';
 import { indexTimingForBatch } from '../timingIndex.ts';
+import { SaberPositionIndex } from '../saberPositionIndex';
+import { calculatePreparedScore } from '../score';
 import * as stats from 'bsmap/extensions/stats';
 import * as swing from 'bsmap/extensions/swing';
 import {
@@ -55,7 +56,7 @@ import {
    type PreparedEventBoxGroup,
 } from '../precalculate';
 import { getArcPathSegments, isNoteSwingableRaw } from '../objects';
-import { DEFAULT_MAP_PARSE_OPTIONS, schemaCheckOptions } from './schemaCheck.ts';
+import { DEFAULT_MAP_PARSE_OPTIONS, checkedSchemaOptions } from './schemaCheck.ts';
 import type { IMapArchive } from './archive.ts';
 
 type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
@@ -265,7 +266,7 @@ function loadParsedLightshow(
    try {
       return loadLightshow(parsedLightshow.json, {
          customDataOwnership: 'transfer',
-         schemaCheck: schemaCheckOptions(parseOptions),
+         schemaCheck: checkedSchemaOptions('lightshow', parsedLightshow.json, parseOptions),
       });
    } catch (err) {
       if (parseOptions.dataError) throw err;
@@ -371,7 +372,7 @@ export function extractBeatmaps(
 
             const data = loadDifficulty(jsonDifficulty, {
                customDataOwnership: 'transfer',
-               schemaCheck: schemaCheckOptions(parseOptions),
+               schemaCheck: checkedSchemaOptions('difficulty', jsonDifficulty, parseOptions),
             });
             let lightshow = jsonDifficultyVer === 4 ? createBeatmap() : data;
             if (jsonDifficultyVer === 4) {
@@ -476,26 +477,20 @@ export function createBeatmapContainer({
             timeProcessor.toRealTime(getFirstInteractiveTime(beatmap)),
          0,
       );
+      const withRate = (summary: typeof swingAnalysis.total) => ({
+         ...summary,
+         perSecond: summary.total / duration,
+      });
       swingAnalysis = {
          ...swingAnalysis,
-         red: { ...swingAnalysis.red, perSecond: swingAnalysis.red.total / duration },
-         blue: { ...swingAnalysis.blue, perSecond: swingAnalysis.blue.total / duration },
-         total: { ...swingAnalysis.total, perSecond: swingAnalysis.total.total / duration },
+         red: withRate(swingAnalysis.red),
+         blue: withRate(swingAnalysis.blue),
+         total: withRate(swingAnalysis.total),
       };
    }
    const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version);
-   // bsmap retains the source notes but erases their types in the analysis result.
-   const preparedNotes = new Set<object>([
-      ...preparedBeatmap.difficulty.colorNotes,
-      ...preparedBeatmap.difficulty.chains,
-   ]);
-   for (const container of swingAnalysis.container) {
-      for (const note of container.data) {
-         if (!preparedNotes.has(note))
-            throw new Error('Swing analysis contains an unprepared note.');
-      }
-   }
-   const preparedSwing = swingAnalysis as swing.ISwingAnalysis<PreparedColorNote | PreparedChain>;
+   // bsmap's swing generator retains the supplied color note references.
+   const preparedSwing = swingAnalysis as swing.ISwingAnalysis<PreparedColorNote>;
    applySnappedAngles(preparedSwing);
 
    const env = inputs.environment;
@@ -507,12 +502,13 @@ export function createBeatmapContainer({
       data: preparedBeatmap,
       noteContainer: getNoteContainer(preparedBeatmap, timeProcessor),
       swingAnalysis: preparedSwing,
-      score: calculateScore(beatmap),
+      score: calculatePreparedScore(preparedBeatmap),
       stats: {
          basicEvents: stats.countEvent(
             beatmap.lightshow.basicEvents,
             beatmap.lightshow.colorBoostEvents,
             env,
+            version,
          ),
          lightColorEventBoxGroups: stats.countEbg(beatmap.lightshow.lightColorEventBoxGroups, env),
          lightRotationEventBoxGroups: stats.countEbg(
@@ -566,6 +562,20 @@ function precalculateObjects(
    });
 }
 
+type ArcNotesByPosition = SaberPositionIndex<PreparedColorNote[]>;
+const MAX_ARC_ENDPOINT_SCAN = 32;
+
+function indexArcNotes(candidates: PreparedColorNote[]): ArcNotesByPosition {
+   const index: ArcNotesByPosition = new SaberPositionIndex();
+   for (const note of candidates) {
+      const [x, y] = precalculated(note)[PrecalculateKey.POSITION];
+      const notes = index.get(note.color, x, y);
+      if (notes) notes.push(note);
+      else index.set(note.color, x, y, [note]);
+   }
+   return index;
+}
+
 function prepareDifficulty(
    inputs: PreparationInputs,
    difficulty: wrapper.IWrapBeatmap['difficulty'],
@@ -605,6 +615,8 @@ function prepareDifficulty(
    if (notesByTime.size) {
       for (const note of colorNotes) notesByTime.get(note.time)?.push(note);
    }
+   // Small beat buckets can be scanned directly. Only densely stacked beats need a spatial lookup.
+   let denseBeats: Map<number, ArcNotesByPosition> | undefined;
    const attachNotes = (
       beat: number,
       color: number,
@@ -612,10 +624,20 @@ function prepareDifficulty(
       attached: PreparedColorNote[],
    ) => {
       const candidates = notesByTime.get(beat);
-      if (!candidates) return;
+      if (!candidates || Number.isNaN(beat)) return;
+      if (candidates.length > MAX_ARC_ENDPOINT_SCAN) {
+         denseBeats ??= new Map();
+         let byPosition = denseBeats.get(beat);
+         if (!byPosition) {
+            byPosition = indexArcNotes(candidates);
+            denseBeats.set(beat, byPosition);
+         }
+         const matches = byPosition.get(color, position[0], position[1]);
+         if (matches) for (const note of matches) attached.push(note);
+         return;
+      }
       for (const note of candidates) {
-         // Map accepts NaN keys, but attachments require equal beats and the same saber.
-         if (note.time !== beat || note.color !== color) continue;
+         if (note.color !== color) continue;
          const notePosition = precalculated(note)[PrecalculateKey.POSITION];
          if (notePosition[0] === position[0] && notePosition[1] === position[1])
             attached.push(note);

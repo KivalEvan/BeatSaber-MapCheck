@@ -134,6 +134,24 @@ function addSize(total: number, size: number, limit: number, message: string): n
    return total + size;
 }
 
+function addExpandedSize(total: number, size: number): number {
+   return addSize(
+      total,
+      size,
+      ARCHIVE_LIMITS.expanded,
+      'Archive exceeds the 256 MiB expanded-size limit.',
+   );
+}
+
+function addJsonSize(total: number, size: number): number {
+   return addSize(
+      total,
+      size,
+      ARCHIVE_LIMITS.jsonTotal,
+      'JSON/DAT files exceed the 192 MiB total limit.',
+   );
+}
+
 function toError(error: unknown, message: string): Error {
    return error instanceof Error ? error : new Error(message);
 }
@@ -163,11 +181,10 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
       }
       if (
          !Number.isSafeInteger(entry.compressedSize) ||
-         !Number.isSafeInteger(entry.originalSize)
+         !Number.isSafeInteger(entry.originalSize) ||
+         entry.compressedSize < 0 ||
+         entry.originalSize < 0
       ) {
-         throw new Error('Archive contains invalid file metadata.');
-      }
-      if (entry.compressedSize < 0 || entry.originalSize < 0) {
          throw new Error('Archive contains invalid file metadata.');
       }
       if (metadata.has(entry.name)) {
@@ -183,12 +200,7 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
          source.byteLength,
          'Archive contains invalid file metadata.',
       );
-      declaredExpandedSize = addSize(
-         declaredExpandedSize,
-         entry.originalSize,
-         ARCHIVE_LIMITS.expanded,
-         'Archive exceeds the 256 MiB expanded-size limit.',
-      );
+      declaredExpandedSize = addExpandedSize(declaredExpandedSize, entry.originalSize);
       if (
          entry.originalSize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio ||
          (declaredCompressedSize === 0
@@ -214,19 +226,9 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
          const entry = metadata.get(path);
          if (!entry || entries.has(path)) continue;
          assertResourceSize(kind, entry.originalSize);
-         selectedSize = addSize(
-            selectedSize,
-            entry.originalSize,
-            ARCHIVE_LIMITS.expanded,
-            'Archive exceeds the 256 MiB expanded-size limit.',
-         );
+         selectedSize = addExpandedSize(selectedSize, entry.originalSize);
          if (kind === 'json') {
-            selectedJsonSize = addSize(
-               selectedJsonSize,
-               entry.originalSize,
-               ARCHIVE_LIMITS.jsonTotal,
-               'JSON/DAT files exceed the 192 MiB total limit.',
-            );
+            selectedJsonSize = addJsonSize(selectedJsonSize, entry.originalSize);
          }
       }
    };
@@ -257,26 +259,11 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
             let entrySize = 0;
             let crc = -1;
             const ondata = (chunk: Uint8Array): void => {
-               entrySize = addSize(
-                  entrySize,
-                  chunk.byteLength,
-                  ARCHIVE_LIMITS.expanded,
-                  'Archive exceeds the 256 MiB expanded-size limit.',
-               );
+               entrySize = addExpandedSize(entrySize, chunk.byteLength);
                assertResourceSize(kind, entrySize);
-               actualSize = addSize(
-                  actualSize,
-                  chunk.byteLength,
-                  ARCHIVE_LIMITS.expanded,
-                  'Archive exceeds the 256 MiB expanded-size limit.',
-               );
+               actualSize = addExpandedSize(actualSize, chunk.byteLength);
                if (kind === 'json') {
-                  actualJsonSize = addSize(
-                     actualJsonSize,
-                     chunk.byteLength,
-                     ARCHIVE_LIMITS.jsonTotal,
-                     'JSON/DAT files exceed the 192 MiB total limit.',
-                  );
+                  actualJsonSize = addJsonSize(actualJsonSize, chunk.byteLength);
                }
                if (entrySize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio) {
                   throw new Error('Archive entry exceeds the 50x expansion-ratio limit.');
