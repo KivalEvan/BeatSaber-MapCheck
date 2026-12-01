@@ -8,7 +8,6 @@ export interface IShortObstacleParams extends IJsonObject {
 
 export const shortObstacleDefinition = defineCheckWithToggle<IShortObstacleParams>({
    id: 'shortObstacle',
-   version: 1,
    category: 'obstacle',
    title: '<15ms Obstacle',
    description:

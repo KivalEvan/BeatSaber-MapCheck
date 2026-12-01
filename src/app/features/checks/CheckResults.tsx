@@ -233,8 +233,7 @@ function ResultOutput({
               Math.max(0, INITIAL_LOCATION_COUNT - displayedLocations().length),
            );
    const resultName = result.message.map((part) => part.text).join('');
-   const locationOrNumberOutput =
-      locations.length || groupLocations.length || result.numbers?.length;
+   const hasNumbers = !!result.numbers?.length;
    const scalarText =
       result.message.length === 2 &&
       result.message[1].type === 'text' &&
@@ -254,17 +253,20 @@ function ResultOutput({
          </Show>
          <div class={checkResultsStyles['checks__output-content']}>
             <b>
-               <RichText
-                  value={locationOrNumberOutput ? result.message : result.message.slice(0, 1)}
-               />
-               <Show when={locationCount()}>{` [${locationCount()}]:`}</Show>
-               <Show when={scalarColon}>:</Show>
+               <RichText value={result.message.slice(0, 1)} />
+               <Show when={scalarColon && !hasNumbers}>:</Show>
             </b>
-            <Show when={!locationOrNumberOutput && result.message.length > 1}>
-               <Show when={scalarColon}> </Show>
+            <Show when={result.message.length > 1}>
+               <Show when={scalarColon && !hasNumbers}> </Show>
                <RichText value={result.message.slice(1)} />
             </Show>
-            <Show when={result.numbers?.length}>
+            <Show when={locationCount()}>
+               <b>{` [${locationCount()}]:`}</b>
+            </Show>
+            <Show when={hasNumbers}>
+               <Show when={scalarColon}>
+                  <b>:</b>
+               </Show>
                {scalarColon ? ' ' : ''}
                {result.numbers!.join(', ')}
             </Show>

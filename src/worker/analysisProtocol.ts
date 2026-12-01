@@ -8,6 +8,8 @@ import type {
 } from '../types/checks/contracts.ts';
 import type { IMapWorkerError, IWorkerMessage } from './protocol.ts';
 
+export const PACKED_LOCATION_TRANSPORT = 'float64-v1';
+
 export interface IAnalysisWorkerRequest extends Readonly<IWorkerMessage<'analyze'>> {
    readonly parameters: ICheckParameterSnapshot;
    readonly scope: IAnalysisSnapshot['scope'];
@@ -22,6 +24,8 @@ export interface IAnalysisWorkerRequest extends Readonly<IWorkerMessage<'analyze
    readonly batchSize?: number;
    /** Defaults to one progress event per check for subscribed consumers. */
    readonly progressMode?: 'sampled' | 'none';
+   /** Requests transferable location lists when the worker supports this format. */
+   readonly locationTransport?: typeof PACKED_LOCATION_TRANSPORT;
 }
 
 export type IAnalysisWorkerCancel = Readonly<IWorkerMessage<'cancelAnalysis'>>;
@@ -32,8 +36,15 @@ export interface IAnalysisWorkerProgress extends Readonly<IWorkerMessage<'progre
    readonly progress: IAnalysisProgress;
 }
 
+export interface IPackedLocationList {
+   readonly ordinal: number;
+   readonly source: string;
+   readonly rows: Float64Array<ArrayBuffer>;
+}
+
 export interface IAnalysisWorkerComplete extends Readonly<IWorkerMessage<'complete'>> {
    readonly snapshot: IAnalysisSnapshot;
+   readonly packedLocations?: readonly IPackedLocationList[];
 }
 
 export type IAnalysisWorkerError = Readonly<IMapWorkerError>;

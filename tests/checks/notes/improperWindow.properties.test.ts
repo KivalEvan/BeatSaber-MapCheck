@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 it.each([0, 1] as const)('requires a slanted window inside one swing (saber %i)', (color) => {
@@ -27,13 +27,7 @@ it.each([0, 1] as const)('requires a slanted window inside one swing (saber %i)'
                { b: beat, c: color, x: color === 0 ? x : 3 - x, y, d },
             ],
          };
-         const beatmap = createBeatmapContainer({
-            info,
-            infoBeatmap,
-            beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-            jsonDifficulty,
-            version: 3,
-         });
+         const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
          const results = runCheck('improperWindow', {
             info,
             beatmap,

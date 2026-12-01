@@ -35,21 +35,6 @@ function isDimColor(color: LightColor): boolean {
    );
 }
 
-function orderedLightEvents<T extends { type: number }>(
-   events: readonly T[],
-   timelines: ReadonlyMap<number, ILightTimeline>,
-): T[] {
-   if (events.length <= timelines.size)
-      return events.filter((event) => timelines.has(event.type)).sort((a, b) => a.type - b.type);
-
-   // The track table lists numeric keys in ascending order. Bucket events without reordering ties.
-   const tracks = new Map<number, T[]>();
-   for (const type of timelines.keys()) tracks.set(type, []);
-   events.forEach((event) => tracks.get(event.type)?.push(event));
-   const ordered: T[] = [];
-   return ordered.concat(...tracks.values());
-}
-
 export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
    id: unlitBombDefinition.id,
    run(context, _params, signal): ICheckResult[] {
@@ -73,12 +58,12 @@ export const unlitBombExecutor: ICheckExecutor<IUnlitBombParams> = {
                localPointer: -1,
             });
       }
-      const eventsLight = orderedLightEvents(events, timelines);
       const fadeTime = 1;
       const reactTime = 0.25;
-      for (const event of eventsLight) {
+      for (const event of events) {
+         const timeline = timelines.get(event.type);
+         if (!timeline) continue;
          if (signal.aborted) return [];
-         const timeline = timelines.get(event.type)!;
          const { transitions } = timeline;
          const time = precalculated(event)[PrecalculateKey.SECOND_TIME];
 

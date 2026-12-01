@@ -1,5 +1,6 @@
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { coverImageDefinition, type ICoverImageParams } from './coverImage.definition';
+import { textCheckResult } from '../textCheckResult';
 
 export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
    id: coverImageDefinition.id,
@@ -29,29 +30,21 @@ export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
       const dimensions = cover.decoded;
       if (!dimensions) return results;
       if (dimensions.width !== dimensions.height) {
-         results.push({
-            id: 'coverImage.not-square',
-            checkId: coverImageDefinition.id,
-            code: 'not-square',
-            severity: 'error',
-            message: [
-               { type: 'text', text: 'Cover image is not square' },
-               { type: 'text', text: 'resize to fit square' },
-            ],
-         });
+         results.push(
+            textCheckResult(coverImageDefinition.id, 'not-square', 'error', [
+               'Cover image is not square',
+               'resize to fit square',
+            ]),
+         );
       }
       if (signal.aborted) return [];
       if (dimensions.width < 256 || dimensions.height < 256) {
-         results.push({
-            id: 'coverImage.too-small',
-            checkId: coverImageDefinition.id,
-            code: 'too-small',
-            severity: 'error',
-            message: [
-               { type: 'text', text: 'Cover image is too small' },
-               { type: 'text', text: 'require at least 256x256' },
-            ],
-         });
+         results.push(
+            textCheckResult(coverImageDefinition.id, 'too-small', 'error', [
+               'Cover image is too small',
+               'require at least 256x256',
+            ]),
+         );
       }
       return results;
    },

@@ -13,6 +13,7 @@ import { handleTabListKeyDown } from '../../components/tabKeyboard.ts';
 import checksPanelStyles from './ChecksPanel.module.scss';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import tabsStyles from '../../components/Tabs.module.scss';
+import panelStyles from '../../components/Panel.module.scss';
 import panelStatusStyles from '../../components/PanelStatus.module.scss';
 
 const PRESETS = ['Default', 'Beginner', 'ScoreSaber', 'BeatLeader', 'Custom'] as const;
@@ -171,7 +172,10 @@ export function ChecksPanel() {
       }
    };
    return (
-      <section class={checksPanelStyles.checks} aria-labelledby="checks-heading">
+      <section
+         class={`${panelStyles['panel-content']} ${checksPanelStyles.checks}`}
+         aria-labelledby="checks-heading"
+      >
          <h2 class="visually-hidden" id="checks-heading">
             Checks
          </h2>
@@ -390,7 +394,9 @@ export function ChecksPanel() {
                         >
                            <div class={checksPanelStyles['checks__result-heading']}>
                               <div>
-                                 <strong id={section.id}>{section.title}</strong>
+                                 <strong class={panelStyles['panel-heading']} id={section.id}>
+                                    {section.title}
+                                 </strong>
                               </div>
                               <button
                                  class={`${checksPanelStyles.checks__refresh} ${buttonsStyles['action-button']}`}
@@ -435,7 +441,9 @@ export function ChecksPanel() {
                         <Icon name="info" class={checksPanelStyles['checks__guidance-glyph']} />
                      </span>
                      <div>
-                        <strong id="checks__guidance-title">How to read these results</strong>
+                        <strong class={panelStyles['panel-heading']} id="checks__guidance-title">
+                           How to read these results
+                        </strong>
                         <p>
                            Check results are indicators, not requirements for playability. A map can
                            be playable without resolving every result. Use each result to identify

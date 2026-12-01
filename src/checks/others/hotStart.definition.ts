@@ -9,7 +9,6 @@ export interface IHotStartParams extends IJsonObject {
 
 export const hotStartDefinition = defineCheck<IHotStartParams>({
    id: 'hotStart',
-   version: 1,
    category: 'other',
    title: 'Hot Start',
    description: 'Check for first interactive object starting from start time.',

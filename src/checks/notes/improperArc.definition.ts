@@ -1,6 +1,7 @@
 import { toggleControl } from '../../types/checks/controls';
 import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
+import { controlGroup, controlList } from '../groupedControls';
 
 export interface IImproperArcParams extends IJsonObject {
    readonly enabled: boolean;
@@ -11,36 +12,26 @@ export interface IImproperArcParams extends IJsonObject {
 
 export const improperArcDefinition = defineCheck<IImproperArcParams>({
    id: 'improperArc',
-   version: 1,
    category: 'note',
    title: 'Improper Arc',
    description: 'Check for correct use of arc.',
    defaults: { enabled: true, Unrankable: false, Disconnected: true, Intersected: true },
    controls: [
-      {
-         type: 'group',
-         label: '',
-         controls: [
-            toggleControl('enabled', 'Improper Arc', {
-               description: 'Check for correct use of arc.',
+      controlGroup(
+         toggleControl('enabled', 'Improper Arc', {
+            description: 'Check for correct use of arc.',
+         }),
+         controlList(
+            toggleControl('Unrankable', 'Unrankable', {
+               description: 'Check for Unrankable angle offset.',
             }),
-            {
-               type: 'group',
-               label: '',
-               container: 'list',
-               controls: [
-                  toggleControl('Unrankable', 'Unrankable', {
-                     description: 'Check for Unrankable angle offset.',
-                  }),
-                  toggleControl('Disconnected', 'Disconnected', {
-                     description: 'Check for Disconnected angle offset.',
-                  }),
-                  toggleControl('Intersected', 'Intersected', {
-                     description: 'Check for Intersected angle offset.',
-                  }),
-               ],
-            },
-         ],
-      },
+            toggleControl('Disconnected', 'Disconnected', {
+               description: 'Check for Disconnected angle offset.',
+            }),
+            toggleControl('Intersected', 'Intersected', {
+               description: 'Check for Intersected angle offset.',
+            }),
+         ),
+      ),
    ],
 });

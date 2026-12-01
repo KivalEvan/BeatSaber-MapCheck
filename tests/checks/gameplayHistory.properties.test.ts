@@ -1,13 +1,6 @@
-import {
-   createInfo,
-   createInfoBeatmap,
-   loadDifficulty,
-   NoteDirection,
-   type v2,
-   type v3,
-} from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v2, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../prepareSerializedBeatmap';
 import { buildStatsValues } from '../../src/worker/stats';
 import { runCheck, type ICheckTestInput } from '../loader';
 
@@ -20,13 +13,7 @@ const infoBeatmap = createInfoBeatmap({
 function prepare(jsonDifficulty: v2.IDifficulty | v3.IDifficulty, bpm = 120): ICheckTestInput {
    const version = 'version' in jsonDifficulty ? 3 : 2;
    const info = createInfo({ audio: { bpm } });
-   const beatmap = createBeatmapContainer({
-      info,
-      infoBeatmap,
-      beatmap: loadDifficulty(jsonDifficulty, version, { schemaCheck: { enabled: false } }),
-      jsonDifficulty,
-      version,
-   });
+   const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, version);
    return { info, beatmap, audioDuration: null, mapDuration: null };
 }
 

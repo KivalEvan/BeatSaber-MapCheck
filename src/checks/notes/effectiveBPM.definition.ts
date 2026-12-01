@@ -27,7 +27,6 @@ export function adjustEffectiveBPMParams(
 
 export const effectiveBPMDefinition = defineCheck<IEffectiveBPMParams>({
    id: 'effectiveBPM',
-   version: 1,
    category: 'note',
    title: 'Effective BPM',
    description:

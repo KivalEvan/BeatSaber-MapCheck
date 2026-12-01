@@ -237,18 +237,16 @@ export function CompareResults(props: {
                      <caption class="visually-hidden">Gameplay changes</caption>
                      <thead>
                         <tr>
-                           <th scope="col">
-                              Before
-                              <span class={comparePanelStyles['compare__map-label']}>
-                                 {props.beforeLabel}
-                              </span>
-                           </th>
-                           <th scope="col">
-                              After
-                              <span class={comparePanelStyles['compare__map-label']}>
-                                 {props.afterLabel}
-                              </span>
-                           </th>
+                           <For each={['Before', 'After'] as const}>
+                              {(side) => (
+                                 <th scope="col">
+                                    {side}
+                                    <span class={comparePanelStyles['compare__map-label']}>
+                                       {side === 'Before' ? props.beforeLabel : props.afterLabel}
+                                    </span>
+                                 </th>
+                              )}
+                           </For>
                         </tr>
                      </thead>
                      <For each={visible()}>{(group) => <TimeGroupRows group={group} />}</For>

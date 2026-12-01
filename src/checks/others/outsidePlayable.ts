@@ -15,79 +15,54 @@ import {
    type PreparedEventBoxGroup,
 } from '../../beatmap/precalculate';
 
-type Source =
-   | 'colorNote'
-   | 'bombNote'
-   | 'obstacle'
-   | 'arc'
-   | 'chain'
-   | 'rotationEvent'
-   | 'njsEvent'
-   | 'basicEvent'
-   | 'colorBoostEvent'
-   | 'waypoint'
-   | 'lightColorEventBoxGroup'
-   | 'lightRotationEventBoxGroup'
-   | 'lightTranslationEventBoxGroup'
-   | 'fxEventBoxGroup';
-type GroupSource = Extract<Source, `${string}EventBoxGroup`>;
+type ObjectSource = readonly [
+   tag: string,
+   source: string,
+   objects: readonly TimedObject[],
+   eventTag?: string,
+];
 
-function output(code: string, label: string, locations: ILocationRef[]): ICheckResult {
+function output(
+   code: string,
+   label: string,
+   locations: Pick<ICheckResult, 'locations' | 'groupLocations'>,
+): ICheckResult {
    return {
       id: `outsidePlayable.${code}`,
       checkId: outsidePlayableDefinition.id,
       code,
       severity: 'error',
       message: [{ type: 'text', text: label }],
-      locations,
+      ...locations,
    };
 }
 
-function objectBeforeTime(
-   tag: string,
-   source: Source,
-   objects: readonly TimedObject[],
+function objectLocations(
+   [tag, source, objects]: ObjectSource,
+   endTime: number | null,
    signal: AbortSignal,
 ): ICheckResult | undefined {
    const locations: ILocationRef[] = [];
    for (let index = 0; index < objects.length; index++) {
       if (signal.aborted) return undefined;
       const object = objects[index];
-      if (object.time < 0) locations.push({ source, index, beat: object.time });
-   }
-   return locations.length
-      ? output(`${source}-before-start`, `${tag}(s) before start time`, locations)
-      : undefined;
-}
-
-function objectAfterTime(
-   tag: string,
-   source: Source,
-   objects: readonly TimedObject[],
-   endTime: number,
-   signal: AbortSignal,
-): ICheckResult | undefined {
-   const locations: ILocationRef[] = [];
-   for (let index = 0; index < objects.length; index++) {
-      if (signal.aborted) return undefined;
-      const object = objects[index];
-      if (precalculated(object)[PrecalculateKey.SECOND_TIME] > endTime) {
-         locations.push({
-            source,
-            index,
-            beat: object.time,
-            seconds: precalculated(object)[PrecalculateKey.SECOND_TIME],
-         });
+      if (endTime === null) {
+         if (object.time < 0) locations.push({ source, index, beat: object.time });
+      } else {
+         const seconds = precalculated(object)[PrecalculateKey.SECOND_TIME];
+         if (seconds > endTime) locations.push({ source, index, beat: object.time, seconds });
       }
    }
-   return locations.length
-      ? output(`${source}-after-end`, `${tag}(s) after end time`, locations)
-      : undefined;
+   if (!locations.length) return undefined;
+   if (endTime === null)
+      return output(`${source}-before-start`, `${tag}(s) before start time`, { locations });
+   const afterTag = source === 'fxEventBoxGroup' ? 'FX Event' : tag;
+   return output(`${source}-after-end`, `${afterTag}(s) after end time`, { locations });
 }
 
 function glsObjectAfterTime(
    tag: string,
-   source: GroupSource,
+   source: string,
    groups: readonly PreparedEventBoxGroup[],
    endTime: number,
    signal: AbortSignal,
@@ -101,7 +76,8 @@ function glsObjectAfterTime(
          for (let itemIndex = 0; itemIndex < box.events.length; itemIndex++) {
             if (signal.aborted) return undefined;
             const item = box.events[itemIndex];
-            if (precalculated(item)[PrecalculateKey.SECOND_TIME] > endTime) {
+            const seconds = precalculated(item)[PrecalculateKey.SECOND_TIME];
+            if (seconds > endTime) {
                groupLocations.push({
                   group: { source, index: groupIndex, beat: group.time },
                   groupId: group.id,
@@ -110,7 +86,7 @@ function glsObjectAfterTime(
                      source: 'eventBoxEvent',
                      index: itemIndex,
                      beat: item.time,
-                     seconds: precalculated(item)[PrecalculateKey.SECOND_TIME],
+                     seconds,
                   },
                });
             }
@@ -118,14 +94,7 @@ function glsObjectAfterTime(
       }
    }
    return groupLocations.length
-      ? {
-           id: `outsidePlayable.${source}-event-after-end`,
-           checkId: outsidePlayableDefinition.id,
-           code: `${source}-event-after-end`,
-           severity: 'error',
-           message: [{ type: 'text', text: `${tag}(s) after end time` }],
-           groupLocations,
-        }
+      ? output(`${source}-event-after-end`, `${tag}(s) after end time`, { groupLocations })
       : undefined;
 }
 
@@ -135,24 +104,14 @@ export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
       if (context.target !== 'difficulty')
          throw new Error('Outside Playable Object requires a difficulty beatmap.');
       const duration = context.audioDuration;
-      if (!duration) return [];
       const difficulty = context.beatmap.data.difficulty;
       const lightshow = context.beatmap.data.lightshow;
-      const sources: readonly [string, Source, readonly TimedObject[]][] = [
-         ['Note', 'colorNote', difficulty.colorNotes],
-         ['Bomb', 'bombNote', difficulty.bombNotes],
-         ['Obstacle', 'obstacle', difficulty.obstacles],
-         ['Arc', 'arc', difficulty.arcs],
-         ['Chain', 'chain', difficulty.chains],
-         ['Rotation Event', 'rotationEvent', difficulty.rotationEvents],
-         ['NJS Event', 'njsEvent', difficulty.njsEvents],
-         ['Basic Event', 'basicEvent', lightshow.basicEvents],
-         ['Color Boost Event', 'colorBoostEvent', lightshow.colorBoostEvents],
-         ['Waypoint', 'waypoint', lightshow.waypoints],
+      const lightshowGroups = [
          [
             'Light Color Event Box Group',
             'lightColorEventBoxGroup',
             lightshow.lightColorEventBoxGroups,
+            'Light Color Event',
          ],
          [
             'Light Rotation Event Box Group',
@@ -163,37 +122,38 @@ export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
             'Light Translation Event Box Group',
             'lightTranslationEventBoxGroup',
             lightshow.lightTranslationEventBoxGroups,
+            'Light Translation Event',
          ],
-         ['FX Event Box Group', 'fxEventBoxGroup', lightshow.fxEventBoxGroups],
+         ['FX Event Box Group', 'fxEventBoxGroup', lightshow.fxEventBoxGroups, 'FX Event'],
+      ] as const;
+      const sources: readonly ObjectSource[] = [
+         ['Note', 'colorNote', difficulty.colorNotes],
+         ['Bomb', 'bombNote', difficulty.bombNotes],
+         ['Obstacle', 'obstacle', difficulty.obstacles],
+         ['Arc', 'arc', difficulty.arcs],
+         ['Chain', 'chain', difficulty.chains],
+         ['Rotation Event', 'rotationEvent', difficulty.rotationEvents],
+         ['NJS Event', 'njsEvent', difficulty.njsEvents],
+         ['Basic Event', 'basicEvent', lightshow.basicEvents],
+         ['Color Boost Event', 'colorBoostEvent', lightshow.colorBoostEvents],
+         ['Waypoint', 'waypoint', lightshow.waypoints],
+         ...lightshowGroups,
       ];
       const results: ICheckResult[] = [];
-      for (const [tag, source, objects] of sources) {
+      for (const source of sources) {
          if (signal.aborted) return [];
-         const result = objectBeforeTime(tag, source, objects, signal);
+         const result = objectLocations(source, null, signal);
          if (result) results.push(result);
       }
-      for (const [tag, source, objects] of sources) {
+      if (!duration) return results;
+      for (const source of sources) {
          if (signal.aborted) return [];
-         const afterTag = source === 'fxEventBoxGroup' ? 'FX Event' : tag;
-         const result = objectAfterTime(afterTag, source, objects, duration, signal);
+         const result = objectLocations(source, duration, signal);
          if (result) results.push(result);
       }
-      for (const [tag, source, groups] of [
-         ['Light Color Event', 'lightColorEventBoxGroup', lightshow.lightColorEventBoxGroups],
-         [
-            'Light Rotation Event Box Group',
-            'lightRotationEventBoxGroup',
-            lightshow.lightRotationEventBoxGroups,
-         ],
-         [
-            'Light Translation Event',
-            'lightTranslationEventBoxGroup',
-            lightshow.lightTranslationEventBoxGroups,
-         ],
-         ['FX Event', 'fxEventBoxGroup', lightshow.fxEventBoxGroups],
-      ] as const) {
+      for (const [tag, source, groups, eventTag = tag] of lightshowGroups) {
          if (signal.aborted) return [];
-         const result = glsObjectAfterTime(tag, source, groups, duration, signal);
+         const result = glsObjectAfterTime(eventTag, source, groups, duration, signal);
          if (result) results.push(result);
       }
       return results;

@@ -10,7 +10,6 @@ export interface IShradoAngleParams extends IJsonObject {
 
 export const shradoAngleDefinition = defineCheckWithToggle<IShradoAngleParams>({
    id: 'shradoAngle',
-   version: 1,
    category: 'note',
    title: 'shrado Angle',
    description: 'Look for common negative curvature pattern.',

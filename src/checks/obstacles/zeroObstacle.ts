@@ -1,6 +1,7 @@
 import { isZeroValueObstacle } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
 import { type IZeroObstacleParams, zeroObstacleDefinition } from './zeroObstacle.definition';
+import { textCheckResult } from '../textCheckResult';
 
 export const zeroObstacleExecutor: ICheckExecutor<IZeroObstacleParams> = {
    id: zeroObstacleDefinition.id,
@@ -27,14 +28,9 @@ export const zeroObstacleExecutor: ICheckExecutor<IZeroObstacleParams> = {
 
       if (!locations.length) return [];
       return [
-         {
-            id: 'zeroObstacle.zero-value',
-            checkId: zeroObstacleDefinition.id,
-            code: 'zero-value',
-            severity: 'error',
-            message: [{ type: 'text', text: 'Zero value obstacle' }],
+         textCheckResult(zeroObstacleDefinition.id, 'zero-value', 'error', 'Zero value obstacle', {
             locations,
-         },
+         }),
       ];
    },
 };

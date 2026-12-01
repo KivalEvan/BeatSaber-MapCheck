@@ -11,7 +11,6 @@ import {
    Vector3,
    vectorAdd,
    vectorMul,
-   vectorSub,
    type wrapper,
 } from 'bsmap';
 import { BasicTrackDefinitions } from 'bsmap/environment';
@@ -88,13 +87,17 @@ export function isNoteSwingableRaw(
 
 type ArcPathSegment = readonly [Vector3, Vector3, Vector3, Vector3];
 
+function lateralMidpointOffset(start: number, end: number, midpoint: number): number {
+   if (nearEqual(start, end)) return 0;
+   const offset = (Math.abs(start - midpoint) + Math.abs(end - midpoint)) * 0.25;
+   return start < end ? 0 - offset : offset;
+}
+
 /** Returns cubic segments in prepared grid coordinates and relative seconds. */
 export function getArcPathSegments(arc: PreparedArc): ArcPathSegment[] {
    const controlPointDistancePerSqrtNotesDistance = 3.5;
    const midAnchorOffset = 3.5;
    const midControlPointZModifier = 0.15;
-   const midControlPointYModifier = 0.25;
-   const midControlPointXModifier = 0.25;
    const noteSize = 0.5;
 
    const data = precalculated(arc);
@@ -105,7 +108,7 @@ export function getArcPathSegments(arc: PreparedArc): ArcPathSegment[] {
    const headDirection: Vector2 = [Math.sin(f), 0 - Math.cos(f)];
    const tailDirection: Vector2 = [Math.sin(f2), 0 - Math.cos(f2)];
    let initialAnchor: Vector2 = vectorMul(headDirection, size);
-   let endAnchor: Vector2 = vectorMul(vectorMul(tailDirection, size), -1);
+   let endAnchor: Vector2 = vectorMul(tailDirection, -size);
    if (!data[PrecalculateKey.HEAD_NOTES].length) {
       initialAnchor = vectorMul(initialAnchor, 0.1);
    }
@@ -153,33 +156,13 @@ export function getArcPathSegments(arc: PreparedArc): ArcPathSegment[] {
       vectorMul(vectorAdd(initialPoint, endPoint), 0.5),
       vectorMul(midAnchor, midAnchorOffset),
    );
-   const midPoint1: Vector3 = vectorSub(initialVector, midPoint);
-   const midPoint2: Vector3 = vectorSub(endVector, midPoint);
-   const zOffset = (Math.abs(midPoint1[2]) + Math.abs(midPoint2[2])) * midControlPointZModifier;
-   const yOffset = (Math.abs(midPoint1[1]) + Math.abs(midPoint2[1])) * midControlPointYModifier;
-   const xOffset = (Math.abs(midPoint1[0]) + Math.abs(midPoint2[0])) * midControlPointXModifier;
-   let yStart = yOffset;
-   let yEnd = 0 - yOffset;
-   if (initialVector[1] < endVector[1]) {
-      yStart = 0 - yStart;
-      yEnd = 0 - yEnd;
-   }
-   if (nearEqual(initialVector[1], endVector[1])) {
-      yStart = 0;
-      yEnd = 0;
-   }
-   let xStart = xOffset;
-   let xEnd = 0 - xOffset;
-   if (initialVector[0] < endVector[0]) {
-      xStart = 0 - xStart;
-      xEnd = 0 - xEnd;
-   }
-   if (nearEqual(initialVector[0], endVector[0])) {
-      xStart = 0;
-      xEnd = 0;
-   }
-   const midVector1: Vector3 = vectorAdd(midPoint, [xStart, yStart, 0 - zOffset]);
-   const midVector2: Vector3 = vectorAdd(midPoint, [xEnd, yEnd, zOffset]);
+   const zOffset =
+      (Math.abs(initialVector[2] - midPoint[2]) + Math.abs(endVector[2] - midPoint[2])) *
+      midControlPointZModifier;
+   const xOffset = lateralMidpointOffset(initialVector[0], endVector[0], midPoint[0]);
+   const yOffset = lateralMidpointOffset(initialVector[1], endVector[1], midPoint[1]);
+   const midVector1: Vector3 = vectorAdd(midPoint, [xOffset, yOffset, 0 - zOffset]);
+   const midVector2: Vector3 = vectorAdd(midPoint, [0 - xOffset, 0 - yOffset, zOffset]);
 
    return [
       [initialPoint, initialVector, midVector1, midPoint],

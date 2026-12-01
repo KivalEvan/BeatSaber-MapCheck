@@ -8,6 +8,25 @@ import settingsPanelStyles from './SettingsPanel.module.scss';
 
 type OfflineState = 'checking' | 'available' | 'preparing' | 'ready' | 'unavailable';
 
+const installStatus: Readonly<Record<PwaInstallState, string>> = {
+   available: 'Ready to install.',
+   installed: 'Map Check is installed.',
+   installing: 'Complete installation in the browser prompt.',
+   unavailable: 'Installation is unavailable in this browser or the app is already installed.',
+};
+
+const errorClass = `${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`;
+
+function OfflineError(props: { readonly message: string | null }) {
+   return (
+      <Show when={props.message}>
+         <div class={errorClass} role="alert">
+            {props.message}
+         </div>
+      </Show>
+   );
+}
+
 export function OfflineSection() {
    const [state, setState] = createSignal<OfflineState>('checking');
    const [error, setError] = createSignal<string | null>(null);
@@ -68,24 +87,9 @@ export function OfflineSection() {
                {installLabel(pwaInstallState())}
             </button>
             <div id="settings-install-status" role="status">
-               {pwaInstallState() === 'available'
-                  ? 'Ready to install.'
-                  : pwaInstallState() === 'installed'
-                    ? 'Map Check is installed.'
-                    : pwaInstallState() === 'installing'
-                      ? 'Complete installation in the browser prompt.'
-                      : 'Installation is unavailable in this browser or the app is already installed.'}
+               {installStatus[pwaInstallState()]}
             </div>
-            <Show when={installError()}>
-               {(message) => (
-                  <div
-                     class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
-                     role="alert"
-                  >
-                     {message()}
-                  </div>
-               )}
-            </Show>
+            <OfflineError message={installError()} />
          </div>
          <div class={settingsPanelStyles['settings__offline-option']}>
             <p>Download map-processing and analysis code for use without a connection.</p>
@@ -111,16 +115,7 @@ export function OfflineSection() {
                       ? 'Offline preparation is unavailable in this browser.'
                       : ''}
             </div>
-            <Show when={error()}>
-               {(message) => (
-                  <div
-                     class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
-                     role="alert"
-                  >
-                     {message()}
-                  </div>
-               )}
-            </Show>
+            <OfflineError message={error()} />
          </div>
       </SettingsSection>
    );

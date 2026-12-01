@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, EventLightValue, loadDifficulty, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, EventLightValue, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 const tempos = [
@@ -55,13 +55,7 @@ it.each(tempos)('ends a fade after an explicit off event at %i → %i BPM', (bas
                   { b: beat(offAt), et: track, i: EventLightValue.OFF, f: 0 },
                ],
             };
-            const beatmap = createBeatmapContainer({
-               info,
-               infoBeatmap,
-               beatmap: loadDifficulty(json, 3, { schemaCheck: { enabled: false } }),
-               version: 3,
-               jsonDifficulty: json,
-            });
+            const beatmap = prepareSerializedBeatmap(info, infoBeatmap, json, 3);
             const results = runCheck('unlitBomb', {
                info,
                beatmap,

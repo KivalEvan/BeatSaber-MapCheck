@@ -9,7 +9,6 @@ export interface IAcceptablePrecParams extends IJsonObject {
 
 export const acceptablePrecDefinition = defineCheck<IAcceptablePrecParams>({
    id: 'acceptablePrec',
-   version: 1,
    category: 'note',
    title: 'Acceptable Beat Precision',
    description: 'Validate note timing placement is within timing precision.\ni.e: 1/8 1/6 1/x',

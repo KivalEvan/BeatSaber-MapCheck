@@ -1,13 +1,8 @@
 import { createBombNote, createColorNote, NoteDirection } from 'bsmap';
 import { expect, it } from 'vitest';
-import { getAndCompareTimeResult } from '../../utils';
-import { getInput, mutateInputBeatmap, runCheck } from '../../loader';
+import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from '../../loader';
 
-it('hitboxPath', () => {
-   const [checkArgs, expectOutput] = getInput('hitboxPath');
-   const results = runCheck('hitboxPath', checkArgs);
-   getAndCompareTimeResult(0, results, expectOutput);
-});
+it('hitboxPath', () => expectTestTrackLocations('hitboxPath'));
 
 it.each([0, 2])('detects an obstructed swing path at beat %s', (time) => {
    const [template] = getInput('hitboxPath');

@@ -62,27 +62,7 @@ type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
 type SerializedLightshow = InferBeatmapSerial<'lightshow'>;
 type SerializedBpmChange = NonNullable<Parameters<typeof TimeProcessor.create>[1]>[number];
 
-function cloneJson<T>(value: T): T {
-   if (value === null || typeof value !== 'object') return value;
-   type JsonRecord = Record<string, unknown>;
-   // Spread copies own properties, including __proto__, as ordinary data.
-   const copy = (source: object) =>
-      (Array.isArray(source) ? source.slice() : { ...source }) as JsonRecord;
-   const root = copy(value);
-   const pending = [root];
-   while (pending.length) {
-      const target = pending.pop()!;
-      for (const key of Object.keys(target)) {
-         const item = target[key];
-         if (item !== null && typeof item === 'object') {
-            const child = copy(item);
-            target[key] = child;
-            pending.push(child);
-         }
-      }
-   }
-   return root as T;
-}
+type LightshowReader = () => SerializedLightshow;
 
 type DifficultyPreparationResult =
    | {
@@ -197,12 +177,12 @@ function reportLightshowError(
    return undefined;
 }
 
-function extractLightshowJson(
+function extractLightshowReader(
    zip: IMapArchive,
    infoDiff: wrapper.IWrapInfoBeatmap,
    path: string,
    parseOptions: IMapParseOptions,
-): SerializedLightshow | undefined {
+): LightshowReader | undefined {
    const logger = getLogger();
    const file = zip.file(path + infoDiff.lightshowFilename);
    if (!file) {
@@ -216,7 +196,14 @@ function extractLightshowJson(
       `Loading ${infoDiff.characteristic} ${infoDiff.difficulty} lightshow`,
    );
    try {
-      return JSON.parse(file!.text()) as SerializedLightshow;
+      const text = file!.text();
+      // Each distinct preparation owns the graph consumed by the wrapper.
+      let first: SerializedLightshow | undefined = JSON.parse(text);
+      return () => {
+         const value: SerializedLightshow = first === undefined ? JSON.parse(text) : first;
+         first = undefined;
+         return value;
+      };
    } catch (error) {
       return reportLightshowError(logger, infoDiff, parseOptions, error);
    }
@@ -276,7 +263,7 @@ export function extractBeatmaps(
    parseOptions: IMapParseOptions = DEFAULT_MAP_PARSE_OPTIONS,
    audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>,
 ): Promise<IBeatmapContainer | null>[] {
-   const loadedLightshowJson = new Map<string, Promise<SerializedLightshow | undefined>>();
+   const lightshowReaders = new Map<string, Promise<LightshowReader | undefined>>();
    const loadedDifficultyJson = new Map<
       string,
       Promise<{ json: SerializedDifficulty } | { parseError: unknown }>
@@ -355,15 +342,13 @@ export function extractBeatmaps(
                schemaCheck: checkedSchemaOptions('difficulty', jsonDifficulty, parseOptions),
             });
             if (jsonDifficultyVer === 4) {
-               const json = await getCached(loadedLightshowJson, lightshowPath, () =>
+               const readLightshow = await getCached(lightshowReaders, lightshowPath, () =>
                   Promise.resolve().then(() =>
-                     extractLightshowJson(zip, infoDiff, path, parseOptions),
+                     extractLightshowReader(zip, infoDiff, path, parseOptions),
                   ),
                );
-               if (json !== undefined) {
-                  // Wrappers keep some serialized leaves by reference. Distinct preparations
-                  // each receive their own graph while exact aliases share the prepared result.
-                  const loaded = loadParsedLightshow(cloneJson(json), infoDiff, parseOptions);
+               if (readLightshow) {
+                  const loaded = loadParsedLightshow(readLightshow(), infoDiff, parseOptions);
                   if (loaded) data.lightshow = loaded.lightshow;
                }
             }
@@ -372,15 +357,18 @@ export function extractBeatmaps(
             const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
 
             return {
-               container: createBeatmapContainer({
-                  info,
-                  infoBeatmap: infoDiff,
-                  beatmap: data,
-                  jsonDifficulty,
-                  version: jsonDifficultyVer,
-                  audioInfo: mapAudioInfo,
-                  schemaVersion,
-               }),
+               container: prepareBeatmapContainer(
+                  {
+                     info,
+                     infoBeatmap: infoDiff,
+                     beatmap: data,
+                     jsonDifficulty,
+                     version: jsonDifficultyVer,
+                     audioInfo: mapAudioInfo,
+                     schemaVersion,
+                  },
+                  prepareLoadedObject,
+               ),
             };
          });
          preparations.push({ inputs, result: loadedDifficulty });
@@ -420,15 +408,22 @@ export interface ICreateBeatmapContainerOptions {
  * Swing rates use elapsed real time between the first and last interactive objects.
  * @throws {Error} If preparation cannot produce complete metadata for an object kind.
  */
-export function createBeatmapContainer({
-   info,
-   infoBeatmap,
-   beatmap,
-   jsonDifficulty,
-   version,
-   audioInfo,
-   schemaVersion,
-}: ICreateBeatmapContainerOptions): IBeatmapContainer {
+export function createBeatmapContainer(options: ICreateBeatmapContainerOptions): IBeatmapContainer {
+   return prepareBeatmapContainer(options, prepareObject);
+}
+
+function prepareBeatmapContainer(
+   {
+      info,
+      infoBeatmap,
+      beatmap,
+      jsonDifficulty,
+      version,
+      audioInfo,
+      schemaVersion,
+   }: ICreateBeatmapContainerOptions,
+   prepare: typeof prepareObject,
+): IBeatmapContainer {
    const inputs = resolvePreparationInputs(info, infoBeatmap);
    const resolvedSchemaVersion =
       schemaVersion ?? serializedSchemaVersion(jsonDifficulty) ?? 'Unknown';
@@ -461,7 +456,7 @@ export function createBeatmapContainer({
          total: withRate(swingAnalysis.total),
       };
    }
-   const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version);
+   const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version, prepare);
    // bsmap's swing generator retains the supplied color note references.
    const preparedSwing = swingAnalysis as swing.ISwingAnalysis<PreparedColorNote>;
    applySnappedAngles(preparedSwing);
@@ -527,11 +522,12 @@ function precalculateObjects(
    inputs: PreparationInputs,
    beatmap: wrapper.IWrapBeatmap,
    timeProcessor: TimeProcessor,
-   version?: number,
+   version: number,
+   prepare: typeof prepareObject,
 ): PreparedBeatmap {
    return Object.assign(beatmap, {
-      difficulty: prepareDifficulty(inputs, beatmap.difficulty, timeProcessor, version),
-      lightshow: prepareLightshow(beatmap.lightshow, timeProcessor),
+      difficulty: prepareDifficulty(inputs, beatmap.difficulty, timeProcessor, version, prepare),
+      lightshow: prepareLightshow(beatmap.lightshow, timeProcessor, prepare),
    });
 }
 
@@ -553,7 +549,8 @@ function prepareDifficulty(
    inputs: PreparationInputs,
    difficulty: wrapper.IWrapBeatmap['difficulty'],
    timeProcessor: TimeProcessor,
-   version?: number,
+   version: number,
+   prepare: typeof prepareObject,
 ): PreparedBeatmap['difficulty'] {
    const mod = inputs.mod;
    const applyTime = applyTimeFn(timeProcessor);
@@ -572,13 +569,13 @@ function prepareDifficulty(
       return data;
    };
    const colorNotes = difficulty.colorNotes.map((note) =>
-      prepareObject(note, 'note', prepareSaber(note)),
+      prepare(note, 'note', prepareSaber(note)),
    );
    const bombNotes = difficulty.bombNotes.map((note) =>
-      prepareObject(note, 'bomb', preparePosition(note)),
+      prepare(note, 'bomb', preparePosition(note)),
    );
    const obstacles = difficulty.obstacles.map((obstacle) =>
-      prepareObject(obstacle, 'obstacle', preparePosition(obstacle)),
+      prepare(obstacle, 'obstacle', preparePosition(obstacle)),
    );
    const notesByTime = new Map<number, PreparedColorNote[]>();
    for (const { time, tailTime } of difficulty.arcs) {
@@ -621,7 +618,7 @@ function prepareDifficulty(
       data[PrecalculateKey.HEAD_NOTES] = [];
       data[PrecalculateKey.TAIL_NOTES] = [];
       data[PrecalculateKey.BEZIER_PATH] = [];
-      const arc = prepareObject(n, 'arc', data);
+      const arc = prepare(n, 'arc', data);
       if (!(arc.tailTime < arc.time)) {
          const geometry = precalculated(arc);
          attachNotes(
@@ -643,10 +640,9 @@ function prepareDifficulty(
    const chains = difficulty.chains.map((chain) => {
       const data = prepareSaber(chain);
       data[PrecalculateKey.CHAIN_LINKS] = [];
-      return prepareObject(chain, 'chain', data);
+      return prepare(chain, 'chain', data);
    });
-   const event = <T extends wrapper.IWrapBaseObject>(n: T) =>
-      prepareObject(n, 'event', applyTime(n));
+   const event = <T extends wrapper.IWrapBaseObject>(n: T) => prepare(n, 'event', applyTime(n));
    return Object.assign(difficulty, {
       colorNotes,
       bombNotes,
@@ -662,15 +658,15 @@ function prepareDifficulty(
 function prepareLightshow(
    lightshow: wrapper.IWrapBeatmap['lightshow'],
    timeProcessor: TimeProcessor,
+   prepare: typeof prepareObject,
 ): PreparedBeatmap['lightshow'] {
    const applyTime = applyTimeFn(timeProcessor);
-   const event = <T extends wrapper.IWrapBaseObject>(n: T) =>
-      prepareObject(n, 'event', applyTime(n));
+   const event = <T extends wrapper.IWrapBaseObject>(n: T) => prepare(n, 'event', applyTime(n));
    const group = <T extends wrapper.IWrapEventBoxGroup>(n: T): PreparedEventBoxGroup<T> => {
       const boxes = n.boxes.map((box) =>
          Object.assign(box, {
             events: box.events.map((e) =>
-               prepareObject(e, 'event', {
+               prepare(e, 'event', {
                   [PrecalculateKey.SECOND_TIME]: timeProcessor.toRealTime(n.time + e.time),
                   [PrecalculateKey.BEAT_TIME]: timeProcessor.adjustTime(n.time + e.time),
                }),
@@ -701,6 +697,24 @@ function prepareObject<T extends object, K extends keyof PrecalculatedByKind>(
    resetPrecalculated(object, data);
    finishPrecalculated(object, kind);
    return object;
+}
+
+function prepareLoadedObject<T extends object, K extends keyof PrecalculatedByKind>(
+   object: T,
+   kind: K,
+   data: IPrecalculatedDraft,
+) {
+   // Assignment creates the same own enumerable, writable and configurable property.
+   if (
+      Object.getPrototypeOf(object) === Object.prototype &&
+      !('precalculated' in object) &&
+      Object.isExtensible(object)
+   ) {
+      (object as T & { precalculated: IPrecalculatedDraft }).precalculated = data;
+      finishPrecalculated(object, kind);
+      return object;
+   }
+   return prepareObject(object, kind, data);
 }
 
 function applySnappedAngles(

@@ -7,7 +7,6 @@ export interface IAprilFoolsParams extends IJsonObject {
 
 export const aprilFoolsDefinition = defineCheck<IAprilFoolsParams>({
    id: 'aprilFools',
-   version: 1,
    category: 'general',
    title: 'April Fools',
    description: 'xdd.',

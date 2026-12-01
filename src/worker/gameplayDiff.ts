@@ -31,7 +31,9 @@ function canonicalJson(value: unknown): JsonValue {
    if (typeof value !== 'object') return null;
 
    const result = Object.create(null) as Record<string, JsonValue>;
-   for (const key of Object.keys(value).sort()) {
+   const keys = Object.keys(value);
+   if (keys.length > 1) keys.sort();
+   for (const key of keys) {
       const item = (value as Record<string, unknown>)[key];
       if (item !== undefined && typeof item !== 'function') result[key] = canonicalJson(item);
    }
@@ -72,9 +74,11 @@ function appendObjects<K extends GameplayObjectKind>(
 ): void {
    const fieldKeys = snapshotFields[kind];
    const canonicalIndices = canonicalFieldIndices.get(fieldKeys)!;
+   const values: unknown[] = [];
    objects.forEach((object, index) => {
       const beat = object.time;
-      const values = fieldKeys.map((key) => object[key]);
+      for (let fieldIndex = 0; fieldIndex < fieldKeys.length; fieldIndex++)
+         values[fieldIndex] = object[fieldKeys[fieldIndex]];
       const fields = Object.create(null) as Record<string, JsonValue>;
       for (const fieldIndex of canonicalIndices) {
          const item = values[fieldIndex];
@@ -195,12 +199,30 @@ export function compareGameplaySnapshots(
    beforeSnapshot: IGameplaySnapshot,
    afterSnapshot: IGameplaySnapshot,
 ): IGameplayDiff {
+   // Equal numeric beats always share a slot. Hash collisions only cause extra comparisons.
+   const beatSlots = new Uint8Array(8192);
+   const afterSlot = 1;
+   const beforeSlot = 2;
+   // Keep fractional beats useful and put nonfinite beats in one slot, as JSON does.
+   const slotFor = (beat: number) => (beat * 7919) & (beatSlots.length - 1);
+   let afterBeatsAreNumeric = true;
+   let beforeBeatsAreNumeric = true;
+   for (const { beat } of afterSnapshot.objects) {
+      if (typeof beat === 'number') beatSlots[slotFor(beat)] = afterSlot;
+      else afterBeatsAreNumeric = false;
+   }
    const noPreviousMatch = -1;
    const matched = -2;
    // One stack per identity. Each entry points to the previous index with that identity.
    const latestByIdentity = new Map<string, number>();
    const previous = new Int32Array(beforeSnapshot.objects.length);
    beforeSnapshot.objects.forEach((entry, index) => {
+      const { beat } = entry;
+      if (typeof beat === 'number') {
+         const slot = slotFor(beat);
+         if (afterBeatsAreNumeric && (beatSlots[slot] & afterSlot) === 0) return;
+         beatSlots[slot] |= beforeSlot;
+      } else beforeBeatsAreNumeric = false;
       const key = identity(entry);
       previous[index] = latestByIdentity.get(key) ?? noPreviousMatch;
       latestByIdentity.set(key, index);
@@ -209,6 +231,15 @@ export function compareGameplaySnapshots(
    let unchanged = 0;
    const afterRemaining: IGameplaySnapshotEntry[] = [];
    for (const entry of afterSnapshot.objects) {
+      const { beat } = entry;
+      if (
+         beforeBeatsAreNumeric &&
+         typeof beat === 'number' &&
+         (beatSlots[slotFor(beat)] & beforeSlot) === 0
+      ) {
+         afterRemaining.push(entry);
+         continue;
+      }
       const key = identity(entry);
       const beforeIndex = latestByIdentity.get(key) ?? noPreviousMatch;
       if (beforeIndex === noPreviousMatch) afterRemaining.push(entry);

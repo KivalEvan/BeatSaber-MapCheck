@@ -1,13 +1,6 @@
-import {
-   createInfo,
-   createInfoBeatmap,
-   loadDifficulty,
-   NoteDirection,
-   type DifficultyName,
-   type v3,
-} from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type DifficultyName, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../prepareSerializedBeatmap';
 import { progressionDefinition } from '../../src/checks/general/progression.definition';
 import { progressionExecutor } from '../../src/checks/general/progression';
 import { buildStatsValues } from '../../src/worker/stats';
@@ -25,13 +18,7 @@ function prepare(
       njs: 10,
    });
    const jsonDifficulty = { ...contents, version: '3.0.0' as const };
-   const chart = createBeatmapContainer({
-      info,
-      infoBeatmap,
-      beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-      jsonDifficulty,
-      version: 3,
-   });
+   const chart = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
    const prepared = { info, beatmaps: [chart], nested: false, contributors: [], audioInfo: null };
    return { chart, stats: buildStatsValues(prepared, chart, duration ?? 0) };
 }
@@ -169,6 +156,41 @@ it.each([60, 120, 240])('keeps an instantaneous swing summary finite at %s BPM',
          for (const hand of ['total', 'red', 'blue'] as const) {
             expect(chart.swingAnalysis[hand].perSecond, `${hand} at beat ${beat}`).toBe(0);
             expect(stats[`stats__table-sps-avg-${hand}`]).toBe('0');
+         }
+      }
+   }
+});
+
+it.each([60, 120, 240])('keeps swing counts independent by hand at %s BPM', (bpm) => {
+   for (const start of [1, 3, 12]) {
+      for (const hand of [0, 1] as const) {
+         const other = hand === 0 ? 1 : 0;
+         const note = (seconds: number, color: 0 | 1) =>
+            ({
+               b: (seconds * bpm) / 60,
+               x: color + 1,
+               y: 1,
+               c: color,
+               d: NoteDirection.UP,
+            }) satisfies v3.IColorNote;
+         for (const [gap, expected] of [
+            [0.025, 1],
+            [0.3, 2],
+         ] as const) {
+            for (const otherTime of [null, start - 0.4, start + gap - 0.0125]) {
+               const colorNotes = [note(start, hand), note(start + gap, hand)];
+               if (otherTime !== null) colorNotes.push(note(otherTime, other));
+               colorNotes.sort((a, b) => a.b - b.b);
+               const { stats } = prepare(bpm, { colorNotes }, 16);
+               const own = hand === 0 ? 'red' : 'blue';
+               const opposite = hand === 0 ? 'blue' : 'red';
+               const expectedOpposite = Number(otherTime !== null);
+               expect(stats['stats__table-sps-total-' + own]).toBe(String(expected));
+               expect(stats['stats__table-sps-total-' + opposite]).toBe(String(expectedOpposite));
+               expect(stats['stats__table-sps-total-total']).toBe(
+                  String(expected + expectedOpposite),
+               );
+            }
          }
       }
    }

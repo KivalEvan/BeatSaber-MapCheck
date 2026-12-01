@@ -6,6 +6,9 @@ import panelStatusStyles from '../../components/PanelStatus.module.scss';
 import { InformationTable } from './InformationTable.tsx';
 import informationPanelStyles from './InformationPanel.module.scss';
 
+const statusClass = `${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`;
+const errorStatusClass = `${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`;
+
 interface IInformationState {
    readonly sessionId: string | null;
    readonly requestKey: string | null;
@@ -113,8 +116,7 @@ export function InformationPanel() {
             },
          );
    });
-   const top = () => information()?.cached?.data.summary ?? null;
-   const rows = () => information()?.cached?.data.rows ?? [];
+   const data = createMemo(() => information().cached?.data);
    return (
       <Show when={map() || sessionMessage()}>
          <section
@@ -127,10 +129,7 @@ export function InformationPanel() {
             <Show
                when={map()}
                fallback={
-                  <p
-                     class={`${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`}
-                     role="status"
-                  >
+                  <p class={statusClass} role="status">
                      {sessionMessage()}
                   </p>
                }
@@ -140,7 +139,7 @@ export function InformationPanel() {
                   aria-label="Map details and contributors"
                >
                   <div class={informationPanelStyles['info__summary']}>
-                     <For each={top()?.fields}>
+                     <For each={data()?.summary?.fields}>
                         {(field) => (
                            <div
                               class={informationPanelStyles['info__summary-field']}
@@ -150,24 +149,16 @@ export function InformationPanel() {
                                  {field.label}
                               </span>
                               <span class={informationPanelStyles['info__values']}>
-                                 <For each={field.values}>
-                                    {(value) => (
-                                       <span class={informationPanelStyles['info__value']}>
-                                          <Show when={value.label}>
-                                             {(label) => (
-                                                <span
-                                                   class={
-                                                      informationPanelStyles['info__value-label']
-                                                   }
-                                                >
-                                                   {label()}
-                                                </span>
-                                             )}
-                                          </Show>
-                                          {value.value}
-                                       </span>
-                                    )}
-                                 </For>
+                                 {field.values.map((value) => (
+                                    <span class={informationPanelStyles['info__value']}>
+                                       {value.label && (
+                                          <span class={informationPanelStyles['info__value-label']}>
+                                             {value.label}
+                                          </span>
+                                       )}
+                                       {value.value}
+                                    </span>
+                                 ))}
                               </span>
                            </div>
                         )}
@@ -223,24 +214,21 @@ export function InformationPanel() {
                >
                   <Show when={information()?.error}>
                      {(error) => (
-                        <div
-                           class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`}
-                           role="alert"
-                        >
+                        <div class={errorStatusClass} role="alert">
                            {`ERROR: ${error()}`}
                         </div>
                      )}
                   </Show>
                   <Show when={information()?.loading}>
                      <div
-                        class={`${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`}
+                        class={statusClass}
                         classList={{ 'visually-hidden': information().cached !== null }}
                         role="status"
                      >
                         Loading map information…
                      </div>
                   </Show>
-                  <InformationTable rows={rows()} count={app.settings.infoRowCount} />
+                  <InformationTable rows={data()?.rows ?? []} count={app.settings.infoRowCount} />
                </div>
             </Show>
          </section>

@@ -67,7 +67,8 @@ export class MediaResource {
       this.publish();
       try {
          this.context = new AudioContext();
-         const decoded = await this.context.decodeAudioData(audio.slice(0));
+         // The worker transfers this buffer, and the playback Blob already owns its bytes.
+         const decoded = await this.context.decodeAudioData(audio);
          if (this.disposed || signal.aborted) return null;
          this.duration = decoded.duration;
          this.audioDecoded = true;

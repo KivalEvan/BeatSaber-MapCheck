@@ -16,6 +16,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IAnalysisRequest } from '../../src/checks/analysisService';
 import { insufficientLightDefinition } from '../../src/checks/events/insufficientLight.definition';
+import { readAnalysisSnapshot } from '../../src/worker/packedLocations';
 import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerComplete,
@@ -70,7 +71,18 @@ function deferred<T>(): Deferred<T> {
    return { promise, resolve, reject };
 }
 
-function archiveFor(title: string, audio: readonly number[] = [1, 2, 3]): ArrayBuffer {
+function jsonBytes(value: unknown) {
+   return strToU8(JSON.stringify(value));
+}
+
+function zipFiles(files: Parameters<typeof zipSync>[0]): ArrayBuffer {
+   return zipSync(files).slice().buffer as ArrayBuffer;
+}
+
+function archiveFiles(
+   title: string,
+   audio: readonly number[] = [1, 2, 3],
+): Record<string, Uint8Array> {
    const info = {
       _version: '2.0.0',
       _songName: title,
@@ -103,12 +115,15 @@ function archiveFor(title: string, audio: readonly number[] = [1, 2, 3]): ArrayB
       ],
    };
    const difficulty = { _version: '2.0.0', _notes: [], _obstacles: [], _events: [] };
-   const bytes = zipSync({
-      'Info.dat': strToU8(JSON.stringify(info)),
-      'Easy.dat': strToU8(JSON.stringify(difficulty)),
+   return {
+      'Info.dat': jsonBytes(info),
+      'Easy.dat': jsonBytes(difficulty),
       [`${title}.ogg`]: new Uint8Array(audio),
-   });
-   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+   };
+}
+
+function archiveFor(title: string, audio?: readonly number[]): ArrayBuffer {
+   return zipFiles(archiveFiles(title, audio));
 }
 
 function loadRequest(
@@ -181,6 +196,21 @@ function delayLoad(title: string, errorMessage?: string): Deferred<void> {
    return gate;
 }
 
+function mockAnalysis(analyzeChecks: (request: IAnalysisRequest) => Promise<IAnalysisSnapshot>) {
+   vi.doMock('../../src/checks/analysisService.ts', () => ({ analyzeChecks }));
+   vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+}
+
+function deferAnalysis() {
+   const analysisStarted = deferred<IAnalysisRequest>();
+   const analysisResult = deferred<IAnalysisSnapshot>();
+   mockAnalysis((request: IAnalysisRequest) => {
+      analysisStarted.resolve(request);
+      return analysisResult.promise;
+   });
+   return { analysisStarted, analysisResult };
+}
+
 async function createWorkerHarness(): Promise<WorkerHarness> {
    const messages: PostedMessage[] = [];
    const waiters = new Set<{
@@ -251,10 +281,16 @@ async function createWorkerHarness(): Promise<WorkerHarness> {
    };
 }
 
-const preparedFor =
-   (requestId: string) =>
-   (message: unknown): message is IMapWorkerPrepared =>
-      isMessageOfType<IMapWorkerPrepared>('prepared')(message) && message.requestId === requestId;
+function messageFor<T extends { type: string; requestId: string }>(
+   type: T['type'],
+   requestId: string,
+) {
+   const matchesType = isMessageOfType<T>(type);
+   return (message: unknown): message is T =>
+      matchesType(message) && message.requestId === requestId;
+}
+
+const preparedFor = (requestId: string) => messageFor<IMapWorkerPrepared>('prepared', requestId);
 
 const responseFor =
    (requestId: string) =>
@@ -263,6 +299,14 @@ const responseFor =
       message !== null &&
       'requestId' in message &&
       message.requestId === requestId;
+
+function audioTiming(seconds: number): Uint8Array {
+   return jsonBytes({
+      songFrequency: 44100,
+      songSampleCount: seconds * 44100,
+      bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
+   });
+}
 
 function chartArchive(
    version: 2 | 3 | 4,
@@ -284,10 +328,10 @@ function chartArchive(
          }),
       ],
    });
-   const encode = (value: unknown) => strToU8(JSON.stringify(value));
+
    const files: Record<string, Uint8Array> = {
-      'Info.dat': encode(version === 4 ? serializeV4Info(info) : serializeV2Info(info)),
-      'Easy.dat': encode(
+      'Info.dat': jsonBytes(version === 4 ? serializeV4Info(info) : serializeV2Info(info)),
+      'Easy.dat': jsonBytes(
          version === 4
             ? serializeV4Difficulty(chart)
             : version === 3
@@ -297,24 +341,29 @@ function chartArchive(
       'Song.ogg': Uint8Array.of(1),
    };
    if (version === 4) {
-      files['Lightshow.dat'] = encode(serializeV4Lightshow(chart));
-      files['AudioData.dat'] = encode({
-         songFrequency: 44100,
-         songSampleCount: 441000,
-         bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
-      });
+      files['Lightshow.dat'] = jsonBytes(serializeV4Lightshow(chart));
+      files['AudioData.dat'] = audioTiming(10);
    }
-   return zipSync(files).slice().buffer as ArrayBuffer;
+   return zipFiles(files);
+}
+
+function loadPreparedMap(harness: WorkerHarness, request: IMapWorkerLoadRequest) {
+   harness.dispatch(request);
+   return harness.waitFor(preparedFor(request.requestId));
+}
+
+function loadResponse(harness: WorkerHarness, request: IMapWorkerLoadRequest) {
+   harness.dispatch(request);
+   return harness.waitFor(
+      (message): message is IMapWorkerPrepared | IMapWorkerError =>
+         responseFor(request.requestId)(message) &&
+         (message.type === 'prepared' || message.type === 'error'),
+   );
 }
 
 async function preparedChart(harness: WorkerHarness, id: string, archive: ArrayBuffer) {
-   harness.dispatch(loadRequest(id, id, archive));
-   const response = await harness.waitFor(
-      (message): message is MapWorkerResponse =>
-         responseFor(id)(message) && (message.type === 'prepared' || message.type === 'error'),
-   );
+   const response = await loadResponse(harness, loadRequest(id, id, archive));
    if (response.type === 'error') throw new Error(response.error.message);
-   if (response.type !== 'prepared') throw new Error('Expected a prepared map.');
    expect(response.data.beatmaps).toHaveLength(1);
    return response.data.beatmaps[0];
 }
@@ -347,7 +396,7 @@ describe('map worker lifecycle', () => {
          files['Easy.dat'] = strToU8(problem === 'invalid JSON' ? '{' : JSON.stringify(difficulty));
 
          harness = await createWorkerHarness();
-         const archive = () => zipSync(files).slice().buffer as ArrayBuffer;
+         const archive = () => zipFiles(files);
          const strict = loadRequest('strict', 'strict-load', archive());
          strict.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataCheck: true } };
          harness.dispatch(strict);
@@ -390,6 +439,59 @@ describe('map worker lifecycle', () => {
       expect(error.error).toMatchObject({ code: 'beatmap-schema' });
       const loaded = await preparedChart(harness, 'legacy-relaxed', archive());
       expect(loaded.info.filename).toBe('Easy.dat');
+   });
+
+   it('transfers timed check locations from the prepared worker', async () => {
+      harness = await createWorkerHarness();
+      const worker = harness;
+      const loadId = 'packed-locations';
+      const chart = createBeatmap({
+         version: 3,
+         difficulty: {
+            colorNotes: Array.from({ length: 64 }, (_, index) => ({
+               time: 1 + Math.floor(index / 2),
+               posX: 1,
+               posY: 1,
+               color: 0,
+               direction: 1,
+            })),
+         },
+      });
+      await preparedChart(worker, loadId, chartArchive(3, 'DefaultEnvironment', chart));
+
+      async function analyze(
+         requestId: string,
+         locationTransport?: IAnalysisWorkerRequest['locationTransport'],
+      ) {
+         worker.dispatch({
+            ...analysisRequest(requestId, loadId),
+            scope: 'selected',
+            run: { loadId, runId: 'packed-run', scope: 'selected' },
+            selection: { characteristic: 'Standard', difficulty: 'Easy' },
+            parameters: { stackedNote: { enabled: true } },
+            locationTransport,
+         });
+         const reply = await worker.waitFor(
+            (message): message is IAnalysisWorkerComplete | IAnalysisWorkerError =>
+               (isMessageOfType<IAnalysisWorkerComplete>('complete')(message) ||
+                  isMessageOfType<IAnalysisWorkerError>('error')(message)) &&
+               message.requestId === requestId,
+         );
+         if (reply.type === 'error') throw new Error(reply.error.message);
+         return reply;
+      }
+
+      const raw = await analyze('raw');
+      const packed = await analyze('packed', 'float64-v1');
+      expect(raw.packedLocations).toBeUndefined();
+      expect(raw.snapshot.difficulties[0].results[0].locations).toHaveLength(32);
+      expect(packed.packedLocations).toHaveLength(1);
+      const [list] = packed.packedLocations!;
+      expect(list.rows).toHaveLength(32 * 4);
+      expect(worker.messages.find(({ message }) => message === packed)?.transfer).toEqual([
+         list.rows.buffer,
+      ]);
+      expect(readAnalysisSnapshot(packed)).toStrictEqual(raw.snapshot);
    });
 
    it.each([10, 11])('feeds %i embedded or split light events to the same check', async (count) => {
@@ -468,37 +570,27 @@ describe('map worker lifecycle', () => {
             difficulty: { colorNotes: [{ time: 2, color: 0, direction: 1 }] },
          });
          const modern = createBeatmap({ version: 4 });
-         const encode = (value: unknown) => strToU8(JSON.stringify(value));
+
          const baseFiles = {
-            'Info.dat': encode(serializeV4Info(info)),
-            'Legacy.dat': encode(
+            'Info.dat': jsonBytes(serializeV4Info(info)),
+            'Legacy.dat': jsonBytes(
                legacyVersion === 2 ? serializeV2Difficulty(legacy) : serializeV3Difficulty(legacy),
             ),
-            'Modern.dat': encode(serializeV4Difficulty(modern)),
-            'Modern.lightshow.dat': encode(serializeV4Lightshow(modern)),
-         };
-         const valid = {
-            songFrequency: 44100,
-            songSampleCount: 441000,
-            bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
+            'Modern.dat': jsonBytes(serializeV4Difficulty(modern)),
+            'Modern.lightshow.dat': jsonBytes(serializeV4Lightshow(modern)),
          };
          for (const [timing, sidecar] of [
-            ['valid', encode(valid)],
+            ['valid', audioTiming(10)],
             ['missing', null],
             ['malformed JSON', strToU8('{')],
-            ['invalid shape', encode({})],
+            ['invalid shape', jsonBytes({})],
          ] as const) {
             const files = sidecar ? { ...baseFiles, 'Timing.dat': sidecar } : baseFiles;
             for (const dataError of [false, true]) {
                const id = [legacyVersion, timing, dataError].join(' ');
-               const request = loadRequest(id, id, zipSync(files).slice().buffer as ArrayBuffer);
+               const request = loadRequest(id, id, zipFiles(files));
                request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError } };
-               harness.dispatch(request);
-               const response = await harness.waitFor(
-                  (message): message is IMapWorkerPrepared | IMapWorkerError =>
-                     responseFor(id)(message) &&
-                     (message.type === 'prepared' || message.type === 'error'),
-               );
+               const response = await loadResponse(harness, request);
                if (timing !== 'valid' && dataError) {
                   expect(response.type).toBe('error');
                   if (response.type === 'error')
@@ -750,9 +842,10 @@ describe('map worker lifecycle', () => {
 
    it('keeps single-load progress, audio, and prepared behavior', async () => {
       harness = await createWorkerHarness();
-      harness.dispatch(loadRequest('load-request', 'load-1', archiveFor('Single', [7, 8, 9])));
-
-      const prepared = await harness.waitFor(preparedFor('load-request'));
+      const prepared = await loadPreparedMap(
+         harness,
+         loadRequest('load-request', 'load-1', archiveFor('Single', [7, 8, 9])),
+      );
       const audio = harness.messages.find(
          (entry) =>
             typeof entry.message === 'object' &&
@@ -792,7 +885,7 @@ describe('map worker lifecycle', () => {
       'loads resources relative to the selected Info folder %s',
       async (folder) => {
          harness = await createWorkerHarness();
-         const source = unzipSync(new Uint8Array(archiveFor('Nested', [7, 8, 9])));
+         const source = archiveFiles('Nested', [7, 8, 9]);
          for (const [filename, seconds] of [
             ['Info.dat', 3],
             ['info.dat', 4],
@@ -800,20 +893,18 @@ describe('map worker lifecycle', () => {
             ['info.json', 6],
          ] as const) {
             const timing = (duration: number) =>
-               strToU8(
-                  JSON.stringify({
-                     _songFrequency: 44100,
-                     _songSampleCount: duration * 44100,
-                     _regions: [
-                        {
-                           _startBeat: 0,
-                           _endBeat: 2,
-                           _startSampleIndex: 0,
-                           _endSampleIndex: 44100,
-                        },
-                     ],
-                  }),
-               );
+               jsonBytes({
+                  _songFrequency: 44100,
+                  _songSampleCount: duration * 44100,
+                  _regions: [
+                     {
+                        _startBeat: 0,
+                        _endBeat: 2,
+                        _startSampleIndex: 0,
+                        _endSampleIndex: 44100,
+                     },
+                  ],
+               });
             const correct = {
                [folder + filename]: source['Info.dat'],
                [folder + 'Easy.dat']: source['Easy.dat'],
@@ -828,13 +919,12 @@ describe('map worker lifecycle', () => {
                'BPMInfo.dat': timing(7),
             };
             for (const decoysFirst of [false, true]) {
-               const archive = zipSync(
+               const archive = zipFiles(
                   decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
                );
-               const archiveBytes = archive.slice().buffer as ArrayBuffer;
                const extension = decoysFirst ? 'bsl' : 'zip';
                // jsdom's File does not expose arrayBuffer, so use Node's Web API File.
-               const file = new LocalFile([archiveBytes], `map.${extension}`) as unknown as File;
+               const file = new LocalFile([archive], `map.${extension}`) as unknown as File;
                const { archive: uploaded } = await resolveMapSource(
                   { kind: 'file', file },
                   new AbortController().signal,
@@ -843,11 +933,9 @@ describe('map worker lifecycle', () => {
                   },
                );
                const requestId = `${filename}-${extension}`;
-               harness.dispatch(loadRequest(requestId, requestId, uploaded));
-               const response = await harness.waitFor(
-                  (message): message is MapWorkerResponse =>
-                     responseFor(requestId)(message) &&
-                     (message.type === 'prepared' || message.type === 'error'),
+               const response = await loadResponse(
+                  harness,
+                  loadRequest(requestId, requestId, uploaded),
                );
                expect(
                   response,
@@ -876,8 +964,8 @@ describe('map worker lifecycle', () => {
       'keeps canonical Info precedence when the first candidate is in %s',
       async (preferredFolder) => {
          harness = await createWorkerHarness();
-         const preferred = unzipSync(new Uint8Array(archiveFor('Preferred')));
-         const other = unzipSync(new Uint8Array(archiveFor('Other')));
+         const preferred = archiveFiles('Preferred');
+         const other = archiveFiles('Other');
          const entries = (files: Record<string, Uint8Array>, folder: string) =>
             Object.fromEntries(Object.entries(files).map(([path, file]) => [folder + path, file]));
          const preferredFiles = {
@@ -886,19 +974,15 @@ describe('map worker lifecycle', () => {
          };
          const otherFiles = entries(other, 'Other/');
          for (const otherFirst of [false, true]) {
-            const archive = zipSync(
+            const archive = zipFiles(
                otherFirst
                   ? { ...otherFiles, ...preferredFiles }
                   : { ...preferredFiles, ...otherFiles },
             );
             const requestId = String(otherFirst);
-            harness.dispatch(
-               loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
-            );
-            const response = await harness.waitFor(
-               (message): message is MapWorkerResponse =>
-                  responseFor(requestId)(message) &&
-                  (message.type === 'prepared' || message.type === 'error'),
+            const response = await loadResponse(
+               harness,
+               loadRequest(requestId, requestId, archive),
             );
             expect(response).toMatchObject({
                type: 'prepared',
@@ -918,7 +1002,7 @@ describe('map worker lifecycle', () => {
       'uses v4 lightshow and audio timing sidecars from %s',
       async (folder, lightshowDataFilename, audioDataFilename, eventCount) => {
          harness = await createWorkerHarness();
-         const bytes = (value: unknown) => strToU8(JSON.stringify(value));
+
          const info = {
             version: '4.0.0',
             song: { title: 'Nested v4', author: 'Map Check' },
@@ -935,44 +1019,34 @@ describe('map worker lifecycle', () => {
             ],
          };
          const lightshow = (count: number) =>
-            bytes({
+            jsonBytes({
                version: '4.0.0',
                basicEvents: Array.from({ length: count }, (_, index) => ({ b: 2 + index, i: 0 })),
                basicEventsData: [{ t: 0, i: 1, f: 1 }],
             });
-         const audioData = (seconds: number) =>
-            bytes({
-               songFrequency: 44100,
-               songSampleCount: seconds * 44100,
-               bpmData: [{ sb: 0, eb: 2, si: 0, ei: 44100 }],
-            });
          const correct = {
-            [folder + 'Info.dat']: bytes(info),
-            [folder + 'Easy.dat']: bytes({
+            [folder + 'Info.dat']: jsonBytes(info),
+            [folder + 'Easy.dat']: jsonBytes({
                version: '4.0.0',
                colorNotes: [{ b: 2, i: 0 }],
                colorNotesData: [{ c: 0, x: 0, y: 0, d: 1 }],
             }),
             [folder + 'song.ogg']: Uint8Array.of(1),
             [folder + lightshowDataFilename]: lightshow(eventCount),
-            [folder + audioDataFilename]: audioData(8),
+            [folder + audioDataFilename]: audioTiming(8),
          };
          const decoys = {
             [lightshowDataFilename]: lightshow(1),
-            [audioDataFilename]: audioData(10),
+            [audioDataFilename]: audioTiming(10),
          };
          for (const decoysFirst of [false, true]) {
-            const archive = zipSync(
+            const archive = zipFiles(
                decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
             );
             const requestId = String(decoysFirst);
-            harness.dispatch(
-               loadRequest(requestId, requestId, archive.slice().buffer as ArrayBuffer),
-            );
-            const response = await harness.waitFor(
-               (message): message is MapWorkerResponse =>
-                  responseFor(requestId)(message) &&
-                  (message.type === 'prepared' || message.type === 'error'),
+            const response = await loadResponse(
+               harness,
+               loadRequest(requestId, requestId, archive),
             );
             expect(response).toMatchObject({
                type: 'prepared',
@@ -992,7 +1066,7 @@ describe('map worker lifecycle', () => {
          harness = await createWorkerHarness();
 
          for (const version of ['2.0.0', '2.1.0', '4.0.0', '4.0.1']) {
-            const source = unzipSync(new Uint8Array(archiveFor('Versioned')));
+            const source = archiveFiles('Versioned');
             const legacyInfo = JSON.parse(strFromU8(source['Info.dat']));
             const info = version.startsWith('2.')
                ? { ...legacyInfo, _version: version }
@@ -1011,17 +1085,12 @@ describe('map worker lifecycle', () => {
                     ],
                  };
             const prefix = filename.endsWith('.json') ? 'Map/' : '';
-            const archive = zipSync({
-               [prefix + filename]: strToU8(JSON.stringify(info)),
+            const archive = zipFiles({
+               [prefix + filename]: jsonBytes(info),
                [prefix + 'Easy.dat']: source['Easy.dat'],
                [prefix + 'Versioned.ogg']: source['Versioned.ogg'],
             });
-            harness.dispatch(loadRequest(version, version, archive.slice().buffer as ArrayBuffer));
-            const load = await harness.waitFor(
-               (message): message is MapWorkerResponse =>
-                  responseFor(version)(message) &&
-                  (message.type === 'prepared' || message.type === 'error'),
-            );
+            const load = await loadResponse(harness, loadRequest(version, version, archive));
             expect(load.type).toBe('prepared');
 
             const requestId = `info-${version}`;
@@ -1050,15 +1119,12 @@ describe('map worker lifecycle', () => {
             failures: [],
          };
          const analysisRequests: IAnalysisRequest[] = [];
-         vi.doMock('../../src/checks/analysisService.ts', () => ({
-            analyzeChecks: (request: IAnalysisRequest) => {
-               analysisRequests.push(request);
-               return Promise.resolve(snapshot);
-            },
-         }));
-         vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+         mockAnalysis((request: IAnalysisRequest) => {
+            analysisRequests.push(request);
+            return Promise.resolve(snapshot);
+         });
          vi.spyOn(console, 'error').mockImplementation(() => {});
-         const files = unzipSync(new Uint8Array(archiveFor('Partial')));
+         const files = archiveFiles('Partial');
          const info = JSON.parse(strFromU8(files['Info.dat']));
          const [standard] = info._difficultyBeatmapSets;
          const [easy] = standard._difficultyBeatmaps;
@@ -1084,21 +1150,12 @@ describe('map worker lifecycle', () => {
          info._difficultyBeatmapSets = alternateFirst ? [standard, lawless] : [lawless, standard];
          files['Alternate.dat'] = files['Easy.dat'];
          files['Lawless.dat'] = files['Easy.dat'];
-         files['Info.dat'] = strToU8(JSON.stringify(info));
-         const archive = zipSync(files);
-         const request = loadRequest(
-            'partial-request',
-            'partial-load',
-            archive.buffer.slice(
-               archive.byteOffset,
-               archive.byteOffset + archive.byteLength,
-            ) as ArrayBuffer,
-         );
+         files['Info.dat'] = jsonBytes(info);
+         const archive = zipFiles(files);
+         const request = loadRequest('partial-request', 'partial-load', archive);
          request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataError: false } };
          harness = await createWorkerHarness();
-         harness.dispatch(request);
-
-         const prepared = await harness.waitFor(preparedFor('partial-request'));
+         const prepared = await loadPreparedMap(harness, request);
          const keys = (difficulties: typeof prepared.data.info.difficulties) =>
             difficulties.map(({ characteristic, difficulty, filename }) => [
                characteristic,
@@ -1145,11 +1202,7 @@ describe('map worker lifecycle', () => {
          }
 
          harness.dispatch(analysisRequest('partial-analysis', 'partial-load'));
-         await harness.waitFor(
-            (message): message is IAnalysisWorkerComplete =>
-               isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
-               message.requestId === 'partial-analysis',
-         );
+         await harness.waitFor(messageFor<IAnalysisWorkerComplete>('complete', 'partial-analysis'));
          expect(analysisRequests).toHaveLength(1);
          const originalStandard = [
             ['Standard', 'Easy', 'MissingEasy.dat'],
@@ -1168,9 +1221,10 @@ describe('map worker lifecycle', () => {
       const oldLoad = delayLoad('Old');
       harness = await createWorkerHarness();
       harness.dispatch(loadRequest('old-request', 'old-load', archiveFor('Old', [1])));
-      harness.dispatch(loadRequest('new-request', 'new-load', archiveFor('New', [2])));
-
-      await harness.waitFor(preparedFor('new-request'));
+      await loadPreparedMap(
+         harness,
+         loadRequest('new-request', 'new-load', archiveFor('New', [2])),
+      );
       const messageCount = harness.messages.length;
       oldLoad.resolve(undefined);
       await flushMicrotasks();
@@ -1199,7 +1253,7 @@ describe('map worker lifecycle', () => {
       'uses the selected source order for gameplay indices in %s',
       async (version) => {
          harness = await createWorkerHarness();
-         const source = unzipSync(new Uint8Array(archiveFor('Unsorted')));
+         const source = archiveFiles('Unsorted');
 
          for (const start of [1, 8, 16]) {
             const authored = [
@@ -1233,11 +1287,11 @@ describe('map worker lifecycle', () => {
                           a: 0,
                        })),
                     };
-            source['Easy.dat'] = strToU8(JSON.stringify(chart));
-            const archive = zipSync(source);
+            source['Easy.dat'] = jsonBytes(chart);
+            const archive = zipFiles(source);
             for (const sorting of [false, true]) {
                const loadId = `load-${start}-${sorting}`;
-               const request = loadRequest(loadId, loadId, archive.slice().buffer as ArrayBuffer);
+               const request = loadRequest(loadId, loadId, archive);
                request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, sorting } };
                harness.dispatch(request);
                const load = await harness.waitFor(
@@ -1280,11 +1334,10 @@ describe('map worker lifecycle', () => {
       harness.dispatch(
          loadRequest('old-error-request', 'old-error-load', archiveFor('Old Error', [3])),
       );
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('new-error-request', 'new-error-load', archiveFor('New Error', [4])),
       );
-
-      await harness.waitFor(preparedFor('new-error-request'));
       const messageCount = harness.messages.length;
       oldLoad.resolve(undefined);
       await flushMicrotasks();
@@ -1299,15 +1352,15 @@ describe('map worker lifecycle', () => {
    it('invalidates the prepared map as soon as a new load starts', async () => {
       const pendingLoad = delayLoad('Pending');
       harness = await createWorkerHarness();
-      harness.dispatch(loadRequest('first-request', 'first-load', archiveFor('First')));
-      await harness.waitFor(preparedFor('first-request'));
+      await loadPreparedMap(
+         harness,
+         loadRequest('first-request', 'first-load', archiveFor('First')),
+      );
 
       harness.dispatch(loadRequest('pending-request', 'pending-load', archiveFor('Pending')));
       harness.dispatch(informationRequest('pending-information'));
       const informationError = await harness.waitFor(
-         (message): message is IMapWorkerError =>
-            isMessageOfType<IMapWorkerError>('error')(message) &&
-            message.requestId === 'pending-information',
+         messageFor<IMapWorkerError>('error', 'pending-information'),
       );
       expect(informationError.error.message).toBe('No prepared map is available for information.');
 
@@ -1317,14 +1370,14 @@ describe('map worker lifecycle', () => {
 
    it('reads information from the newest prepared map only', async () => {
       harness = await createWorkerHarness();
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('first-information-load', 'first-information', archiveFor('First')),
       );
-      await harness.waitFor(preparedFor('first-information-load'));
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('second-information-load', 'second-information', archiveFor('Second')),
       );
-      await harness.waitFor(preparedFor('second-information-load'));
 
       harness.dispatch(informationRequest('newest-information'));
       const information = await harness.waitFor(responseFor('newest-information'));
@@ -1349,33 +1402,26 @@ describe('map worker lifecycle', () => {
          failures: [],
       };
       const analysisRequests: IAnalysisRequest[] = [];
-      vi.doMock('../../src/checks/analysisService.ts', () => ({
-         analyzeChecks: (request: IAnalysisRequest) => {
-            analysisRequests.push(request);
-            return Promise.resolve(snapshot);
-         },
-      }));
-      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+      mockAnalysis((request: IAnalysisRequest) => {
+         analysisRequests.push(request);
+         return Promise.resolve(snapshot);
+      });
 
       harness = await createWorkerHarness();
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('analysis-load-request', 'analysis-load', archiveFor('Analysis')),
       );
-      await harness.waitFor(preparedFor('analysis-load-request'));
 
       harness.dispatch(analysisRequest('mismatched-analysis', 'other-load'));
       const mismatch = await harness.waitFor(
-         (message): message is IAnalysisWorkerError =>
-            isMessageOfType<IAnalysisWorkerError>('error')(message) &&
-            message.requestId === 'mismatched-analysis',
+         messageFor<IAnalysisWorkerError>('error', 'mismatched-analysis'),
       );
       expect(mismatch.error.message).toBe('Analysis run load ID does not match the prepared map.');
 
       harness.dispatch(analysisRequest('matching-analysis', 'analysis-load'));
       const complete = await harness.waitFor(
-         (message): message is IAnalysisWorkerComplete =>
-            isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
-            message.requestId === 'matching-analysis',
+         messageFor<IAnalysisWorkerComplete>('complete', 'matching-analysis'),
       );
       expect(complete.snapshot).toEqual(snapshot);
       expect(analysisRequests).toHaveLength(1);
@@ -1384,32 +1430,29 @@ describe('map worker lifecycle', () => {
 
    it('samples loading progress and keeps full progress available to other subscribers', async () => {
       const clock = vi.spyOn(performance, 'now');
-      vi.doMock('../../src/checks/analysisService.ts', () => ({
-         analyzeChecks: async (request: IAnalysisRequest): Promise<IAnalysisSnapshot> => {
-            const run = request.contexts[0].run;
-            const times = [0, 1, 32, 33, 34];
-            for (const [index, time] of times.entries()) {
-               clock.mockReturnValue(time);
-               request.onProgress?.({
-                  ...run,
-                  contextIndex: 0,
-                  target: 'general',
-                  status: 'completed',
-                  completed: index + 1,
-                  total: times.length,
-                  checkId: 'test',
-               });
-            }
-            return { ...run, general: [], difficulties: [], failures: [] };
-         },
-      }));
-      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+      mockAnalysis(async (request: IAnalysisRequest): Promise<IAnalysisSnapshot> => {
+         const run = request.contexts[0].run;
+         const times = [0, 1, 32, 33, 34];
+         for (const [index, time] of times.entries()) {
+            clock.mockReturnValue(time);
+            request.onProgress?.({
+               ...run,
+               contextIndex: 0,
+               target: 'general',
+               status: 'completed',
+               completed: index + 1,
+               total: times.length,
+               checkId: 'test',
+            });
+         }
+         return { ...run, general: [], difficulties: [], failures: [] };
+      });
 
       harness = await createWorkerHarness();
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('progress-load-request', 'progress-load', archiveFor('Progress')),
       );
-      await harness.waitFor(preparedFor('progress-load-request'));
       for (const [progressMode, expected] of [
          [undefined, [1, 2, 3, 4, 5]],
          ['sampled', [1, 3, 5]],
@@ -1417,11 +1460,7 @@ describe('map worker lifecycle', () => {
       ] as const) {
          const requestId = `progress-${progressMode}`;
          harness.dispatch({ ...analysisRequest(requestId, 'progress-load'), progressMode });
-         await harness.waitFor(
-            (message): message is IAnalysisWorkerComplete =>
-               isMessageOfType<IAnalysisWorkerComplete>('complete')(message) &&
-               message.requestId === requestId,
-         );
+         await harness.waitFor(messageFor<IAnalysisWorkerComplete>('complete', requestId));
          const isProgress = isMessageOfType<IAnalysisWorkerProgress>('progress');
          const actual = harness.messages
             .map(({ message }) => message)
@@ -1435,28 +1474,20 @@ describe('map worker lifecycle', () => {
    });
 
    it('aborts active analysis when a new load starts without stale analysis responses', async () => {
-      const analysisStarted = deferred<IAnalysisRequest>();
-      const analysisResult = deferred<IAnalysisSnapshot>();
-      vi.doMock('../../src/checks/analysisService.ts', () => ({
-         analyzeChecks: (request: IAnalysisRequest) => {
-            analysisStarted.resolve(request);
-            return analysisResult.promise;
-         },
-      }));
-      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+      const { analysisStarted, analysisResult } = deferAnalysis();
 
       harness = await createWorkerHarness();
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('analysis-old-load-request', 'analysis-old-load', archiveFor('Analysis Old')),
       );
-      await harness.waitFor(preparedFor('analysis-old-load-request'));
       harness.dispatch(analysisRequest('active-analysis', 'analysis-old-load'));
       const analysis = await analysisStarted.promise;
 
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('analysis-new-load-request', 'analysis-new-load', archiveFor('Analysis New')),
       );
-      await harness.waitFor(preparedFor('analysis-new-load-request'));
       expect(analysis.signal.aborted).toBe(true);
 
       const progress: IAnalysisProgress = {
@@ -1487,28 +1518,20 @@ describe('map worker lifecycle', () => {
    });
 
    it('suppresses an active analysis error after a newer load starts', async () => {
-      const analysisStarted = deferred<IAnalysisRequest>();
-      const analysisResult = deferred<IAnalysisSnapshot>();
-      vi.doMock('../../src/checks/analysisService.ts', () => ({
-         analyzeChecks: (request: IAnalysisRequest) => {
-            analysisStarted.resolve(request);
-            return analysisResult.promise;
-         },
-      }));
-      vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+      const { analysisStarted, analysisResult } = deferAnalysis();
 
       harness = await createWorkerHarness();
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('reject-old-load-request', 'reject-old-load', archiveFor('Reject Old')),
       );
-      await harness.waitFor(preparedFor('reject-old-load-request'));
       harness.dispatch(analysisRequest('rejected-analysis', 'reject-old-load'));
       const analysis = await analysisStarted.promise;
 
-      harness.dispatch(
+      await loadPreparedMap(
+         harness,
          loadRequest('reject-new-load-request', 'reject-new-load', archiveFor('Reject New')),
       );
-      await harness.waitFor(preparedFor('reject-new-load-request'));
       expect(analysis.signal.aborted).toBe(true);
 
       analysisResult.reject(new Error('analysis failed after abort'));

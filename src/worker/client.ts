@@ -13,11 +13,13 @@ import type {
    IGameplaySnapshotRequest,
 } from '../types/gameplayDiff.ts';
 import type { ILoadSettingsSnapshot } from '../core/load/contracts.ts';
-import type {
-   AnalysisWorkerRequest,
-   AnalysisWorkerResponse,
-   IAnalysisWorkerRequest,
+import {
+   PACKED_LOCATION_TRANSPORT,
+   type AnalysisWorkerRequest,
+   type AnalysisWorkerResponse,
+   type IAnalysisWorkerRequest,
 } from './analysisProtocol.ts';
+import { readAnalysisSnapshot } from './packedLocations.ts';
 import type { IAnalysisProgress, IAnalysisSnapshot } from '../types/checks/contracts.ts';
 import type { IInformationData, IInformationRequest } from '../types/information.ts';
 
@@ -40,7 +42,10 @@ export interface IWorkerLike {
 }
 
 export type MapWorkerFactory = () => IWorkerLike;
-export interface IAnalysisRequest extends Omit<IAnalysisWorkerRequest, 'type' | 'requestId'> {
+export interface IAnalysisRequest extends Omit<
+   IAnalysisWorkerRequest,
+   'type' | 'requestId' | 'locationTransport'
+> {
    readonly onProgress?: (progress: IAnalysisProgress) => void;
 }
 
@@ -434,9 +439,10 @@ export class MapWorkerClient {
                      return settle(() => reject(createWorkerError(reply.error)));
                   throw createWorkerError(reply.error);
                }
-               if (matchesResponseType<ResponseFor<Command>, Type>(reply, expected))
-                  settle(() => resolve(read(reply)));
-               else onUpdate?.(reply);
+               if (matchesResponseType<ResponseFor<Command>, Type>(reply, expected)) {
+                  const result = read(reply);
+                  settle(() => resolve(result));
+               } else onUpdate?.(reply);
             } catch (error) {
                fail(error);
             }
@@ -552,9 +558,10 @@ export class MapWorkerClient {
             facts: request.facts,
             batchSize: request.batchSize,
             progressMode: request.onProgress ? request.progressMode : 'none',
+            locationTransport: PACKED_LOCATION_TRANSPORT,
          },
          'complete',
-         (response) => response.snapshot,
+         readAnalysisSnapshot,
          {
             signal,
             onUpdate: (response) => {

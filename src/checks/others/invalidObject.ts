@@ -13,6 +13,7 @@ import {
 } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
 import { invalidObjectDefinition, type IInvalidObjectParams } from './invalidObject.definition';
+import { textCheckResult } from '../textCheckResult';
 
 function isValidBaseNote(obj: wrapper.IWrapBaseNote): boolean {
    return obj.direction >= 0 && obj.direction <= 8;
@@ -74,51 +75,12 @@ function isValidLightColorEvent(obj: wrapper.IWrapLightColorEvent): boolean {
       obj.frequency >= 0
    );
 }
-function isValidLightColorEventBox(
-   obj: wrapper.IWrapLightColorEventBox,
-   signal: AbortSignal,
-): boolean {
-   return (
-      allValid(obj.events, isValidLightColorEvent, signal) &&
-      (obj.brightnessDistributionType === 1 || obj.brightnessDistributionType === 2) &&
-      (obj.affectFirst === 0 || obj.affectFirst === 1)
-   );
-}
 function isValidLightRotationEvent(obj: wrapper.IWrapLightRotationEvent): boolean {
    return isValidEasingEvent(obj) && obj.loop >= 0 && obj.direction >= 0 && obj.direction <= 2;
-}
-function isValidLightRotationEventBox(
-   obj: wrapper.IWrapLightRotationEventBox,
-   signal: AbortSignal,
-): boolean {
-   return (
-      allValid(obj.events, isValidLightRotationEvent, signal) &&
-      (obj.rotationDistributionType === 1 || obj.rotationDistributionType === 2) &&
-      isValidDirectionalBox(obj) &&
-      (obj.affectFirst === 0 || obj.affectFirst === 1)
-   );
 }
 type EasingEvent = Pick<wrapper.IWrapLightTranslationEvent, 'previous' | 'easing'>;
 function isValidEasingEvent(obj: EasingEvent): boolean {
    return (obj.previous === 0 || obj.previous === 1) && obj.easing >= -1 && obj.easing <= 103;
-}
-function isValidLightTranslationEventBox(
-   obj: wrapper.IWrapLightTranslationEventBox,
-   signal: AbortSignal,
-): boolean {
-   return (
-      allValid(obj.events, isValidEasingEvent, signal) &&
-      (obj.gapDistributionType === 1 || obj.gapDistributionType === 2) &&
-      isValidDirectionalBox(obj) &&
-      (obj.affectFirst === 0 || obj.affectFirst === 1)
-   );
-}
-function isValidFxEventBox(obj: wrapper.IWrapFxEventBox, signal: AbortSignal): boolean {
-   return (
-      allValid(obj.events, isValidEasingEvent, signal) &&
-      (obj.fxDistributionType === 1 || obj.fxDistributionType === 2) &&
-      (obj.affectFirst === 0 || obj.affectFirst === 1)
-   );
 }
 
 function isValidDirectionalBox(obj: Pick<wrapper.IWrapLightRotationEventBox, 'axis' | 'flip'>) {
@@ -126,6 +88,38 @@ function isValidDirectionalBox(obj: Pick<wrapper.IWrapLightRotationEventBox, 'ax
       (obj.axis === 0 || obj.axis === 1 || obj.axis === 2) && (obj.flip === 0 || obj.flip === 1)
    );
 }
+
+function eventBoxGroupValidator<Event, DistributionKey extends string, ExtraFields = unknown>(
+   validEvent: (event: Event) => boolean,
+   distributionKey: DistributionKey,
+   validExtra?: (box: ExtraFields) => boolean,
+) {
+   type Box = { events: readonly Event[]; affectFirst: number } & Record<DistributionKey, number> &
+      ExtraFields;
+   const validBox = (box: Box, signal: AbortSignal): boolean =>
+      allValid(box.events, validEvent, signal) &&
+      (box[distributionKey] === 1 || box[distributionKey] === 2) &&
+      (!validExtra || validExtra(box)) &&
+      (box.affectFirst === 0 || box.affectFirst === 1);
+   return (group: { boxes: readonly Box[] }, signal: AbortSignal): boolean =>
+      allValid(group.boxes, validBox, signal);
+}
+
+const validColorGroup = eventBoxGroupValidator(
+   isValidLightColorEvent,
+   'brightnessDistributionType',
+);
+const validRotationGroup = eventBoxGroupValidator(
+   isValidLightRotationEvent,
+   'rotationDistributionType',
+   isValidDirectionalBox,
+);
+const validTranslationGroup = eventBoxGroupValidator(
+   isValidEasingEvent,
+   'gapDistributionType',
+   isValidDirectionalBox,
+);
+const validFxGroup = eventBoxGroupValidator(isValidEasingEvent, 'fxDistributionType');
 
 const invalidObjects = {
    note: ['colorNote', 'Invalid note'],
@@ -148,14 +142,7 @@ const outputOrder = Object.fromEntries(
 );
 
 function result(code: string, label: string, locations: ILocationRef[]): ICheckResult {
-   return {
-      id: `invalidObject.${code}`,
-      checkId: invalidObjectDefinition.id,
-      code,
-      severity: 'error',
-      message: [{ type: 'text', text: label }],
-      locations,
-   };
+   return textCheckResult(invalidObjectDefinition.id, code, 'error', label, { locations });
 }
 
 export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
@@ -225,22 +212,18 @@ export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
       if (
          !appendInvalid('waypoint', lightshow.waypoints, isValidWaypoint) ||
          !appendInvalid('event', lightshow.basicEvents, isValidBasicEvent) ||
-         !appendInvalid('light-color-event', lightshow.lightColorEventBoxGroups, (group, signal) =>
-            allValid(group.boxes, isValidLightColorEventBox, signal),
-         ) ||
+         !appendInvalid('light-color-event', lightshow.lightColorEventBoxGroups, validColorGroup) ||
          !appendInvalid(
             'light-rotation-event',
             lightshow.lightRotationEventBoxGroups,
-            (group, signal) => allValid(group.boxes, isValidLightRotationEventBox, signal),
+            validRotationGroup,
          ) ||
          !appendInvalid(
             'light-translation-event',
             lightshow.lightTranslationEventBoxGroups,
-            (group, signal) => allValid(group.boxes, isValidLightTranslationEventBox, signal),
+            validTranslationGroup,
          ) ||
-         !appendInvalid('fx-event', lightshow.fxEventBoxGroups, (group, signal) =>
-            allValid(group.boxes, isValidFxEventBox, signal),
-         )
+         !appendInvalid('fx-event', lightshow.fxEventBoxGroups, validFxGroup)
       )
          return [];
       results.sort((a, b) => outputOrder[a.code] - outputOrder[b.code]);

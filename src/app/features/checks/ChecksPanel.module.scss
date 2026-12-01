@@ -1,12 +1,6 @@
 @use '../../../styles/formControls' as form;
 
 .checks {
-   width: 100%;
-   max-width: 92rem;
-   margin: 0 auto;
-   padding: 1.25rem clamp(1rem, 4vw, 3.5rem) 2rem;
-   color: var(--shell-text);
-
    &__toolbar {
       display: grid;
       grid-template-columns: repeat(4, auto);
@@ -15,10 +9,6 @@
       gap: 0.45rem;
       margin-bottom: 1.15rem;
       padding: 0.9rem;
-      border: 1px solid var(--shell-border);
-      border-radius: 0.2rem;
-      background: var(--shell-surface);
-      box-shadow: 0 0.9rem 2.5rem var(--shell-shadow);
    }
 
    &__settings-toggle {
@@ -48,10 +38,18 @@
       gap: 0.45rem;
    }
 
-   &__preset {
+   &__preset,
+   &__search-field input,
+   &__sort-field select {
       @include form.control;
-      @include form.select;
+   }
 
+   &__preset,
+   &__sort-field select {
+      @include form.select;
+   }
+
+   &__preset {
       width: 8rem;
    }
 
@@ -83,13 +81,18 @@
       }
    }
 
+   &__toolbar,
    &__settings,
    &__results {
-      min-width: 0;
       border: 1px solid var(--shell-border);
       border-radius: 0.2rem;
       background: var(--shell-surface);
       box-shadow: 0 0.9rem 2.5rem var(--shell-shadow);
+   }
+
+   &__settings,
+   &__results {
+      min-width: 0;
    }
 
    &__settings {
@@ -128,16 +131,11 @@
          letter-spacing: 0.05em;
          text-transform: uppercase;
       }
+   }
 
-      input,
-      select {
-         @include form.control;
-         width: 100%;
-      }
-
-      select {
-         @include form.select;
-      }
+   &__search-field input,
+   &__sort-field select {
+      width: 100%;
    }
 
    &__category-tabs .checks__category-tab {
@@ -207,12 +205,7 @@
       strong {
          display: block;
          color: var(--shell-text);
-         font-family: var(--font-display);
          font-size: var(--type-label);
-         font-style: italic;
-         font-weight: 600;
-         letter-spacing: 0.04em;
-         text-transform: uppercase;
       }
 
       p {
@@ -243,22 +236,21 @@
       background: var(--shell-surface-raised);
    }
 
-   &__result-heading {
+   &__result-heading,
+   &__export-heading {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 1rem;
+   }
+
+   &__result-heading {
       padding: 0.8rem 1rem;
       border-bottom: 1px solid var(--shell-border-soft);
 
       strong {
          display: block;
-         font-family: var(--font-display);
          font-size: var(--type-result-title);
-         font-style: italic;
-         font-weight: 600;
-         letter-spacing: 0.04em;
-         text-transform: uppercase;
       }
    }
 
@@ -292,16 +284,8 @@
       color: var(--shell-text);
    }
 
-   &__export-heading {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-   }
-
    &__export p {
       margin: 0.35rem 0 0;
-      font-size: var(--type-caption);
    }
 
    @media (max-width: 760px) {

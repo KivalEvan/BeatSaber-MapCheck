@@ -9,7 +9,6 @@ export interface ICenterObstacleParams extends IJsonObject {
 
 export const centerObstacleDefinition = defineCheckWithToggle<ICenterObstacleParams>({
    id: 'centerObstacle',
-   version: 1,
    category: 'obstacle',
    title: '2-wide Center Obstacle',
    description:

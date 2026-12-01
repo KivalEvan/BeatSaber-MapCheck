@@ -15,6 +15,12 @@ import type {
 
 const DEFAULT_BATCH_DURATION_MS = 32;
 
+export type PackTimedLocations = (
+   ordinal: number,
+   locations: readonly ILocationRef[],
+   timing: ILocationTiming,
+) => boolean;
+
 export interface IAnalysisRequest {
    readonly contexts: readonly CheckContext[];
    readonly parameters: ICheckParameterSnapshot;
@@ -24,6 +30,8 @@ export interface IAnalysisRequest {
    readonly batchSize?: number;
    /** Writes display times during the worker's result copy. */
    readonly includeLocationTimes?: boolean;
+   /** Replaces eligible difficulty location rows with an empty transport placeholder. */
+   readonly packTimedLocations?: PackTimedLocations;
 }
 
 export interface IAnalysisCheck {
@@ -182,7 +190,7 @@ function describeFailure(error: unknown): Pick<IAnalysisFailure, 'name' | 'messa
       : { name: 'Error', message: String(error) };
 }
 
-function difficultySnapshot(context: CheckContext, results: readonly ICheckResult[]) {
+function difficultySnapshot(context: CheckContext, results: ICheckResult[]) {
    if (context.target !== 'difficulty') throw new Error('Expected a difficulty check context.');
    return {
       characteristic: context.beatmap.info.characteristic,
@@ -194,15 +202,11 @@ function difficultySnapshot(context: CheckContext, results: readonly ICheckResul
 type IAnalysisRichTextPart = ICheckResult['message'][number];
 type ILocationTiming = CheckContext['allDifficulties'][number]['timeProcessor'];
 
-function cloneAndFreezeRichTextGraph(
-   value: object,
-   seen: Map<object, object>,
-   topLevelParts: ReadonlySet<object>,
-): object {
+function cloneAndFreezeRichTextGraph(value: object, seen: Map<object, object | null>): object {
    const cached = seen.get(value);
    if (cached) return cached;
 
-   const topLevel = topLevelParts.has(value);
+   const topLevel = cached === null;
    const clone: object = topLevel
       ? { ...(value as Record<PropertyKey, unknown>) }
       : Array.isArray(value)
@@ -217,7 +221,7 @@ function cloneAndFreezeRichTextGraph(
       const value = Reflect.get(source, key);
       const copied =
          typeof value === 'object' && value !== null
-            ? cloneAndFreezeRichTextGraph(value, seen, topLevelParts)
+            ? cloneAndFreezeRichTextGraph(value, seen)
             : value;
       if (topLevel) {
          // Object spread already owns enumerable, writable data properties.
@@ -235,21 +239,30 @@ function cloneAndFreezeRichTextGraph(
 }
 
 function cloneAndFreezeRichText(message: ICheckResult['message']): ICheckResult['message'] {
-   const seen = new Map<object, object>();
-   const topLevelParts = new Set<object>(message);
+   const seen = new Map<object, object | null>();
+   for (const part of message) seen.set(part, null);
    return Object.freeze(
-      message.map(
-         (part) => cloneAndFreezeRichTextGraph(part, seen, topLevelParts) as IAnalysisRichTextPart,
-      ),
+      message.map((part) => cloneAndFreezeRichTextGraph(part, seen) as IAnalysisRichTextPart),
    );
 }
 
 function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming): ILocationRef {
-   const clone = {
-      source: location.source,
-      index: location.index,
-      beat: location.beat,
-   } as {
+   const { source, index, beat } = location;
+   const hasSeconds = location.seconds !== undefined;
+   const seconds = hasSeconds ? location.seconds : undefined;
+   const hasBookmark = location.bookmark !== undefined;
+   const bookmark = hasBookmark ? location.bookmark : undefined;
+   if (timing && !hasSeconds && !hasBookmark) {
+      return Object.freeze({
+         source,
+         index,
+         beat,
+         adjustedBeat: timing.adjustTime(beat),
+         seconds: timing.toRealTime(beat),
+      });
+   }
+
+   const clone = { source, index, beat } as {
       source: string;
       index: number;
       beat: number;
@@ -257,8 +270,8 @@ function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming
       bookmark?: boolean;
       adjustedBeat?: number;
    };
-   if (location.seconds !== undefined) clone.seconds = location.seconds;
-   if (location.bookmark !== undefined) clone.bookmark = location.bookmark;
+   if (hasSeconds) clone.seconds = seconds;
+   if (hasBookmark) clone.bookmark = bookmark;
    if (timing) {
       clone.adjustedBeat = timing.adjustTime(clone.beat);
       clone.seconds ??= timing.toRealTime(clone.beat);
@@ -278,7 +291,12 @@ function cloneAndFreezeGroupLocation(
    });
 }
 
-function cloneAndFreezeResult(result: ICheckResult, timing?: ILocationTiming): ICheckResult {
+function cloneAndFreezeResult(
+   result: ICheckResult,
+   timing?: ILocationTiming,
+   packTimedLocations?: PackTimedLocations,
+   ordinal = 0,
+): ICheckResult {
    const clone = {
       id: result.id,
       checkId: result.checkId,
@@ -298,7 +316,9 @@ function cloneAndFreezeResult(result: ICheckResult, timing?: ILocationTiming): I
    if (result.numbers !== undefined) clone.numbers = Object.freeze([...result.numbers]);
    if (result.locations !== undefined)
       clone.locations = Object.freeze(
-         result.locations.map((location) => cloneAndFreezeLocation(location, timing)),
+         timing && packTimedLocations?.(ordinal, result.locations, timing)
+            ? []
+            : result.locations.map((location) => cloneAndFreezeLocation(location, timing)),
       );
    if (result.groupLocations !== undefined)
       clone.groupLocations = Object.freeze(
@@ -307,8 +327,11 @@ function cloneAndFreezeResult(result: ICheckResult, timing?: ILocationTiming): I
    return Object.freeze(clone);
 }
 
+type CopyResult = (result: ICheckResult, timing?: ILocationTiming) => ICheckResult;
+
 function cloneAndFreezeResults(
-   results: readonly ICheckResult[],
+   results: ICheckResult[],
+   copyResult: CopyResult,
    timing?: ILocationTiming,
 ): readonly ICheckResult[] {
    const stopIndexingTiming =
@@ -317,7 +340,10 @@ function cloneAndFreezeResults(
          ? indexTimingForBatch(timing)
          : undefined;
    try {
-      return Object.freeze(results.map((result) => cloneAndFreezeResult(result, timing)));
+      // The request owns this array. Replace each entry with its isolated copy.
+      for (let index = 0; index < results.length; index++)
+         results[index] = copyResult(results[index], timing);
+      return Object.freeze(results);
    } finally {
       stopIndexingTiming?.();
    }
@@ -325,6 +351,7 @@ function cloneAndFreezeResults(
 
 function freezeDifficulties(
    difficulties: ReturnType<typeof difficultySnapshot>[],
+   copyResult: CopyResult,
    timedBeatmaps?: CheckContext['allDifficulties'],
 ): readonly IDifficultyAnalysisSnapshot[] {
    const difficultyKey = (characteristic: string, difficulty: string) =>
@@ -338,8 +365,9 @@ function freezeDifficulties(
          ]),
       );
    for (const difficulty of difficulties) {
-      difficulty.results = cloneAndFreezeResults(
+      cloneAndFreezeResults(
          difficulty.results,
+         copyResult,
          timings?.get(difficultyKey(difficulty.characteristic, difficulty.difficulty)),
       );
       Object.freeze(difficulty);
@@ -447,8 +475,14 @@ export async function analyzeChecks(
       request.includeLocationTimes && difficulties.length
          ? request.contexts[0].allDifficulties
          : undefined;
-   const generalResults = cloneAndFreezeResults(general);
-   const difficultyResults = freezeDifficulties(difficulties, timedBeatmaps);
+   const { packTimedLocations } = request;
+   // The transport numbers general results first, then each difficulty in snapshot order.
+   let ordinal = 0;
+   const copyResult: CopyResult = packTimedLocations
+      ? (result, timing) => cloneAndFreezeResult(result, timing, packTimedLocations, ordinal++)
+      : cloneAndFreezeResult;
+   const generalResults = cloneAndFreezeResults(general, copyResult);
+   const difficultyResults = freezeDifficulties(difficulties, copyResult, timedBeatmaps);
    failures.forEach(Object.freeze);
    return Object.freeze({
       loadId,

@@ -14,7 +14,7 @@ import type { LoadSession, ILoadedMap, MapSource, IStagedMedia } from '../core/l
 import { resolvePresetInput, type ICheckParameterInput } from '../core/settings/checkPresets.ts';
 import { MapWorkerClient } from '../worker/client.ts';
 import { createDefaultParameterSnapshot, createParameterSnapshot } from '../checks/parameters.ts';
-import { checkDefinitions } from '../checks/definitions.ts';
+import { checkDefinitions, getCheckDefinition } from '../checks/definitions.ts';
 import {
    adjustEffectiveBPMParams,
    type IEffectiveBPMParams,
@@ -500,9 +500,7 @@ export function AppProvider(props: ParentProps) {
             }),
          );
          invalidateAndQueue(
-            definitions.find((definition) => definition.id === checkId)?.category === 'general'
-               ? 'general'
-               : 'difficulty',
+            getCheckDefinition(checkId)?.category === 'general' ? 'general' : 'difficulty',
          );
       },
       resetCheckPreset(): void {

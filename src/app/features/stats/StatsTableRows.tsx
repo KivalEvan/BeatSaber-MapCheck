@@ -10,11 +10,7 @@ interface IStatsTableProps {
 
 export function StatsTable(props: ParentProps<IStatsTableProps>) {
    const tableClass = () =>
-      props.variant
-         ? [statsPanelStyles.stats__table, statsPanelStyles[`stats__table--${props.variant}`]].join(
-              ' ',
-           )
-         : statsPanelStyles.stats__table;
+      `${statsPanelStyles.stats__table}${props.variant ? ` ${statsPanelStyles[`stats__table--${props.variant}`]}` : ''}`;
    return (
       <div class={`${panelStyles['panel-card']} ${statsPanelStyles.stats__card}`}>
          <table class={tableClass()}>
@@ -93,11 +89,50 @@ export function Value(props: IValueProps) {
    );
 }
 
-export function StatsValueRow(props: IStatsRowProps & Omit<IValueProps, 'children'>) {
+type StatsValueRowProps = IStatsRowProps & Omit<IValueProps, 'children'>;
+
+export function StatsValueRow(props: StatsValueRowProps) {
    return (
       <StatsRow label={props.label} labelSpan={props.labelSpan} class={props.class}>
          <Value id={props.id} colSpan={props.colSpan} />
       </StatsRow>
+   );
+}
+
+export function StatsValueRows(props: {
+   rows: readonly StatsValueRowProps[];
+   labelSpan?: number;
+   colSpan?: number;
+}) {
+   return (
+      <For each={props.rows}>
+         {(row) => <StatsValueRow labelSpan={props.labelSpan} colSpan={props.colSpan} {...row} />}
+      </For>
+   );
+}
+
+interface IStatsMatrixRow {
+   label: string;
+   class?: string;
+   cells: readonly IValueProps[];
+}
+
+export function StatsMatrix(props: {
+   columns: readonly string[];
+   hiddenLabel: string;
+   rows: readonly IStatsMatrixRow[];
+}) {
+   return (
+      <tbody>
+         <StatsColumnHeadings labels={props.columns} hiddenLabel={props.hiddenLabel} />
+         <For each={props.rows}>
+            {(row) => (
+               <StatsRow label={row.label} class={row.class}>
+                  <For each={row.cells}>{(cell) => <Value {...cell} />}</For>
+               </StatsRow>
+            )}
+         </For>
+      </tbody>
    );
 }
 
@@ -223,47 +258,36 @@ export function EventRows() {
    const rows = createMemo(() => {
       const beatmap = model().current?.beatmap;
       if (!beatmap) return [];
-      const counts = beatmap.stats.basicEvents;
-      const total = Object.values(counts).reduce((sum, count) => sum + count.total, 0);
-      const chroma = Object.values(counts).reduce((sum, count) => sum + count.chroma, 0);
-      const chromaOld = Object.values(counts).reduce((sum, count) => sum + count.chromaOld, 0);
-      return [
-         { label: 'Total', name: 'All basic events', value: total, percentage: total ? 100 : 0 },
-         ...Object.entries(counts).map(([id, count]) => ({
-            label: id,
-            name: beatmap.eventNames[id],
-            value: count.total,
-            percentage: total ? Math.round((count.total / total) * 1000) / 10 : 0,
-         })),
-         ...(chroma
-            ? [
-                 {
-                    label: 'Chroma',
-                    name: 'Chroma events',
-                    value: chroma,
-                    percentage: Math.round((chroma / total) * 1000) / 10,
-                 },
-              ]
-            : []),
-         ...(chromaOld
-            ? [
-                 {
-                    label: 'OG Chroma',
-                    name: 'Legacy Chroma events',
-                    value: chromaOld,
-                    percentage: Math.round((chromaOld / total) * 1000) / 10,
-                 },
-              ]
-            : []),
-      ];
+      const entries = Object.entries(beatmap.stats.basicEvents);
+      let total = 0;
+      let chroma = 0;
+      let chromaOld = 0;
+      for (const [, count] of entries) {
+         total += count.total;
+         chroma += count.chroma;
+         chromaOld += count.chromaOld;
+      }
+      const percentage = (count: number) => Math.round((count / total) * 1000) / 10;
+      const row = (label: string, name: string | undefined, value: number, percentage: number) => ({
+         label,
+         name,
+         value,
+         percentage,
+      });
+      const rows = [row('Total', 'All basic events', total, total ? 100 : 0)];
+      for (const [id, { total: count }] of entries) {
+         rows.push(row(id, beatmap.eventNames[id], count, total ? percentage(count) : 0));
+      }
+      if (chroma) rows.push(row('Chroma', 'Chroma events', chroma, percentage(chroma)));
+      if (chromaOld)
+         rows.push(row('OG Chroma', 'Legacy Chroma events', chromaOld, percentage(chromaOld)));
+      return rows;
    });
    return (
       <For each={rows()}>
          {(row) => (
             <tr>
-               <th class={statsPanelStyles['stats__table-header']} scope="row">
-                  {row.label}
-               </th>
+               <StatsHeading>{row.label}</StatsHeading>
                <td class={statsPanelStyles['stats__event-name']}>{row.name}</td>
                <td
                   class={`${statsPanelStyles['stats__table-element']} ${statsPanelStyles['stats__bar-value']}`}
@@ -336,9 +360,7 @@ export function EventBoxRows() {
                               {group.name}
                            </td>
                         </Show>
-                        <th class={statsPanelStyles['stats__table-header']} scope="row">
-                           {eventTypes[index()]}
-                        </th>
+                        <StatsHeading>{eventTypes[index()]}</StatsHeading>
                         <td class={statsPanelStyles['stats__table-element']}>{value.groups}</td>
                         <td class={statsPanelStyles['stats__table-element']}>{value.boxes}</td>
                         <td class={statsPanelStyles['stats__table-element']}>{value.bases}</td>

@@ -12,11 +12,14 @@ import {
    type IArchiveFile,
    type IMapArchive,
 } from '../beatmap/loading/archive.ts';
-import type {
-   AnalysisWorkerRequest,
-   AnalysisWorkerResponse,
-   IAnalysisWorkerRequest,
+import {
+   PACKED_LOCATION_TRANSPORT,
+   type AnalysisWorkerRequest,
+   type AnalysisWorkerResponse,
+   type IAnalysisWorkerRequest,
+   type IAnalysisWorkerComplete,
 } from './analysisProtocol.ts';
+import { createTimedLocationPacker } from './packedLocations.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
 import type { IImageData } from '../beatmap/image.ts';
 import type {
@@ -94,26 +97,25 @@ function sendError(requestId: string, error: unknown): void {
    workerScope.postMessage({ type: 'error', requestId, error: serialized });
 }
 
+const supportedImageExtensions = new Set([
+   'avif',
+   'bmp',
+   'gif',
+   'jpg',
+   'jpeg',
+   'png',
+   'svg',
+   'webp',
+]);
+
 function imageMimeType(filename: string): string {
-   switch (filename.split('.').at(-1)?.toLowerCase()) {
-      case 'avif':
-         return 'image/avif';
-      case 'bmp':
-         return 'image/bmp';
-      case 'gif':
-         return 'image/gif';
-      case 'jpg':
-      case 'jpeg':
-         return 'image/jpeg';
-      case 'png':
-         return 'image/png';
-      case 'svg':
-         return 'image/svg+xml';
-      case 'webp':
-         return 'image/webp';
-      default:
-         return 'application/octet-stream';
+   const extension = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
+   if (!supportedImageExtensions.has(extension)) {
+      return 'application/octet-stream';
    }
+
+   const subtype = extension === 'jpg' ? 'jpeg' : extension === 'svg' ? 'svg+xml' : extension;
+   return `image/${subtype}`;
 }
 
 const mediaLogSource = {
@@ -565,6 +567,10 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
          }
          workerScope.postMessage({ type: 'progress', requestId: request.requestId, progress });
       };
+      const packer =
+         request.locationTransport === PACKED_LOCATION_TRANSPORT
+            ? createTimedLocationPacker()
+            : undefined;
       const snapshot = await analyzeChecks(
          {
             contexts: analysisContexts(request, map),
@@ -574,15 +580,23 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
             batchSize: request.batchSize,
             onProgress: request.progressMode === 'none' ? undefined : onProgress,
             includeLocationTimes: true,
+            packTimedLocations: packer?.add,
          },
          workerCheckRegistry,
       );
-      if (!controller.signal.aborted)
-         workerScope.postMessage({
-            type: 'complete',
-            requestId: request.requestId,
-            snapshot,
-         });
+      if (controller.signal.aborted) return;
+      const completion: IAnalysisWorkerComplete = {
+         type: 'complete',
+         requestId: request.requestId,
+         snapshot,
+      };
+      const packedLocations = packer?.lists;
+      if (packedLocations?.length) {
+         workerScope.postMessage(
+            { ...completion, packedLocations },
+            packedLocations.map(({ rows }) => rows.buffer),
+         );
+      } else workerScope.postMessage(completion);
    } catch (error) {
       if (!controller.signal.aborted) sendError(request.requestId, error);
    } finally {

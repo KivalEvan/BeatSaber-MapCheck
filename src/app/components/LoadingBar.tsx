@@ -17,55 +17,41 @@ export function LoadingBar() {
          return {
             progress: lastProgress,
             text: session.message,
-            kind: 'active',
-            error: false,
+            kind: session.kind,
             download: session.stage === 'downloading',
          };
       }
-      if (session.kind === 'ready')
-         return {
-            progress: 100,
-            text: session.message,
-            kind: 'complete',
-            error: false,
-            download: false,
-         };
-      if (session.kind === 'error')
-         return {
-            progress: 100,
-            text: 'Load failed',
-            kind: 'error',
-            error: true,
-            download: false,
-         };
-      lastId = null;
-      lastProgress = 0;
+      if (session.kind === 'idle') {
+         lastId = null;
+         lastProgress = 0;
+         return { progress: 0, text: 'No map loaded', kind: session.kind };
+      }
       return {
-         progress: 0,
-         text: 'No map loaded',
-         kind: 'idle',
-         error: false,
-         download: false,
+         progress: 100,
+         text: session.kind === 'ready' ? session.message : 'Load failed',
+         kind: session.kind,
       };
    });
+   const isLoading = () => state().kind === 'loading';
+   const hasError = () => state().kind === 'error';
    return (
       <div
-         class={`${loadingBarStyles.loading} ${state().kind === 'complete' ? loadingBarStyles['loading--complete'] : ''}`}
-         role={state().kind === 'active' ? 'progressbar' : undefined}
-         aria-label={state().kind === 'active' ? 'Map loading progress' : undefined}
-         aria-valuemin={state().kind === 'active' ? 0 : undefined}
-         aria-valuemax={state().kind === 'active' ? 100 : undefined}
-         aria-valuenow={state().kind === 'active' ? Math.round(state().progress) : undefined}
-         aria-valuetext={state().kind === 'active' ? state().text : undefined}
+         class={`${loadingBarStyles.loading} ${state().kind === 'ready' ? loadingBarStyles['loading--complete'] : ''}`}
+         role={isLoading() ? 'progressbar' : undefined}
+         aria-label={isLoading() ? 'Map loading progress' : undefined}
+         aria-valuemin={isLoading() ? 0 : undefined}
+         aria-valuemax={isLoading() ? 100 : undefined}
+         aria-valuenow={isLoading() ? Math.round(state().progress) : undefined}
+         aria-valuetext={isLoading() ? state().text : undefined}
       >
          <div
-            class={`${loadingBarStyles.loading__bar} ${state().error ? loadingBarStyles['loading__bar--error'] : ''} ${state().download ? loadingBarStyles['loading__bar--download'] : ''}`}
+            class={`${loadingBarStyles.loading__bar} ${hasError() ? loadingBarStyles['loading__bar--error'] : ''} ${state().download ? loadingBarStyles['loading__bar--download'] : ''}`}
             style={{ width: `${state().progress}%` }}
          />
          <span
             class={loadingBarStyles.loading__text}
-            role={state().error ? undefined : 'status'}
-            aria-hidden={state().error ? 'true' : undefined}
+            role={hasError() ? undefined : 'status'}
+            aria-hidden={hasError() ? 'true' : undefined}
             title={state().text}
          >
             {state().text}

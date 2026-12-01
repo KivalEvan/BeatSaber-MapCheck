@@ -11,7 +11,6 @@ export interface IVisionBlockParams extends IJsonObject {
 
 export const visionBlockDefinition = defineCheckWithToggle<IVisionBlockParams>({
    id: 'visionBlock',
-   version: 1,
    category: 'note',
    title: 'Vision Block',
    description: 'Check for vision block caused by center note.',

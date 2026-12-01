@@ -1,3 +1,5 @@
+@use '../../styles/formControls' as form;
+
 .action-button {
    position: relative;
    min-height: 2.35rem;
@@ -51,13 +53,7 @@
 
    &.action-button--primary,
    &[aria-expanded='true'] {
-      color: var(--shell-accent-text);
-      border-color: var(--shell-border);
-      border-bottom-color: var(--shell-accent);
-      background: var(--shell-surface-raised);
-      box-shadow: inset 0 -2px 0 var(--shell-accent);
-      text-shadow: none;
-      -webkit-text-stroke: 0;
+      @include form.selected-choice;
    }
 
    &.action-button--primary:hover:not(:disabled),
@@ -80,10 +76,7 @@
    }
 
    @media (max-width: 760px) {
-      &,
-      &--compact {
-         min-width: 2.75rem;
-         min-height: 2.75rem;
-      }
+      min-width: 2.75rem;
+      min-height: 2.75rem;
    }
 }

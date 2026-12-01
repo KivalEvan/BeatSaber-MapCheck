@@ -1,6 +1,7 @@
 import { secToMmss } from 'bsmap';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { audioDefinition, type IAudioParams } from './audio.definition';
+import { textCheckResult } from '../textCheckResult';
 
 export const audioExecutor: ICheckExecutor<IAudioParams> = {
    id: audioDefinition.id,
@@ -8,16 +9,10 @@ export const audioExecutor: ICheckExecutor<IAudioParams> = {
       if (signal.aborted) return [];
       if (context.audioDuration && context.audioDuration < 20) {
          return [
-            {
-               id: 'audio.unrankable-length',
-               checkId: audioDefinition.id,
-               code: 'unrankable-length',
-               severity: 'rank',
-               message: [
-                  { type: 'text', text: 'Unrankable audio length' },
-                  { type: 'text', text: `too short (${secToMmss(context.audioDuration)}s)` },
-               ],
-            },
+            textCheckResult(audioDefinition.id, 'unrankable-length', 'rank', [
+               'Unrankable audio length',
+               `too short (${secToMmss(context.audioDuration)}s)`,
+            ]),
          ];
       }
       if (!context.load.audio.loaded) {

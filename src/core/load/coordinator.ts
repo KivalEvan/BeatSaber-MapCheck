@@ -54,11 +54,6 @@ const round = (value: number, decimals: number) => {
    return Math.round(value * factor) / factor;
 };
 
-function progressInRange(range: readonly [number, number], progress: number): number {
-   const fraction = Math.max(0, Math.min(1, progress));
-   return range[0] + (range[1] - range[0]) * fraction;
-}
-
 function isAbortError(error: unknown): boolean {
    return (
       typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
@@ -173,20 +168,20 @@ export class LoadCoordinator {
       };
       this.publish();
 
+      const reportStage = (
+         stage: keyof typeof PROGRESS_RANGES,
+         progress: number,
+         message: string,
+      ) => this.updateLoading(active, stage, progress, message);
       try {
          const settings = copySettings(this.dependencies.getSettings());
          const resolved = await this.resolveSource(source, controller.signal, (progress) => {
             if (!this.isCurrent(active)) return;
             const percentage = progress.total > 0 ? (progress.loaded / progress.total) * 100 : 0;
-            this.updateLoading(
-               active,
-               'downloading',
-               progressInRange(PROGRESS_RANGES.downloading, percentage / 100),
-               'Downloading map',
-            );
+            reportStage('downloading', percentage / 100, 'Downloading map');
          });
          this.requireCurrent(active);
-         this.updateLoading(active, 'extracting', PROGRESS_RANGES.extracting[0], 'Extracting zip');
+         reportStage('extracting', 0, 'Extracting zip');
          let audioDecode: Promise<number | null> | undefined;
          const prepared = await this.workerClient.load(
             resolved.archive,
@@ -196,12 +191,7 @@ export class LoadCoordinator {
             {
                onProgress: (progress) => {
                   if (!this.isCurrent(active)) return;
-                  this.updateLoading(
-                     active,
-                     'parsing',
-                     progressInRange(PROGRESS_RANGES.parsing, progress.percentage / 80),
-                     progress.status,
-                  );
+                  reportStage('parsing', progress.percentage / 80, progress.status);
                },
                onAudio: (audio) => {
                   if (this.isCurrent(active))
@@ -215,8 +205,10 @@ export class LoadCoordinator {
             ...(resolved.mapLink === undefined ? {} : { mapLink: resolved.mapLink }),
             ...(resolved.mapId === undefined ? {} : { mapId: resolved.mapId }),
          };
+         const declaredDuration = prepared.info.audio.duration;
          const initialDuration =
-            prepared.audioInfo?.duration ?? prepared.info.audio.duration ?? null;
+            prepared.audioInfo?.duration ??
+            (Number.isFinite(declaredDuration) && declaredDuration > 0 ? declaredDuration : null);
          const baseMetadata = createMetadata(
             prepared,
             initialDuration,
@@ -226,39 +218,30 @@ export class LoadCoordinator {
          );
          this.setLoadingMetadata(active, baseMetadata);
          await active.media.setCover(prepared.cover, controller.signal);
-         this.updateLoading(active, 'preparing', PROGRESS_RANGES.preparing[1], 'Preparing map');
+         reportStage('preparing', 1, 'Preparing map');
          const decodedDuration = audioDecode ? await audioDecode : null;
          this.requireCurrent(active);
-         const duration =
-            decodedDuration ?? prepared.audioInfo?.duration ?? prepared.info.audio.duration ?? null;
+         const duration = decodedDuration ?? initialDuration;
          const map: ILoadedMap = {
             metadata: { ...baseMetadata, duration },
             media: active.media.snapshot(),
          };
          if (this.dependencies.prepareAnalysis) {
-            this.updateLoading(active, 'analysing', PROGRESS_RANGES.analysing[0], 'Analysing map');
+            reportStage('analysing', 0, 'Analysing map');
             await this.dependencies.prepareAnalysis(map, {
                loadId: id,
                signal: controller.signal,
                reportProgress: (progress, message) => {
                   if (!this.isCurrent(active)) return;
-                  this.updateLoading(
-                     active,
-                     'analysing',
-                     progressInRange(PROGRESS_RANGES.analysing, progress),
-                     message,
-                  );
+                  reportStage('analysing', progress, message);
                },
             });
          }
          this.requireCurrent(active);
          const completionMessage = `Completed! (took ${round((performance.now() - startedAt) / 1000, 2)}s)`;
-         this.updateLoading(
-            active,
+         reportStage(
             this.dependencies.prepareAnalysis ? 'analysing' : 'preparing',
-            this.dependencies.prepareAnalysis
-               ? PROGRESS_RANGES.analysing[1]
-               : PROGRESS_RANGES.preparing[1],
+            1,
             completionMessage,
          );
          this.requireCurrent(active);
@@ -316,13 +299,14 @@ export class LoadCoordinator {
 
    private updateLoading(
       active: IActiveLoad,
-      stage: Extract<LoadSession, { kind: 'loading' }>['stage'],
+      stage: keyof typeof PROGRESS_RANGES,
       progress: number,
       message: string,
    ): void {
       if (!this.isCurrent(active) || this.session.kind !== 'loading') return;
-      const boundedProgress = Math.max(0, Math.min(100, progress));
-      active.highWater = Math.max(active.highWater, boundedProgress);
+      const [start, end] = PROGRESS_RANGES[stage];
+      const fraction = Math.max(0, Math.min(1, progress));
+      active.highWater = Math.max(active.highWater, start + (end - start) * fraction);
       this.session = {
          ...this.session,
          stage,

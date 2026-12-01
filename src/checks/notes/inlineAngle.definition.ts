@@ -9,7 +9,6 @@ export interface IInlineAngleParams extends IJsonObject {
 
 export const inlineAngleDefinition = defineCheckWithToggle<IInlineAngleParams>({
    id: 'inlineAngle',
-   version: 1,
    category: 'note',
    title: 'Inline Sharp Angle',
    description: 'Check for angle changes within inline note.',

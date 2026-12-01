@@ -1,6 +1,7 @@
 import { getFirstInteractiveTime, round } from 'bsmap';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { hotStartDefinition, type IHotStartParams } from './hotStart.definition';
+import { textCheckResult } from '../textCheckResult';
 
 export const hotStartExecutor: ICheckExecutor<IHotStartParams> = {
    id: hotStartDefinition.id,
@@ -13,16 +14,10 @@ export const hotStartExecutor: ICheckExecutor<IHotStartParams> = {
       );
       return result < params.time
          ? [
-              {
-                 id: 'hotStart.hot-start',
-                 checkId: hotStartDefinition.id,
-                 code: 'hot-start',
-                 severity: 'warning',
-                 message: [
-                    { type: 'text', text: 'Hot start' },
-                    { type: 'text', text: `${round(result, 2)}s` },
-                 ],
-              },
+              textCheckResult(hotStartDefinition.id, 'hot-start', 'warning', [
+                 'Hot start',
+                 `${round(result, 2)}s`,
+              ]),
            ]
          : [];
    },

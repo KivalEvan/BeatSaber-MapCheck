@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 const selection = { characteristic: 'Standard', difficulty: 'Expert' } as const;
@@ -64,13 +64,7 @@ it.each(cases)('$check uses elapsed seconds across a tempo change', (testCase) =
                      },
                   ],
                };
-               const beatmap = createBeatmapContainer({
-                  info,
-                  infoBeatmap,
-                  beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-                  jsonDifficulty,
-                  version: 3,
-               });
+               const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
                const results = runCheck(testCase.check, {
                   beatmap,
                   info,

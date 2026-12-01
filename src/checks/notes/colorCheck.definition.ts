@@ -8,7 +8,6 @@ export interface IColorCheckParams extends IJsonObject {
 
 export const colorCheckDefinition = defineCheck<IColorCheckParams>({
    id: 'colorCheck',
-   version: 1,
    category: 'note',
    title: 'Color Check',
    description: 'Compare note color with other colored note and the arrow on itself.',

@@ -50,3 +50,45 @@ it.each(names)('keeps %s selectable beside a recognized characteristic', (charac
       host.remove();
    }
 });
+
+it.each([
+   ['ExpertPlus', '', 'Expert+'],
+   ['ExpertPlus', 'Finale', 'Finale(Expert+)'],
+   ['Nightmare', '', 'Nightmare'],
+   ['Nightmare', 'Finale', 'Finale(Nightmare)'],
+   ['toString', 'Inherited spelling', 'Inherited spelling(toString)'],
+])('displays and selects difficulty %s with authored label %j', (difficulty, label, expected) => {
+   const info = createInfo({
+      difficulties: [
+         { characteristic: 'Standard', difficulty: 'Easy' },
+         { characteristic: 'Standard', difficulty: 'ExpertPlus' },
+      ],
+   });
+   // Legacy and permissive imports can preserve names outside the known difficulty enum.
+   Object.assign(info.difficulties[1], { difficulty, customData: { _difficultyLabel: label } });
+   const fallback = fallbackSelection(info, { characteristic: null, difficulty: null });
+   const [selection, setSelection] = createStore<ISelectionState>(fallback);
+   context.app = {
+      session: () => ({ kind: 'ready', map: { metadata: { info } } }),
+      activeMainTab: () => 'info',
+      selection,
+      setSelection: (requested: ISelectionState) =>
+         setSelection(fallbackSelection(info, requested)),
+   };
+   const host = document.createElement('div');
+   document.body.append(host);
+   const dispose = render(() => <MapSelection />, host);
+   try {
+      const options = [...host.querySelectorAll<HTMLLabelElement>('#select-difficulty label')];
+      expect(options.map((option) => option.textContent)).toEqual(['Easy', expected]);
+      options[1].click();
+      expect(options.map((option) => (option.control as HTMLInputElement).checked)).toEqual([
+         false,
+         true,
+      ]);
+      expect(selection.difficulty).toBe(difficulty);
+   } finally {
+      dispose();
+      host.remove();
+   }
+});

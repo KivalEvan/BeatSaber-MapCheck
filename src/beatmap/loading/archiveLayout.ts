@@ -221,15 +221,17 @@ export function validateArchiveLayout(
 ): ReadonlyMap<string, IArchiveEntryRange> {
    const reader = new ZipReader(source);
    const byOffset = new Map<number, IZipEntry>();
-   const names = new Set(directory.entries.map((entry) => entry.name));
+   const names = new Set<string>();
+   let firstLocalOffset = directory.offset;
    for (const entry of directory.entries) {
       if (entry.localOffset >= directory.offset || byOffset.has(entry.localOffset))
          invalidMetadata();
       byOffset.set(entry.localOffset, entry);
+      names.add(entry.name);
+      firstLocalOffset = Math.min(firstLocalOffset, entry.localOffset);
    }
    const ranges = new Map<string, IArchiveEntryRange>();
    let cursor = 0;
-   const firstLocalOffset = Math.min(directory.offset, ...byOffset.keys());
    // Preserve prepended self-extractor data. Only this non-payload prefix is searched;
    // a local header here must still be checked rather than hiding an unlisted duplicate.
    while (cursor < firstLocalOffset && reader.u32(cursor) !== 0x04034b50) cursor++;
@@ -281,10 +283,7 @@ export function validateArchiveLayout(
          : dataEnd;
       ranges.set(name, { ...entry, dataStart, dataEnd });
    }
+   // Each range uses one distinct listed offset. The count also rejects a swallowed header.
    if (cursor !== directory.offset || ranges.size !== directory.entries.length) invalidMetadata();
-   // A range cannot cover another listed local header, even if its bytes mimic payload.
-   for (const entry of directory.entries) {
-      if (ranges.get(entry.name)?.localOffset !== entry.localOffset) invalidMetadata();
-   }
    return ranges;
 }

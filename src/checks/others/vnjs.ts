@@ -1,16 +1,10 @@
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
 import { type IVnjsParams, vnjsDefinition } from './vnjs.definition';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
+import { textCheckResult } from '../textCheckResult';
 
 function result(code: string, label: string, locations: ILocationRef[]): ICheckResult {
-   return {
-      id: `vnjs.${code}`,
-      checkId: vnjsDefinition.id,
-      code,
-      severity: 'warning',
-      message: [{ type: 'text', text: label }],
-      locations,
-   };
+   return textCheckResult(vnjsDefinition.id, code, 'warning', label, { locations });
 }
 
 export const vnjsExecutor: ICheckExecutor<IVnjsParams> = {

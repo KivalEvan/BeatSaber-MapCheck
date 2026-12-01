@@ -1,4 +1,4 @@
-import type { PreparedArc } from '../../beatmap/precalculate';
+import type { PreparedArc, PreparedColorNote } from '../../beatmap/precalculate';
 import { ICheckArgs } from '../../types';
 import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { lerp, nearEqual, NoteColor, NoteDirection } from 'bsmap';
@@ -57,10 +57,28 @@ function hasOrderedArcTimes(objects: readonly IObjectContainer[]): boolean {
    return true;
 }
 
-function firstArcCandidate(
-   objects: readonly IObjectContainer[],
+interface IArcTimeline {
+   readonly objects: readonly IObjectContainer[];
+   ordered?: boolean;
+}
+
+function canSeek(
+   timeline: IArcTimeline,
+   index: number,
+   timing: PreparedArc['precalculated'],
+): boolean {
+   // Check ordering lazily when a long arc has enough candidates to repay the index.
+   return (
+      timing[PrecalculateKey.TAIL_SECOND_TIME] - timing[PrecalculateKey.SECOND_TIME] > 1 &&
+      timeline.objects.length - index > 32 &&
+      (timeline.ordered ??= hasOrderedArcTimes(timeline.objects))
+   );
+}
+
+function firstArcCandidate<T>(
+   objects: readonly T[],
    start: number,
-   tooEarly: (object: IObjectContainer) => boolean,
+   tooEarly: (object: T) => boolean,
 ): number {
    let end = objects.length;
    while (start < end) {
@@ -71,9 +89,9 @@ function firstArcCandidate(
    return start;
 }
 
-function arcImproper(noteContainer: ICheckArgs['beatmap']['noteContainer'], signal: AbortSignal) {
+function arcImproper(timeline: IArcTimeline, signal: AbortSignal) {
+   const { objects: noteContainer } = timeline;
    const result: PreparedArc[] = [];
-   let orderedTimes: boolean | undefined;
    for (let i = 0, len = noteContainer.length; i < len; i++) {
       if (signal.aborted) return [];
       const arc = noteContainer[i];
@@ -89,12 +107,7 @@ function arcImproper(noteContainer: ICheckArgs['beatmap']['noteContainer'], sign
 
          let skipStart = -1;
          let skipEnd = -1;
-         if (
-            // Short arcs rarely repay two searches. Leave them on the local scan.
-            tailSecondTime - arcPrecalculatedData[PrecalculateKey.SECOND_TIME] > 1 &&
-            len - i > 32 &&
-            (orderedTimes ??= hasOrderedArcTimes(noteContainer))
-         ) {
+         if (canSeek(timeline, i, arcPrecalculatedData)) {
             // The middle can match neither endpoint beat nor the tail's time window.
             const head = arcData.time;
             const tailBeat = arcData.tailTime;
@@ -148,11 +161,22 @@ function arcImproper(noteContainer: ICheckArgs['beatmap']['noteContainer'], sign
    return result;
 }
 
-function arcDisconnected(
-   noteContainer: ICheckArgs['beatmap']['noteContainer'],
-   signal: AbortSignal,
-) {
+function colorNoteIndex(objects: readonly IObjectContainer[]): Map<number, PreparedColorNote[]> {
+   const index = new Map<number, PreparedColorNote[]>();
+   for (const object of objects) {
+      if (object.type !== ObjectContainerType.COLOR) continue;
+      const { color } = object.data;
+      const notes = index.get(color);
+      if (notes) notes.push(object.data);
+      else index.set(color, [object.data]);
+   }
+   return index;
+}
+
+function arcDisconnected(timeline: IArcTimeline, signal: AbortSignal) {
+   const { objects: noteContainer } = timeline;
    const result: PreparedArc[] = [];
+   let notesByColor: ReturnType<typeof colorNoteIndex> | undefined;
    for (let i = 0, len = noteContainer.length; i < len; i++) {
       if (signal.aborted) return [];
       const arc = noteContainer[i];
@@ -161,7 +185,28 @@ function arcDisconnected(
       const prepared = precalculated(data);
       const tailSecondTime = prepared[PrecalculateKey.TAIL_SECOND_TIME];
       const tail = unattachedTail(prepared);
-      for (let j = i + 1; j < len; j++) {
+      let start = i + 1;
+      if (timeline.ordered && canSeek(timeline, i, prepared)) {
+         const notes = (notesByColor ??= colorNoteIndex(noteContainer)).get(data.color);
+         const nextNote = notes?.[firstArcCandidate(notes, 0, (note) => note.time <= data.time)];
+         if (
+            nextNote &&
+            nextNote.color === data.color &&
+            nextNote.time < data.tailTime &&
+            precalculated(nextNote)[PrecalculateKey.SECOND_TIME] <= tailSecondTime + arcTailWindow
+         ) {
+            result.push(data);
+            continue;
+         }
+
+         // With no intervening same-saber note, only the unattached tail can match.
+         if (!tail) continue;
+         start = firstArcCandidate(noteContainer, start, ({ data }) => {
+            const seconds = precalculated(data)[PrecalculateKey.SECOND_TIME];
+            return seconds < tailSecondTime && !nearEqual(seconds, tailSecondTime, arcTailWindow);
+         });
+      }
+      for (let j = start; j < len; j++) {
          if (signal.aborted) return [];
          const other = noteContainer[j];
          const otherSecondTime = precalculated(other.data)[PrecalculateKey.SECOND_TIME];
@@ -181,7 +226,29 @@ function arcDisconnected(
    return result;
 }
 
-function arcIntersect(noteContainer: ICheckArgs['beatmap']['noteContainer'], signal: AbortSignal) {
+function arcHorizontalBounds(
+   objects: readonly IObjectContainer[],
+): readonly [number, number] | undefined {
+   let min = Infinity;
+   let max = -Infinity;
+   for (const object of objects) {
+      if (object.type !== ObjectContainerType.ARC) continue;
+      const path = precalculated(object.data)[PrecalculateKey.BEZIER_PATH];
+      for (let i = 1; i < path.length; i++) {
+         const from = path[i - 1][0];
+         // Include the rounded endpoint of the same interpolation used in the check.
+         const to = lerp(1, from, path[i][0]);
+         if (!Number.isFinite(from) || !Number.isFinite(to)) return;
+         min = Math.min(min, from, to);
+         max = Math.max(max, from, to);
+      }
+   }
+   return [min, max];
+}
+
+function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
+   const { objects: noteContainer } = timeline;
+   const bounds = timeline.ordered ? arcHorizontalBounds(noteContainer) : undefined;
    const result = [];
    const arcs: PreparedArc[] = [];
    let nextTail = Infinity;
@@ -204,7 +271,9 @@ function arcIntersect(noteContainer: ICheckArgs['beatmap']['noteContainer'], sig
          const data = precalculated(object.data);
          const time = data[PrecalculateKey.SECOND_TIME];
          const [x, y] = data[PrecalculateKey.POSITION];
-         search: for (let j = 0; j < arcs.length; j++) {
+         const candidates =
+            !bounds || (bounds[0] - x < 0.5 && x - bounds[1] < 0.5) ? arcs.length : 0;
+         search: for (let j = 0; j < candidates; j++) {
             if (signal.aborted) return [];
             const arc = precalculated(arcs[j]);
             if (
@@ -295,14 +364,22 @@ export function runLegacy(
    params: IImproperArcParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const noteContainer = [...args.beatmap.noteContainer]
+   const { noteContainer: objects, data } = args.beatmap;
+   if (
+      data.difficulty.arcs.length === 0 &&
+      !objects.some(({ type }) => type === ObjectContainerType.ARC)
+   ) {
+      return [];
+   }
+   const noteContainer = [...objects]
       .sort((a, b) =>
          a.type !== ObjectContainerType.ARC ? 1 : b.type !== ObjectContainerType.ARC ? -1 : 0,
       )
       .sort((a, b) => a.data.time - b.data.time);
-   const improper = arcImproper(noteContainer, signal);
-   const disconnected = params.Disconnected ? arcDisconnected(noteContainer, signal) : [];
-   const intersect = params.Intersected ? arcIntersect(noteContainer, signal) : [];
+   const timeline: IArcTimeline = { objects: noteContainer };
+   const improper = arcImproper(timeline, signal);
+   const disconnected = params.Disconnected ? arcDisconnected(timeline, signal) : [];
+   const intersect = params.Intersected ? arcIntersect(timeline, signal) : [];
    const unrankable = params.Unrankable ? arcUnrankable(args, signal) : [];
 
    const results: NoteResult[] = [];

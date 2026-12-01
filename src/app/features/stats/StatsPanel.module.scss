@@ -55,8 +55,25 @@
       margin: 0 0 0.65rem;
    }
 
+   &__table-header,
+   &__table-element,
+   &__event-name {
+      border: 1px solid var(--shell-border-soft);
+   }
+
+   &__table-header,
+   &__event-name {
+      padding: 0.42rem 0.45rem;
+      color: var(--shell-text-muted);
+   }
+
+   &__table-element,
+   &__event-name,
+   &__event-group-id {
+      vertical-align: top;
+   }
+
    &__table {
-      width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
       font-size: var(--type-body);
@@ -67,14 +84,7 @@
          text-align: left;
       }
 
-      &-header,
-      &-element {
-         border: 1px solid var(--shell-border-soft);
-      }
-
       &-header {
-         padding: 0.42rem 0.45rem;
-         color: var(--shell-text-muted);
          background: color-mix(in srgb, var(--shell-text) 3%, transparent);
          font-size: var(--type-caption);
          font-weight: 650;
@@ -89,16 +99,12 @@
          font-weight: 600;
          overflow-wrap: anywhere;
          text-align: right;
-         vertical-align: top;
       }
    }
 
    &__table-select {
       margin: 0;
-      @include form.switch;
-
-      width: 2.1rem;
-      height: 1.3rem;
+      @include form.switch(2.1rem, 1.3rem);
 
       &::before {
          right: 0.35rem;
@@ -341,17 +347,11 @@
    }
 
    &__event-name {
-      padding: 0.42rem 0.45rem;
-      color: var(--shell-text-muted);
-      border: 1px solid var(--shell-border-soft);
-      font-size: var(--type-body);
       overflow-wrap: anywhere;
-      vertical-align: top;
    }
 
    &__event-group-id {
       text-align: center;
-      vertical-align: top;
    }
 
    &__bar-value {

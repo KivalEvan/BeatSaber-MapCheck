@@ -8,7 +8,6 @@ export interface IExcessiveDoubleParams extends IJsonObject {
 
 export const excessiveDoubleDefinition = defineCheckWithToggle<IExcessiveDoubleParams>({
    id: 'excessiveDouble',
-   version: 1,
    category: 'note',
    title: 'Excessive Double',
    description: 'Check for impractical amount of double notes.',

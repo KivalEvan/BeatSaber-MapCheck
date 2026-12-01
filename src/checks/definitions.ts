@@ -1,6 +1,5 @@
 import type { ICheckDefinition, IJsonObject } from '../types/checks/contracts';
 import { EXPECTED_CHECK_IDS } from '../types/checks/order';
-import * as definitions from './definitionModules';
 
 export { EXPECTED_CHECK_IDS } from '../types/checks/order';
 export const EXPECTED_CHECK_COUNT = EXPECTED_CHECK_IDS.length;
@@ -10,10 +9,8 @@ function validateOrder(order: number, type: 'input' | 'output', checkId: string)
       throw new Error(`Check "${checkId}" has invalid ${type} order metadata.`);
 }
 
-function createDefinitions(
-   definitions: readonly ICheckDefinition<IJsonObject>[],
-): readonly ICheckDefinition<IJsonObject>[] {
-   const byId = new Set<string>();
+function createDefinitions(definitions: readonly ICheckDefinition<IJsonObject>[]) {
+   const byId = new Map<string, ICheckDefinition<IJsonObject>>();
    const inputOrders = new Set<number>();
    const outputOrders = new Set<number>();
    for (const definition of definitions) {
@@ -25,7 +22,7 @@ function createDefinitions(
          throw new Error(`Duplicate input order for check "${definition.id}".`);
       if (outputOrders.has(definition.order.output))
          throw new Error(`Duplicate output order for check "${definition.id}".`);
-      byId.add(definition.id);
+      byId.set(definition.id, definition);
       inputOrders.add(definition.order.input);
       outputOrders.add(definition.order.output);
    }
@@ -37,7 +34,22 @@ function createDefinitions(
       if (ordered[index].id !== expectedId)
          throw new Error(`Check order does not match the expected ID "${expectedId}".`);
    }
-   return Object.freeze(ordered);
+   return { ordered: Object.freeze(ordered), byId };
 }
 
-export const checkDefinitions = createDefinitions(Object.values(definitions));
+// Keep the direct call so Vitest refreshes the glob when check files change.
+const { ordered: checkDefinitions, byId } = createDefinitions(
+   Object.values(
+      import.meta.glob('./*/*.definition.ts', {
+         eager: true,
+         import: 'default',
+         query: { checkRegistry: 'definition' },
+      }),
+   ),
+);
+
+export { checkDefinitions };
+
+export function getCheckDefinition(id: string): ICheckDefinition<IJsonObject> | undefined {
+   return byId.get(id);
+}

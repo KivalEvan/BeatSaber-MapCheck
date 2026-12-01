@@ -2,18 +2,10 @@ import { getLastInteractiveTime, round } from 'bsmap';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { outroDefinition, type IOutroParams } from './outro.definition';
 import { PrecalculateKey, precalculated, type TimedObject } from '../../beatmap/precalculate';
+import { textCheckResult } from '../textCheckResult';
 
 function result(code: string, label: string, value: string): ICheckResult {
-   return {
-      id: `outro.${code}`,
-      checkId: outroDefinition.id,
-      code,
-      severity: 'rank',
-      message: [
-         { type: 'text', text: label },
-         { type: 'text', text: value },
-      ],
-   };
+   return textCheckResult(outroDefinition.id, code, 'rank', [label, value]);
 }
 
 function calculatedTime(object: TimedObject | undefined): number {

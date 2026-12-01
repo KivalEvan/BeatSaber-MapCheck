@@ -19,6 +19,7 @@ import type {
 
 type WorkerEventType = 'message' | 'error' | 'messageerror';
 type WorkerListener = (event: Event) => void;
+type LoadProgress = Extract<MapWorkerResponse, { type: 'progress' }>;
 
 interface PostedMessage {
    readonly message: IMapWorkerRequest | AnalysisWorkerRequest;
@@ -81,6 +82,11 @@ class FakeWorkerFactory {
    };
 }
 
+function createClient() {
+   const factory = new FakeWorkerFactory();
+   return { factory, client: new MapWorkerClient(factory.create) };
+}
+
 const LOAD_OPTIONS: ILoadSettingsSnapshot = {
    load: { audio: true, cover: false, contributor: false },
    parse: { sorting: false, dataCheck: false, dataError: true },
@@ -120,6 +126,10 @@ function analysisRequest(onProgress?: (progress: IAnalysisProgress) => void): IA
    };
 }
 
+function informationRequest() {
+   return { characteristic: 'Standard', difficulty: 'Expert', rounding: 2, duration: null };
+}
+
 function errorEvent(error: Error): Event {
    const event = new Event('error');
    Object.defineProperties(event, {
@@ -129,15 +139,9 @@ function errorEvent(error: Error): Event {
    return event;
 }
 
-function postOfType(worker: FakeWorker, type: IMapWorkerRequest['type']): PostedMessage {
+function postOfType(worker: FakeWorker, type: PostedMessage['message']['type']): PostedMessage {
    const post = worker.posts.find((entry) => entry.message.type === type);
    if (!post) throw new Error(`Expected a ${type} worker message.`);
-   return post;
-}
-
-function analysisPostOfType(worker: FakeWorker, type: 'analyze' | 'cancelAnalysis'): PostedMessage {
-   const post = worker.posts.find((entry) => entry.message.type === type);
-   if (!post) throw new Error(`Expected an ${type} worker message.`);
    return post;
 }
 
@@ -145,6 +149,37 @@ function latestAnalysisPost(worker: FakeWorker): PostedMessage {
    const post = [...worker.posts].reverse().find((entry) => entry.message.type === 'analyze');
    if (!post) throw new Error('Expected an analyze worker message.');
    return post;
+}
+
+function acknowledgePreload(worker: FakeWorker): void {
+   const { requestId } = postOfType(worker, 'preload').message;
+   worker.emitMessage({ type: 'preloaded', requestId });
+}
+
+function completeLoad(worker: FakeWorker): void {
+   const { requestId } = postOfType(worker, 'load').message;
+   worker.emitMessage({ type: 'prepared', requestId, data: PREPARED });
+}
+
+function loadProgressMessage(requestId: string): LoadProgress {
+   return {
+      type: 'progress',
+      requestId,
+      completed: 1,
+      total: 2,
+      percentage: 50,
+      status: 'Parsing',
+   };
+}
+
+function completeAnalysis(worker: FakeWorker, requestId: string): void {
+   worker.emitMessage({ type: 'complete', requestId, snapshot: SNAPSHOT });
+}
+
+function expectRequestListenersCleared(worker: FakeWorker, errorListeners = 0): void {
+   expect(worker.listenerCount('message')).toBe(0);
+   expect(worker.listenerCount('error')).toBe(errorListeners);
+   expect(worker.listenerCount('messageerror')).toBe(0);
 }
 
 function beginLoad(
@@ -166,8 +201,7 @@ function beginLoad(
    );
    const worker = factory.workers[0];
    if (!worker) throw new Error('Expected the worker factory to create a worker.');
-   const preload = postOfType(worker, 'preload').message;
-   worker.emitMessage({ type: 'preloaded', requestId: preload.requestId });
+   acknowledgePreload(worker);
    return { archive, promise, worker };
 }
 
@@ -177,8 +211,7 @@ async function loadPrepared(
 ): Promise<FakeWorker> {
    const started = beginLoad(client, factory);
    const worker = started.worker;
-   const load = postOfType(worker, 'load').message as IMapWorkerLoadRequest;
-   worker.emitMessage({ type: 'prepared', requestId: load.requestId, data: PREPARED });
+   completeLoad(worker);
    await expect(started.promise).resolves.toBe(PREPARED);
    return worker;
 }
@@ -189,14 +222,10 @@ describe('MapWorkerClient transport lifecycle', () => {
       async (failure) => {
          vi.useFakeTimers();
          try {
-            const factory = new FakeWorkerFactory();
-            const client = new MapWorkerClient(factory.create);
+            const { client, factory } = createClient();
             const worker = await loadPrepared(client, factory);
             const controller = new AbortController();
-            const information = client.information(
-               { characteristic: 'Standard', difficulty: 'Expert', rounding: 2, duration: null },
-               controller.signal,
-            );
+            const information = client.information(informationRequest(), controller.signal);
             const analysis = client.analyze(analysisRequest(), controller.signal);
             const error = new Error(failure === 'error' ? 'worker crashed' : 'Worker timed out.');
             const results = Promise.allSettled([information, analysis]);
@@ -214,8 +243,7 @@ describe('MapWorkerClient transport lifecycle', () => {
                expect(settled[0].reason).toBe(settled[1].reason);
             expect(worker.terminated).toBe(true);
             expect(vi.getTimerCount()).toBe(0);
-            for (const type of ['message', 'error', 'messageerror'] as const)
-               expect(worker.listenerCount(type)).toBe(0);
+            expectRequestListenersCleared(worker);
             controller.abort();
             expect(worker.posts.some((post) => post.message.type === 'cancelAnalysis')).toBe(false);
          } finally {
@@ -227,15 +255,11 @@ describe('MapWorkerClient transport lifecycle', () => {
    it('settles all terminated requests immediately and leaves replacement work untouched', async () => {
       vi.useFakeTimers();
       try {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const controller = new AbortController();
          const load = client.load(new ArrayBuffer(8), LOAD_OPTIONS, controller.signal, 'old');
          const warmup = client.warmup();
-         const information = client.information(
-            { characteristic: 'Standard', difficulty: 'Expert', rounding: 2, duration: null },
-            controller.signal,
-         );
+         const information = client.information(informationRequest(), controller.signal);
          const analysis = client.analyze(analysisRequest(), controller.signal);
          const rejections = [load, warmup, information, analysis].map((promise) =>
             expect(promise).rejects.toMatchObject({ name: 'AbortError' }),
@@ -246,8 +270,7 @@ describe('MapWorkerClient transport lifecycle', () => {
          client.terminate();
          client.terminate();
          expect(vi.getTimerCount()).toBe(0);
-         for (const type of ['message', 'error', 'messageerror'] as const)
-            expect(oldWorker.listenerCount(type)).toBe(0);
+         expectRequestListenersCleared(oldWorker);
 
          const replacement = client.load(
             new ArrayBuffer(8),
@@ -262,10 +285,8 @@ describe('MapWorkerClient transport lifecycle', () => {
          expect(oldWorker.terminated).toBe(true);
          expect(oldWorker.posts).toHaveLength(postCount);
          expect(worker.terminated).toBe(false);
-         const preload = postOfType(worker, 'preload').message;
-         worker.emitMessage({ type: 'preloaded', requestId: preload.requestId });
-         const request = postOfType(worker, 'load').message;
-         worker.emitMessage({ type: 'prepared', requestId: request.requestId, data: PREPARED });
+         acknowledgePreload(worker);
+         completeLoad(worker);
          await expect(replacement).resolves.toBe(PREPARED);
          await vi.advanceTimersByTimeAsync(1);
          expect(vi.getTimerCount()).toBe(0);
@@ -278,9 +299,8 @@ describe('MapWorkerClient transport lifecycle', () => {
    });
 
    it('posts the logical load ID and archive, then accepts matching responses only', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
-      const progress: Extract<MapWorkerResponse, { type: 'progress' }>[] = [];
+      const { client, factory } = createClient();
+      const progress: LoadProgress[] = [];
       const audio: ArrayBuffer[] = [];
       const started = beginLoad(client, factory, {
          onProgress: (value) => progress.push(value),
@@ -293,14 +313,7 @@ describe('MapWorkerClient transport lifecycle', () => {
       expect(load.archive).toBe(archive);
       expect(postOfType(worker, 'load').transfer).toEqual([archive]);
 
-      const loadProgress = {
-         type: 'progress' as const,
-         requestId: load.requestId,
-         completed: 1,
-         total: 2,
-         percentage: 50,
-         status: 'Parsing',
-      };
+      const loadProgress = loadProgressMessage(load.requestId);
       const wrongProgress = { ...loadProgress, requestId: 'other-load' };
       const audioBuffer = new ArrayBuffer(4);
       worker.emitMessage(wrongProgress);
@@ -308,20 +321,17 @@ describe('MapWorkerClient transport lifecycle', () => {
       worker.emitMessage({ type: 'audio', requestId: 'other-load', audio: new ArrayBuffer(2) });
       worker.emitMessage({ type: 'audio', requestId: load.requestId, audio: audioBuffer });
       worker.emitMessage({ type: 'prepared', requestId: 'other-load', data: PREPARED });
-      worker.emitMessage({ type: 'prepared', requestId: load.requestId, data: PREPARED });
+      completeLoad(worker);
 
       await expect(started.promise).resolves.toBe(PREPARED);
       expect(progress).toEqual([loadProgress]);
       expect(audio).toEqual([audioBuffer]);
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
       expect(worker.terminated).toBe(false);
    });
 
    it('rejects an already-aborted load without creating a worker request or posting', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const controller = new AbortController();
       controller.abort();
 
@@ -333,8 +343,7 @@ describe('MapWorkerClient transport lifecycle', () => {
    });
 
    it('posts one transport cancel on analysis abort and ignores late responses', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const worker = await loadPrepared(client, factory);
       const progress: IAnalysisProgress[] = [];
       const controller = new AbortController();
@@ -353,9 +362,7 @@ describe('MapWorkerClient transport lifecycle', () => {
          type: 'cancelAnalysis',
          requestId: analyze.requestId,
       });
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
       expect(worker.terminated).toBe(false);
 
       worker.emitMessage({
@@ -371,7 +378,7 @@ describe('MapWorkerClient transport lifecycle', () => {
             status: 'completed',
          },
       });
-      worker.emitMessage({ type: 'complete', requestId: analyze.requestId, snapshot: SNAPSHOT });
+      completeAnalysis(worker, analyze.requestId);
       worker.emitMessage({
          type: 'error',
          requestId: analyze.requestId,
@@ -384,8 +391,7 @@ describe('MapWorkerClient transport lifecycle', () => {
    });
 
    it('rejects an already-aborted analysis without touching the worker transport', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const worker = await loadPrepared(client, factory);
       const controller = new AbortController();
       controller.abort();
@@ -400,16 +406,13 @@ describe('MapWorkerClient transport lifecycle', () => {
       expect(worker.posts.filter((entry) => entry.message.type === 'cancelAnalysis')).toHaveLength(
          0,
       );
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
    });
 
    it.each(['error', 'messageerror'] as const)(
       'terminates and cleans up a load worker after %s',
       async (eventType) => {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const started = beginLoad(client, factory);
          const worker = started.worker;
 
@@ -422,15 +425,12 @@ describe('MapWorkerClient transport lifecycle', () => {
             eventType === 'error' ? 'worker failed' : 'Worker message could not be decoded.',
          );
          expect(worker.terminated).toBe(true);
-         expect(worker.listenerCount('message')).toBe(0);
-         expect(worker.listenerCount('error')).toBe(0);
-         expect(worker.listenerCount('messageerror')).toBe(0);
+         expectRequestListenersCleared(worker);
       },
    );
 
    it('terminates and detaches an analysis worker after a worker error', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const worker = await loadPrepared(client, factory);
       const promise = client.analyze(analysisRequest(), new AbortController().signal);
 
@@ -438,17 +438,14 @@ describe('MapWorkerClient transport lifecycle', () => {
 
       await expect(promise).rejects.toThrow('analysis failed');
       expect(worker.terminated).toBe(true);
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
       await expect(client.analyze(analysisRequest(), new AbortController().signal)).rejects.toThrow(
          'No loaded map worker is available.',
       );
    });
 
    it('cleans up an analysis messageerror without terminating the shared worker', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const worker = await loadPrepared(client, factory);
       const first = client.analyze(analysisRequest(), new AbortController().signal);
       const firstRequest = latestAnalysisPost(worker).message as IAnalysisWorkerRequest;
@@ -457,29 +454,137 @@ describe('MapWorkerClient transport lifecycle', () => {
 
       await expect(first).rejects.toThrow('Analysis worker message could not be decoded.');
       expect(worker.terminated).toBe(false);
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
 
       const second = client.analyze(analysisRequest(), new AbortController().signal);
       const secondRequest = latestAnalysisPost(worker).message as IAnalysisWorkerRequest;
-      worker.emitMessage({
-         type: 'complete',
-         requestId: firstRequest.requestId,
-         snapshot: SNAPSHOT,
-      });
-      worker.emitMessage({
-         type: 'complete',
-         requestId: secondRequest.requestId,
-         snapshot: SNAPSHOT,
-      });
+      completeAnalysis(worker, firstRequest.requestId);
+      completeAnalysis(worker, secondRequest.requestId);
       await expect(second).resolves.toBe(SNAPSHOT);
       expect(worker.terminated).toBe(false);
    });
 
+   it('restores ordered results from transferred location lists', async () => {
+      const { client, factory } = createClient();
+      const worker = await loadPrepared(client, factory);
+      const initial = analysisRequest();
+      const promise = client.analyze(
+         { ...initial, scope: 'initial', run: { ...initial.run, scope: 'initial' } },
+         new AbortController().signal,
+      );
+      const request = latestAnalysisPost(worker).message as IAnalysisWorkerRequest;
+      expect(request.locationTransport).toBe('float64-v1');
+
+      const locations = Array.from({ length: 64 }, (_, index) => ({
+         source: 'colorNote',
+         index: index === 0 ? -0 : index,
+         beat: index === 1 ? Infinity : index / 3,
+         adjustedBeat: index - 0.25,
+         seconds: index === 2 ? NaN : index / 5,
+      }));
+      const result = {
+         id: 'probe.timing',
+         checkId: 'probe',
+         code: 'timing',
+         message: [],
+         locations,
+      };
+      const rawResult = {
+         ...result,
+         id: 'probe.bookmarks',
+         locations: locations.map(({ adjustedBeat, seconds, ...row }) => ({
+            ...row,
+            bookmark: false,
+            adjustedBeat,
+            seconds,
+         })),
+      };
+      const snapshot: IAnalysisSnapshot = {
+         ...SNAPSHOT,
+         scope: 'initial',
+         general: [result, rawResult],
+         difficulties: [
+            {
+               characteristic: 'Standard',
+               difficulty: 'Expert',
+               results: [rawResult, { ...result, locations: locations.map((row) => ({ ...row })) }],
+            },
+         ],
+      };
+      const packedLocations = [0, 3].map((ordinal) => ({
+         ordinal,
+         source: 'colorNote',
+         rows: new Float64Array(
+            locations.flatMap(({ index, beat, adjustedBeat, seconds }) => [
+               index,
+               beat,
+               adjustedBeat,
+               seconds,
+            ]),
+         ),
+      }));
+      const transfer = packedLocations.map(({ rows }) => rows.buffer);
+      const wire = structuredClone(
+         {
+            type: 'complete',
+            requestId: request.requestId,
+            snapshot: {
+               ...snapshot,
+               general: [{ ...result, locations: [] }, rawResult],
+               difficulties: [
+                  {
+                     ...snapshot.difficulties[0],
+                     results: [rawResult, { ...result, locations: [] }],
+                  },
+               ],
+            },
+            packedLocations,
+         },
+         { transfer },
+      );
+      expect(transfer.map((buffer) => buffer.byteLength)).toEqual([0, 0]);
+
+      worker.emitMessage(wire);
+      const actual = await promise;
+      expect(actual).toStrictEqual(snapshot);
+      expect(Object.keys(actual.general[0].locations![0])).toEqual(Object.keys(locations[0]));
+      expect(actual.general[0].locations![0]).not.toBe(
+         actual.difficulties[0].results[1].locations![0],
+      );
+      expect(actual.general[1]).toBe(actual.difficulties[0].results[0]);
+      expect(Object.isFrozen(actual.general[0].locations![0])).toBe(false);
+   });
+
+   it('rejects a malformed packed analysis reply and keeps the worker available', async () => {
+      const { client, factory } = createClient();
+      const worker = await loadPrepared(client, factory);
+      const errorListeners = worker.listenerCount('error');
+      const first = client.analyze(analysisRequest(), new AbortController().signal);
+      const request = latestAnalysisPost(worker).message as IAnalysisWorkerRequest;
+      worker.emitMessage({
+         type: 'complete',
+         requestId: request.requestId,
+         snapshot: {
+            ...SNAPSHOT,
+            general: [
+               { id: 'probe.result', checkId: 'probe', code: 'probe', message: [], locations: [] },
+            ],
+         },
+         packedLocations: [{ ordinal: 0, source: 'colorNote', rows: new Float64Array(5) }],
+      });
+
+      await expect(first).rejects.toThrow('Invalid packed analysis locations.');
+      expect(worker.terminated).toBe(false);
+      expectRequestListenersCleared(worker, errorListeners);
+
+      const second = client.analyze(analysisRequest(), new AbortController().signal);
+      const next = latestAnalysisPost(worker).message as IAnalysisWorkerRequest;
+      completeAnalysis(worker, next.requestId);
+      await expect(second).resolves.toBe(SNAPSHOT);
+   });
+
    it('keeps the loaded worker alive for a matching analysis request', async () => {
-      const factory = new FakeWorkerFactory();
-      const client = new MapWorkerClient(factory.create);
+      const { client, factory } = createClient();
       const worker = await loadPrepared(client, factory);
       expect(worker.terminated).toBe(false);
       expect(factory.calls).toBe(1);
@@ -490,7 +595,7 @@ describe('MapWorkerClient transport lifecycle', () => {
          analysisRequest((value) => progress.push(value)),
          new AbortController().signal,
       );
-      const analyze = analysisPostOfType(worker, 'analyze').message as IAnalysisWorkerRequest;
+      const analyze = postOfType(worker, 'analyze').message as IAnalysisWorkerRequest;
       expect(analyze.run.loadId).toBe('load-1');
       const matchingProgress: IAnalysisProgress = {
          loadId: 'load-1',
@@ -508,23 +613,20 @@ describe('MapWorkerClient transport lifecycle', () => {
          requestId: analyze.requestId,
          progress: matchingProgress,
       });
-      worker.emitMessage({ type: 'complete', requestId: analyze.requestId, snapshot: SNAPSHOT });
+      completeAnalysis(worker, analyze.requestId);
 
       await expect(promise).resolves.toBe(SNAPSHOT);
       expect(progress).toEqual([matchingProgress]);
       expect(worker.terminated).toBe(false);
       expect(factory.calls).toBe(1);
       expect(factory.workers[0]).toBe(worker);
-      expect(worker.listenerCount('message')).toBe(0);
-      expect(worker.listenerCount('error')).toBe(0);
-      expect(worker.listenerCount('messageerror')).toBe(0);
+      expectRequestListenersCleared(worker);
    });
 
    it('terminates a load worker when its absolute deadline expires', async () => {
       vi.useFakeTimers();
       try {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const started = beginLoad(client, factory);
          const rejection = expect(started.promise).rejects.toThrow('Worker timed out.');
 
@@ -532,9 +634,7 @@ describe('MapWorkerClient transport lifecycle', () => {
 
          await rejection;
          expect(started.worker.terminated).toBe(true);
-         expect(started.worker.listenerCount('message')).toBe(0);
-         expect(started.worker.listenerCount('error')).toBe(0);
-         expect(started.worker.listenerCount('messageerror')).toBe(0);
+         expectRequestListenersCleared(started.worker);
       } finally {
          vi.useRealTimers();
       }
@@ -543,8 +643,7 @@ describe('MapWorkerClient transport lifecycle', () => {
    it('terminates and invalidates an analysis worker when its absolute deadline expires', async () => {
       vi.useFakeTimers();
       try {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const worker = await loadPrepared(client, factory);
          const promise = client.analyze(analysisRequest(), new AbortController().signal);
          const rejection = expect(promise).rejects.toThrow('Worker timed out.');
@@ -564,15 +663,9 @@ describe('MapWorkerClient transport lifecycle', () => {
    it('clears load deadlines after success and abort', async () => {
       vi.useFakeTimers();
       try {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const started = beginLoad(client, factory);
-         const load = postOfType(started.worker, 'load').message as IMapWorkerLoadRequest;
-         started.worker.emitMessage({
-            type: 'prepared',
-            requestId: load.requestId,
-            data: PREPARED,
-         });
+         completeLoad(started.worker);
 
          await expect(started.promise).resolves.toBe(PREPARED);
          expect(vi.getTimerCount()).toBe(0);
@@ -591,21 +684,13 @@ describe('MapWorkerClient transport lifecycle', () => {
    it('does not extend a load deadline when progress arrives', async () => {
       vi.useFakeTimers();
       try {
-         const factory = new FakeWorkerFactory();
-         const client = new MapWorkerClient(factory.create);
+         const { client, factory } = createClient();
          const started = beginLoad(client, factory);
          const load = postOfType(started.worker, 'load').message as IMapWorkerLoadRequest;
          const rejection = expect(started.promise).rejects.toThrow('Worker timed out.');
 
          await vi.advanceTimersByTimeAsync(60_000);
-         started.worker.emitMessage({
-            type: 'progress',
-            requestId: load.requestId,
-            completed: 1,
-            total: 2,
-            percentage: 50,
-            status: 'Parsing',
-         });
+         started.worker.emitMessage(loadProgressMessage(load.requestId));
          await vi.advanceTimersByTimeAsync(60_000);
 
          await rejection;

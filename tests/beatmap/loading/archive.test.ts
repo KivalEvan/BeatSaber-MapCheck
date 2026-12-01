@@ -100,33 +100,18 @@ function renameCentralEntry(data: Uint8Array, from: string, to: string): void {
    data.set(toBytes, entry.centralOffset + 46);
 }
 
-function dataDescriptorArchive(name: string, data: Uint8Array): Uint8Array {
+function dataDescriptorArchive(
+   name: string,
+   data: Uint8Array,
+   compression: 'stored' | 'deflated' = 'stored',
+): Uint8Array {
    const chunks: Uint8Array[] = [];
    const zip = new Zip((error, chunk) => {
       if (error) throw error;
       if (chunk) chunks.push(chunk);
    });
-   const file = new ZipPassThrough(name);
-   zip.add(file);
-   file.push(data, true);
-   zip.end();
-
-   const output = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
-   let offset = 0;
-   for (const chunk of chunks) {
-      output.set(chunk, offset);
-      offset += chunk.byteLength;
-   }
-   return output;
-}
-
-function compressedDataDescriptorArchive(name: string, data: Uint8Array): Uint8Array {
-   const chunks: Uint8Array[] = [];
-   const zip = new Zip((error, chunk) => {
-      if (error) throw error;
-      if (chunk) chunks.push(chunk);
-   });
-   const file = new ZipDeflate(name, { level: 9 });
+   const file =
+      compression === 'deflated' ? new ZipDeflate(name, { level: 9 }) : new ZipPassThrough(name);
    zip.add(file);
    file.push(data, true);
    zip.end();
@@ -243,19 +228,55 @@ describe('loadArchive', () => {
       expect(() => JSON.parse(text!)).toThrow();
    });
 
-   it('rejects semantic JSON that exceeds the per-file value limit', () => {
-      withJsonStructureLimits({ file: 3, total: 10, nesting: 10 }, () => {
-         const archive = loadArchive(
-            toArrayBuffer(zipEntries([['values.dat', strToU8('[0,1,2]')]])),
-            { safetyChecks: true },
-         );
-         archive.extract([{ path: 'values.dat', kind: 'json' }]);
+   it.each([
+      ['stored', (name, data) => zipEntries([[name, data]])],
+      ['deflated', (name, data) => zipSync({ [name]: data }, { level: 6 })],
+      ['stored with descriptor', dataDescriptorArchive],
+      ['deflated with descriptor', (name, data) => dataDescriptorArchive(name, data, 'deflated')],
+   ] satisfies [string, (name: string, data: Uint8Array) => Uint8Array][])(
+      'keeps valid %s JSON and scans values only when requested',
+      (_format, makeArchive) => {
+         const path = 'custom.dat';
+         withJsonStructureLimits({ file: 4, total: 10, nesting: 10 }, () => {
+            for (const length of [3, 4]) {
+               const text = JSON.stringify(Array.from({ length }, (_, index) => index));
+               const bytes = makeArchive(path, strToU8(text));
+               for (const safetyChecks of [false, true]) {
+                  const archive = loadArchive(toArrayBuffer(bytes), { safetyChecks });
+                  archive.extract([{ path, kind: 'json' }]);
+                  const read = () => archive.file(path)?.text();
+                  if (safetyChecks && length === 4)
+                     expect(read).toThrow('JSON/DAT file exceeds the 4 value limit.');
+                  else expect(read()).toBe(text);
+               }
+            }
+         });
+      },
+   );
 
-         expect(() => archive.file('values.dat')?.text()).toThrow(
-            'JSON/DAT file exceeds the 3 value limit.',
-         );
-      });
-   });
+   it.each(['["a",0]', '{"n":2,"text":"é"}'])(
+      'detects a stored payload checksum error when safety checks are enabled (%s)',
+      (text) => {
+         const path = 'custom.dat';
+         const bytes = zipEntries([[path, strToU8(text)]]);
+         const { localOffset } = locateCentralEntry(bytes, path);
+         const dataOffset =
+            localOffset +
+            30 +
+            readUint16(bytes, localOffset + 26) +
+            readUint16(bytes, localOffset + 28);
+         const digit = text.search(/[02]/);
+         const original = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
+         expect(original.file(path)?.text()).toBe(text);
+         bytes[dataOffset + digit] ^= 1;
+         const changed = text.slice(0, digit) + (Number(text[digit]) + 1) + text.slice(digit + 1);
+
+         const strict = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
+         expect(() => strict.file(path)).toThrow('Archive contains invalid file metadata.');
+         const permissive = loadArchive(toArrayBuffer(bytes), { safetyChecks: false });
+         expect(permissive.file(path)?.text()).toBe(changed);
+      },
+   );
 
    it('counts each semantic JSON path once across repeated text access', () => {
       withJsonStructureLimits({ file: 10, total: 7, nesting: 10 }, () => {
@@ -378,7 +399,7 @@ describe('loadArchive', () => {
 
    it('stops actual data-descriptor expansion when declared size is forged smaller', () => {
       const name = 'song.ogg';
-      const archive = compressedDataDescriptorArchive(name, new Uint8Array(MEBIBYTE));
+      const archive = dataDescriptorArchive(name, new Uint8Array(MEBIBYTE), 'deflated');
       patchCentralMetadata(archive, name, { originalSize: 1 });
       const loaded = loadArchive(toArrayBuffer(archive));
 

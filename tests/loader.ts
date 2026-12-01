@@ -1,3 +1,4 @@
+import { getAndCompareTimeResult } from './utils';
 import {
    CharacteristicName,
    DifficultyName,
@@ -102,6 +103,11 @@ export interface ICheckTestInput {
    readonly mapDuration: number | null;
    readonly beatmap: IBeatmapContainer;
    readonly info: typeof cachedInfo;
+}
+
+export function expectTestTrackLocations(checkId: Parameters<typeof getInput>[0]): void {
+   const [input, expected] = getInput(checkId);
+   getAndCompareTimeResult(0, runCheck(checkId, input), expected);
 }
 
 export function getInput(

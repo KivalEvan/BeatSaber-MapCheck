@@ -12,6 +12,11 @@ import comparePanelStyles from './ComparePanel.module.scss';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import panelStatusStyles from '../../components/PanelStatus.module.scss';
 
+const compactButtonClass = `${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`;
+const toolbarActionClass = `${compactButtonClass} ${comparePanelStyles['compare__toolbar-action']}`;
+const noticeClass = `${comparePanelStyles.compare__notice} ${panelStatusStyles['panel-status']}`;
+const errorClass = `${noticeClass} ${panelStatusStyles['panel-status--error']}`;
+
 type ComparisonState =
    | { readonly kind: 'idle' | 'running' }
    | { readonly kind: 'error'; readonly message: string }
@@ -44,7 +49,9 @@ function CompareSource(props: {
    return (
       <section class={comparePanelStyles.compare__source} aria-labelledby={headingId}>
          <div class={comparePanelStyles['compare__source-heading']}>
-            <h3 id={headingId}>{side}</h3>
+            <h3 class={panelStyles['panel-heading']} id={headingId}>
+               {side}
+            </h3>
             <span class={comparePanelStyles['compare__map-name']} title={props.title}>
                {props.title ?? (baseline ? undefined : 'No map selected')}
             </span>
@@ -243,19 +250,15 @@ export function ComparePanel() {
          // Load failures are published by the coordinator.
       }
    };
-   const readyResult = () => {
-      const state = comparison();
-      return state.kind === 'ready' ? state : null;
-   };
-   const comparisonError = () => {
-      const state = comparison();
-      return state.kind === 'error' ? state.message : null;
-   };
    const uploadError = () => {
       const session = uploadSession();
       return session.kind === 'error' ? session.error.message : null;
    };
 
+   const uploadAction = () => {
+      const kind = uploadSession().kind;
+      return kind === 'loading' || kind === 'ready' ? kind : undefined;
+   };
    const clearComparisonFile = () => {
       clearUpload();
       uploadInput?.focus();
@@ -265,15 +268,14 @@ export function ComparePanel() {
          class={`${panelStyles['panel-content']} ${comparePanelStyles.compare}`}
          aria-labelledby="compare-heading"
       >
-         <h2 id="compare-heading">Gameplay diff</h2>
+         <h2 class={panelStyles['panel-heading']} id="compare-heading">
+            Gameplay diff
+         </h2>
          <Show
             when={baselineSession()}
             fallback={
                <Show when={app.session().kind === 'idle' || app.session().kind === 'error'}>
-                  <p
-                     class={`${comparePanelStyles.compare__notice} ${panelStatusStyles['panel-status']}`}
-                     role="status"
-                  >
+                  <p class={noticeClass} role="status">
                      Load a map to compare.
                   </p>
                </Show>
@@ -309,11 +311,8 @@ export function ComparePanel() {
                            event.currentTarget.value = '';
                         }}
                      />
-                     <label
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${comparePanelStyles['compare__toolbar-action']}`}
-                        for="compare-file"
-                     >
-                        {uploadSession().kind === 'ready' ? 'Replace map' : 'Choose map'}
+                     <label class={toolbarActionClass} for="compare-file">
+                        {uploadAction() === 'ready' ? 'Replace map' : 'Choose map'}
                      </label>
                   </div>
                   <Show when={filename()}>
@@ -325,33 +324,25 @@ export function ComparePanel() {
                         {filename()}
                      </span>
                   </Show>
-                  <Show when={uploadSession().kind === 'loading'}>
+                  <Show when={uploadAction() === 'loading'}>
                      <span role="status">Loading…</span>
-                     <button
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${comparePanelStyles['compare__toolbar-action']}`}
-                        type="button"
-                        onClick={clearComparisonFile}
-                     >
-                        Cancel upload
-                     </button>
                   </Show>
-                  <Show when={uploadSession().kind === 'ready'}>
-                     <button
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']} ${comparePanelStyles['compare__toolbar-action']}`}
-                        type="button"
-                        aria-label="Remove comparison map"
-                        onClick={clearComparisonFile}
-                     >
-                        Remove
-                     </button>
+                  <Show when={uploadAction()} keyed>
+                     {(action) => (
+                        <button
+                           class={toolbarActionClass}
+                           type="button"
+                           aria-label={action === 'ready' ? 'Remove comparison map' : undefined}
+                           onClick={clearComparisonFile}
+                        >
+                           {action === 'loading' ? 'Cancel upload' : 'Remove'}
+                        </button>
+                     )}
                   </Show>
                </Show>
             </div>
             <Show when={uploadError() && source() === 'upload'}>
-               <p
-                  class={`${comparePanelStyles.compare__notice} ${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
-                  role="alert"
-               >
+               <p class={errorClass} role="alert">
                   {uploadError()} Choose another file.
                </p>
             </Show>
@@ -376,31 +367,29 @@ export function ComparePanel() {
                   Comparing…
                </p>
             </Show>
-            <Show when={comparisonError()}>
-               {(message) => (
-                  <div
-                     class={`${comparePanelStyles.compare__notice} ${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
-                     role="alert"
-                  >
-                     <p>{message()}</p>
-                     <button
-                        class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`}
-                        type="button"
-                        onClick={() => void compare()}
-                     >
-                        Retry comparison
-                     </button>
-                  </div>
-               )}
-            </Show>
-            <Show when={readyResult()} keyed>
-               {(result) => (
-                  <CompareResults
-                     result={result.result}
-                     beforeLabel={result.beforeLabel}
-                     afterLabel={result.afterLabel}
-                  />
-               )}
+            <Show when={comparison()} keyed>
+               {(state) => {
+                  switch (state.kind) {
+                     case 'error':
+                        return (
+                           <div class={errorClass} role="alert">
+                              <p>{state.message}</p>
+                              <button
+                                 class={compactButtonClass}
+                                 type="button"
+                                 onClick={() => void compare()}
+                              >
+                                 Retry comparison
+                              </button>
+                           </div>
+                        );
+                     case 'ready':
+                        return <CompareResults {...state} />;
+                     case 'idle':
+                     case 'running':
+                        return undefined;
+                  }
+               }}
             </Show>
          </Show>
       </section>

@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 function locations(
@@ -16,13 +16,7 @@ function locations(
       difficulty: 'Expert',
       customData: mappingExtensions ? { _requirements: ['Mapping Extensions'] } : {},
    });
-   const beatmap = createBeatmapContainer({
-      info,
-      infoBeatmap,
-      beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-      jsonDifficulty,
-      version: 3,
-   });
+   const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
    return runCheck(checkId, { info, beatmap, audioDuration: null, mapDuration: null }).flatMap(
       ({ locations }) => locations ?? [],
    );

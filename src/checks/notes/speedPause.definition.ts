@@ -9,7 +9,6 @@ export interface ISpeedPauseParams extends IJsonObject {
 
 export const speedPauseDefinition = defineCheckWithToggle<ISpeedPauseParams>({
    id: 'speedPause',
-   version: 1,
    category: 'note',
    title: 'Speed Pause',
    description: 'Look for stream/burst containing timing gap causing sudden change of pace.',

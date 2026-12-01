@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 it.each([0, 1] as const)(
@@ -33,13 +33,7 @@ it.each([0, 1] as const)(
                   colorNotes: [4, 8].map((b) => ({ b, x: lane, y: 1, d: direction, c: color })),
                   bombNotes: bombs,
                };
-               const beatmap = createBeatmapContainer({
-                  info,
-                  infoBeatmap,
-                  jsonDifficulty,
-                  version: 3,
-                  beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-               });
+               const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
                const results = runCheck('parity', {
                   beatmap,
                   info,
@@ -99,13 +93,7 @@ it.each([0, 1] as const)(
                   colorNotes,
                   bombNotes: [{ b, x: bombLane, y }],
                };
-               const beatmap = createBeatmapContainer({
-                  info,
-                  infoBeatmap,
-                  jsonDifficulty,
-                  version: 3,
-                  beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-               });
+               const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
                const locations = runCheck('parity', {
                   beatmap,
                   info,

@@ -9,7 +9,6 @@ export interface ISlowSliderParams extends IJsonObject {
 
 export const slowSliderDefinition = defineCheckWithToggle<ISlowSliderParams>({
    id: 'slowSlider',
-   version: 1,
    category: 'note',
    title: 'Slow Slider',
    description: 'Find sliders that require a slow swing.',

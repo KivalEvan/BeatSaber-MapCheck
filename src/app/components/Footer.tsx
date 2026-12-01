@@ -3,7 +3,13 @@ import { author, version } from '../../../package.json';
 import footerStyles from './Footer.module.scss';
 import buttonsStyles from './Buttons.module.scss';
 
-const imagePath = (name: string) => `${import.meta.env.BASE_URL}img/${name}`;
+const projectRepository = 'https://github.com/KivalEvan/BeatSaber-MapCheck';
+const projectLinks = [
+   { label: 'Source', href: projectRepository },
+   { label: 'Report', href: projectRepository + '/issues' },
+   { label: 'Wiki', href: projectRepository + '/wiki' },
+   { label: 'Utility', href: 'https://kivalevan.github.io/BeatSaber-MappingUtility/' },
+];
 
 export function Footer() {
    return (
@@ -21,7 +27,7 @@ export function Footer() {
                >
                   <img
                      class={footerStyles['footer__support-image']}
-                     src={imagePath('kofi.png')}
+                     src={`${import.meta.env.BASE_URL}img/kofi.png`}
                      width="20"
                      height="20"
                      alt=""
@@ -31,7 +37,7 @@ export function Footer() {
                </a>
                <a
                   class={footerStyles['footer__version']}
-                  href="https://github.com/KivalEvan/BeatSaber-MapCheck/blob/main/CHANGELOG.md"
+                  href={projectRepository + '/blob/main/CHANGELOG.md'}
                   aria-label={`Version ${version} changelog`}
                >
                   v{version}
@@ -39,42 +45,14 @@ export function Footer() {
             </div>
             <nav class={footerStyles['footer__links']} aria-label="Project links">
                <div class={footerStyles['footer__link-strip']}>
-                  <a
-                     class={footerStyles['footer__resource']}
-                     href="https://github.com/KivalEvan/BeatSaber-MapCheck"
-                  >
-                     <span class={footerStyles['footer__resource-face']}>
-                        Source
-                        <Icon name="open-in-new" class={footerStyles['footer__resource-icon']} />
-                     </span>
-                  </a>
-                  <a
-                     class={footerStyles['footer__resource']}
-                     href="https://github.com/KivalEvan/BeatSaber-MapCheck/issues"
-                  >
-                     <span class={footerStyles['footer__resource-face']}>
-                        Report
-                        <Icon name="open-in-new" class={footerStyles['footer__resource-icon']} />
-                     </span>
-                  </a>
-                  <a
-                     class={footerStyles['footer__resource']}
-                     href="https://github.com/KivalEvan/BeatSaber-MapCheck/wiki"
-                  >
-                     <span class={footerStyles['footer__resource-face']}>
-                        Wiki
-                        <Icon name="open-in-new" class={footerStyles['footer__resource-icon']} />
-                     </span>
-                  </a>
-                  <a
-                     class={footerStyles['footer__resource']}
-                     href="https://kivalevan.github.io/BeatSaber-MappingUtility/"
-                  >
-                     <span class={footerStyles['footer__resource-face']}>
-                        Utility
-                        <Icon name="open-in-new" class={footerStyles['footer__resource-icon']} />
-                     </span>
-                  </a>
+                  {projectLinks.map(({ label, href }) => (
+                     <a class={footerStyles['footer__resource']} href={href}>
+                        <span class={footerStyles['footer__resource-face']}>
+                           {label}
+                           <Icon name="open-in-new" class={footerStyles['footer__resource-icon']} />
+                        </span>
+                     </a>
+                  ))}
                </div>
             </nav>
          </div>

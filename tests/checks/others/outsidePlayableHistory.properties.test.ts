@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 it.each([
@@ -28,13 +28,7 @@ it.each([
       difficulty: 'Expert',
       njs: 10,
    });
-   const beatmap = createBeatmapContainer({
-      info,
-      infoBeatmap,
-      beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-      jsonDifficulty,
-      version: 3,
-   });
+   const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
    const input = { info, beatmap, audioDuration: duration, mapDuration: duration };
    const sources = [
       'colorNote',
@@ -58,5 +52,7 @@ it.each([
       runCheck('outsidePlayable', input).map(({ code, locations }) => ({ code, locations })),
    ).toEqual(expected);
    const noAudio = runCheck('outsidePlayable', { ...input, audioDuration: null });
-   expect(noAudio.some(({ code }) => code.endsWith('-after-end'))).toBe(false);
+   expect(noAudio.map(({ code, locations }) => ({ code, locations }))).toEqual(
+      expected.slice(0, sources.length),
+   );
 });

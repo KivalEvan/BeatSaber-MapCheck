@@ -1,16 +1,19 @@
-import { For } from 'solid-js';
 import {
    EventBoxRows,
    EventRows,
    StatsColumnHeadings,
-   StatsRow,
+   StatsMatrix,
    StatsTable,
-   Value,
 } from './StatsTableRows.tsx';
 import statsPanelStyles from './StatsPanel.module.scss';
 
 const boxCounts = ['Group', 'Box', 'Base'];
-const boxTypes = ['Total', 'Color', 'Rotate', 'Translate', 'FX'];
+const boxRows = ['Total', 'Color', 'Rotate', 'Translate', 'FX'].map((label) => ({
+   label,
+   cells: boxCounts.map((count) => ({
+      id: `stats__table-ebg-${count.toLowerCase()}-${label.toLowerCase()}`,
+   })),
+}));
 
 export function StatsEventsColumn() {
    return (
@@ -24,22 +27,7 @@ export function StatsEventsColumn() {
             </tbody>
          </StatsTable>
          <StatsTable caption="Event Box Groups">
-            <tbody>
-               <StatsColumnHeadings labels={boxCounts} hiddenLabel="Event type" />
-               <For each={boxTypes}>
-                  {(eventType) => (
-                     <StatsRow label={eventType}>
-                        <For each={boxCounts}>
-                           {(count) => (
-                              <Value
-                                 id={`stats__table-ebg-${count.toLowerCase()}-${eventType.toLowerCase()}`}
-                              />
-                           )}
-                        </For>
-                     </StatsRow>
-                  )}
-               </For>
-            </tbody>
+            <StatsMatrix columns={boxCounts} hiddenLabel="Event type" rows={boxRows} />
          </StatsTable>
          <StatsTable caption="Event Box Groups by ID" variant="event-groups">
             <thead>

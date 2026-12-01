@@ -30,7 +30,8 @@ footer:where(.footer) {
 
    &__author,
    &__resource,
-   &__version {
+   &__version,
+   footer:where(.footer) &__support {
       display: inline-flex;
       align-items: center;
       text-decoration: none;
@@ -59,13 +60,9 @@ footer:where(.footer) {
 
    &__support {
       footer:where(.footer) & {
-         display: inline-flex;
-         align-items: center;
          justify-content: center;
          gap: 0.35rem;
-         white-space: nowrap;
          text-transform: none;
-         text-decoration: none;
 
          &:focus-visible {
             outline-offset: -4px;
@@ -144,7 +141,6 @@ footer:where(.footer) {
       }
 
       &:focus-visible {
-         outline-color: var(--shell-focus);
          outline-offset: 2px;
       }
    }

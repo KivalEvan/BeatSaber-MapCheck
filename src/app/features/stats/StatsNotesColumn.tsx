@@ -5,10 +5,10 @@ import {
    DistributionShare,
    DistributionTable,
    StatsColumnHeadings,
+   StatsMatrix,
    StatsRow,
    StatsTable,
-   StatsValueRow,
-   Value,
+   StatsValueRows,
 } from './StatsTableRows.tsx';
 import { useStatsModel } from './statsModel.ts';
 
@@ -29,6 +29,33 @@ const extensions = [
    { label: 'Mapping Extensions', key: 'mapping', obstacle: 'obstacleMapping', suffix: 'me' },
 ] as const;
 
+const noteColumns = ['Note', 'Arc', 'Chain', 'Bomb'];
+
+const cellsByKind = (suffix: string, colored = false) =>
+   noteColumns.map((kind) => ({
+      id: `stats__table-nc${kind === 'Note' ? '' : '-' + kind.toLowerCase()}-${suffix}`,
+      children: colored && kind === 'Bomb' ? '0' : undefined,
+   }));
+
+const noteTotal = {
+   label: 'Total',
+   cells: [
+      { id: 'stats__table-nc-total' },
+      { id: 'stats__table-nc-arc' },
+      { id: 'stats__table-nc-chain' },
+      { id: 'stats__table-nc-bomb' },
+   ],
+} as const;
+
+const noteColorRows = ['Red', 'Blue'].map((label) => {
+   const color = label.toLowerCase();
+   return {
+      label,
+      class: statsPanelStyles[`stats__note-row--${color}`],
+      cells: cellsByKind(color, true),
+   };
+});
+
 const round = (value: number, decimals = 0) => {
    const factor = 10 ** decimals;
    return Math.round(value * factor) / factor;
@@ -45,6 +72,35 @@ export function StatsNotesColumn() {
    };
    const hasExtension = (key: 'chroma' | 'noodle' | 'mapping') =>
       model().current?.beatmap?.statsExtensions[key] ?? false;
+   const metrics = noteMetrics.map((field) => ({
+      label: field.label,
+      id: `stats__table-ni-${field.id}`,
+      get class() {
+         return field.sliderSpeed ? (hasSliderSpeed() ? '' : 'hidden') : undefined;
+      },
+   }));
+   const noteRows = [
+      noteTotal,
+      ...noteColorRows,
+      ...extensions.map((extension) => ({
+         label: extension.label,
+         get class() {
+            return hasExtension(extension.key) ? '' : 'hidden';
+         },
+         cells: cellsByKind(extension.suffix),
+      })),
+   ];
+   const obstacleRows = [
+      { label: 'Total', id: 'stats__table-obstacles-total' },
+      { label: 'Interactive', id: 'stats__table-obstacles-interactive' },
+      ...extensions.map((extension) => ({
+         label: extension.label,
+         id: `stats__table-obstacles-${extension.suffix}`,
+         get class() {
+            return model().current?.beatmap?.statsExtensions[extension.obstacle] ? '' : 'hidden';
+         },
+      })),
+   ] as const;
    const [placement, setPlacement] = createSignal<Record<string, boolean>>({
       ...noteFilters,
       bomb: true,
@@ -129,57 +185,11 @@ export function StatsNotesColumn() {
       <div class={`${statsPanelStyles.stats__column} ${statsPanelStyles['stats__column--notes']}`}>
          <StatsTable caption="Note Information">
             <tbody>
-               <For each={noteMetrics}>
-                  {(field) => (
-                     <StatsValueRow
-                        label={field.label}
-                        labelSpan={2}
-                        id={`stats__table-ni-${field.id}`}
-                        class={field.sliderSpeed ? (hasSliderSpeed() ? '' : 'hidden') : undefined}
-                     />
-                  )}
-               </For>
+               <StatsValueRows rows={metrics} labelSpan={2} />
             </tbody>
          </StatsTable>
          <StatsTable caption="Note Count">
-            <tbody>
-               <StatsColumnHeadings labels={['Note', 'Arc', 'Chain', 'Bomb']} hiddenLabel="Color" />
-               <StatsRow label="Total">
-                  <Value id="stats__table-nc-total" />
-                  <Value id="stats__table-nc-arc" />
-                  <Value id="stats__table-nc-chain" />
-                  <Value id="stats__table-nc-bomb" />
-               </StatsRow>
-               <For each={['Red', 'Blue']}>
-                  {(label) => {
-                     const color = label.toLowerCase();
-                     return (
-                        <StatsRow
-                           label={label}
-                           class={statsPanelStyles[`stats__note-row--${color}`]}
-                        >
-                           <Value id={`stats__table-nc-${color}`} />
-                           <Value id={`stats__table-nc-arc-${color}`} />
-                           <Value id={`stats__table-nc-chain-${color}`} />
-                           <Value id={`stats__table-nc-bomb-${color}`}>0</Value>
-                        </StatsRow>
-                     );
-                  }}
-               </For>
-               <For each={extensions}>
-                  {(extension) => (
-                     <StatsRow
-                        label={extension.label}
-                        class={hasExtension(extension.key) ? '' : 'hidden'}
-                     >
-                        <Value id={`stats__table-nc-${extension.suffix}`} />
-                        <Value id={`stats__table-nc-arc-${extension.suffix}`} />
-                        <Value id={`stats__table-nc-chain-${extension.suffix}`} />
-                        <Value id={`stats__table-nc-bomb-${extension.suffix}`} />
-                     </StatsRow>
-                  )}
-               </For>
-            </tbody>
+            <StatsMatrix columns={noteColumns} hiddenLabel="Color" rows={noteRows} />
          </StatsTable>
          <DistributionTable
             kind="placement"
@@ -242,26 +252,7 @@ export function StatsNotesColumn() {
          </DistributionTable>
          <StatsTable caption="Obstacles">
             <tbody>
-               <StatsValueRow label="Total" labelSpan={2} id="stats__table-obstacles-total" />
-               <StatsValueRow
-                  label="Interactive"
-                  labelSpan={2}
-                  id="stats__table-obstacles-interactive"
-               />
-               <For each={extensions}>
-                  {(extension) => (
-                     <StatsValueRow
-                        label={extension.label}
-                        labelSpan={2}
-                        id={`stats__table-obstacles-${extension.suffix}`}
-                        class={
-                           model().current?.beatmap?.statsExtensions[extension.obstacle]
-                              ? ''
-                              : 'hidden'
-                        }
-                     />
-                  )}
-               </For>
+               <StatsValueRows rows={obstacleRows} labelSpan={2} />
             </tbody>
          </StatsTable>
       </div>

@@ -1,10 +1,9 @@
-import { For } from 'solid-js';
 import {
-   StatsColumnHeadings,
    StatsHeading,
-   StatsRow,
+   StatsMatrix,
    StatsTable,
    StatsValueRow,
+   StatsValueRows,
    Value,
 } from './StatsTableRows.tsx';
 import statsPanelStyles from './StatsPanel.module.scss';
@@ -15,6 +14,20 @@ const swingMetrics = [
    { label: 'Median', id: 'median' },
    { label: 'Peak', id: 'peak' },
    { label: 'Total', id: 'total' },
+];
+
+const swingRows = swingMetrics.map((metric) => ({
+   label: metric.label,
+   cells: swingColumns.map((hand) => ({
+      id: `stats__table-sps-${metric.id}-${hand.toLowerCase()}`,
+   })),
+}));
+
+const jumpRows = [
+   { label: 'Spawn Distance Modifier', id: 'stats__table-settings-sdm' },
+   { label: 'Half Jump Duration', id: 'stats__table-settings-hjd' },
+   { label: 'Jump Distance', id: 'stats__table-settings-jd' },
+   { label: 'Reaction Time', id: 'stats__table-settings-rt' },
 ];
 
 export function StatsOverviewColumn() {
@@ -39,30 +52,7 @@ export function StatsOverviewColumn() {
                <StatsValueRow label="Min" id="stats__table-settings-njs-min" />
                <StatsValueRow label="Max" id="stats__table-settings-njs-max" />
                <StatsValueRow label="Events" id="stats__table-settings-njs-count" />
-               <StatsValueRow
-                  label="Spawn Distance Modifier"
-                  id="stats__table-settings-sdm"
-                  labelSpan={2}
-                  colSpan={2}
-               />
-               <StatsValueRow
-                  label="Half Jump Duration"
-                  id="stats__table-settings-hjd"
-                  labelSpan={2}
-                  colSpan={2}
-               />
-               <StatsValueRow
-                  label="Jump Distance"
-                  id="stats__table-settings-jd"
-                  labelSpan={2}
-                  colSpan={2}
-               />
-               <StatsValueRow
-                  label="Reaction Time"
-                  id="stats__table-settings-rt"
-                  labelSpan={2}
-                  colSpan={2}
-               />
+               <StatsValueRows rows={jumpRows} labelSpan={2} colSpan={2} />
             </tbody>
          </StatsTable>
          <StatsTable caption="Notes per Second (NPS)">
@@ -81,20 +71,7 @@ export function StatsOverviewColumn() {
             </tbody>
          </StatsTable>
          <StatsTable caption="Swings per Second (SPS)" variant="sps">
-            <tbody>
-               <StatsColumnHeadings labels={swingColumns} hiddenLabel="Metric" />
-               <For each={swingMetrics}>
-                  {(metric) => (
-                     <StatsRow label={metric.label}>
-                        <For each={swingColumns}>
-                           {(hand) => (
-                              <Value id={`stats__table-sps-${metric.id}-${hand.toLowerCase()}`} />
-                           )}
-                        </For>
-                     </StatsRow>
-                  )}
-               </For>
-            </tbody>
+            <StatsMatrix columns={swingColumns} hiddenLabel="Metric" rows={swingRows} />
          </StatsTable>
       </div>
    );

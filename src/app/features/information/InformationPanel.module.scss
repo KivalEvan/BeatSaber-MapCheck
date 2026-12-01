@@ -23,15 +23,20 @@
       }
    }
 
+   &__label,
+   &__value-label,
+   &__table-header {
+      color: var(--shell-text-muted);
+      font-weight: 650;
+      text-transform: uppercase;
+   }
+
    &__label {
       display: block;
       margin-bottom: 0;
-      color: var(--shell-text-muted);
       font-size: var(--type-compact);
-      font-weight: 650;
       letter-spacing: 0.05em;
       text-align: right;
-      text-transform: uppercase;
    }
 
    &__value {
@@ -52,14 +57,12 @@
    }
 
    &__value-label {
-      color: var(--shell-text-muted);
       font-size: var(--type-caption);
-      font-weight: 650;
-      text-transform: uppercase;
+   }
 
-      &::after {
-         content: ':';
-      }
+   &__value-label::after,
+   &__table-header-label::after {
+      content: ':';
    }
 
    &__section-title {
@@ -144,28 +147,23 @@
          border-bottom: 0;
       }
 
+      &-header,
+      &-element {
+         padding: 0.65rem 0.75rem;
+         vertical-align: top;
+      }
+
       &-header {
          width: 1%;
          min-width: 10rem;
-         padding: 0.65rem 0.75rem;
-         color: var(--shell-text-muted);
          font-size: var(--type-caption);
-         font-weight: 650;
          text-align: right;
-         text-transform: uppercase;
-         vertical-align: top;
          white-space: nowrap;
       }
 
-      &-header-label::after {
-         content: ':';
-      }
-
       &-element {
-         padding: 0.65rem 0.75rem;
          overflow-wrap: anywhere;
          word-break: normal;
-         vertical-align: top;
       }
 
       &-content {

@@ -55,7 +55,7 @@ export function BeatmapLoadingSection() {
             type="checkbox"
             checked={app.settings.dataError}
             disabled={!app.settings.dataCheck}
-            label="Data error"
+            label="Stop on data errors"
             onChange={toggle('dataError')}
          />
          <p class={settingsPanelStyles['settings__hint']}>

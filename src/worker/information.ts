@@ -52,12 +52,6 @@ interface IEditor {
    readonly version?: string;
 }
 
-interface IInformationBookmark {
-   readonly time: number;
-   readonly name: string;
-   readonly color: unknown;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -102,10 +96,13 @@ function colorHex(color: unknown): string | null {
    return `#${values.map(colorComponentHex).join('')}${colorComponentHex(alpha)}`;
 }
 
-function namedColors(source: object, names: Readonly<Record<string, string>>): IColorValues {
+function namedColors(
+   source: object | undefined,
+   names: Readonly<Record<string, string>>,
+): IColorValues {
    const values: string[] = [];
    const colors: string[] = [];
-   for (const [key, color] of Object.entries(source)) {
+   for (const [key, color] of Object.entries(source ?? {})) {
       const hex = colorHex(color);
       if (hex && names[key]) {
          values.push(`${hex} -- ${names[key]}`);
@@ -205,12 +202,10 @@ export function createInformationSummary(prepared: IPreparedMap): IInformationSu
          summaryField('level-author', 'Level author', author),
          summaryField('environment', 'Environment', environmentNames),
          summaryField('editor', 'Editor', editorName ?? ''),
-      ]
-         .map((field) => ({
-            ...field,
-            values: field.values.filter((value) => value.value.trim() !== ''),
-         }))
-         .filter((field) => field.values.length > 0),
+      ].flatMap((field) => {
+         const values = field.values.filter((value) => value.value.trim() !== '');
+         return values.length ? [{ ...field, values }] : [];
+      }),
    };
 }
 
@@ -235,6 +230,13 @@ export function createInformationRows(
 
 const paginated = { paginate: true };
 
+const customTextRows = [
+   ['requirements', 'Requirements'],
+   ['suggestions', 'Suggestions'],
+   ['information', 'Information'],
+   ['warnings', 'Warnings'],
+] as const;
+
 function informationRow(
    name: string,
    label: string,
@@ -242,6 +244,12 @@ function informationRow(
    options?: Pick<IInformationRow, 'colors' | 'paginate'>,
 ): IInformationRow {
    return { id: `info__${name}`, label, values, ...options };
+}
+
+function pointDescription(name: unknown, points: unknown): string[] {
+   return typeof name === 'string' && Array.isArray(points)
+      ? [`${name} -- ${points.length} point(s)`]
+      : [];
 }
 
 function createSelectedInformationRows(
@@ -252,16 +260,18 @@ function createSelectedInformationRows(
    const custom = selected.info.customData;
    const difficulty = selected.data.difficulty.customData;
    const time = selected.timeProcessor;
+   const formatTiming = (adjustedBeat: number, beat: number): string =>
+      `${round(adjustedBeat, request.rounding)} | ${secToMmss(time.toRealTime(beat))}`;
    let lastBeat: number | undefined;
    let lastTime = '';
    const formatBeat = (beat: number): string => {
       if (beat !== lastBeat || lastBeat === undefined) {
-         lastTime = `${round(time.adjustTime(beat), request.rounding)} | ${secToMmss(time.toRealTime(beat))}`;
+         lastTime = formatTiming(time.adjustTime(beat), beat);
          lastBeat = beat;
       }
       return lastTime;
    };
-   const bookmarks: readonly IInformationBookmark[] = difficulty.bookmarks
+   const bookmarks = difficulty.bookmarks
       ? difficulty.bookmarks.map((bookmark) => ({
            time: bookmark.b,
            name: bookmark.n,
@@ -273,8 +283,7 @@ function createSelectedInformationRows(
            color: bookmark._color,
         }));
    const changes = time.change.map(
-      (change) =>
-         `${round(change.newTime, request.rounding)} | ${secToMmss(time.toRealTime(change.time))} -- ${change.BPM}`,
+      (change) => `${formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
    );
    const eventValues: string[] = [];
    const modernEvents = Array.isArray(difficulty.customEvents);
@@ -306,33 +315,25 @@ function createSelectedInformationRows(
       const lookupMethod = modernEnvironments ? entry.lookupMethod : entry._lookupMethod;
       const track = modernEnvironments ? entry.track : entry._track;
       const suffix = typeof track === 'string' && track ? `(${track})` : '';
-      if (!isRecord(geometry) && (typeof id !== 'string' || !id)) continue;
+      const shape = isRecord(geometry) ? geometry : undefined;
+      if (!shape && (typeof id !== 'string' || !id)) continue;
       const fields = abbreviateFields(
          entry,
          renamer.ChromaEnvironmentAbbreviation,
          environmentFields,
       );
-      if (isRecord(geometry)) {
-         const type = geometry.type ?? geometry._type;
-         environmentValues.push(
-            `Geometry [${fields}]${suffix} -> ${typeof type === 'string' ? type : 'Unknown'}`,
-         );
-      } else {
-         environmentValues.push(
-            `${typeof lookupMethod === 'string' ? lookupMethod : 'Unknown'} [${fields}]${suffix} -> ${id}`,
-         );
-      }
+      const method = shape ? 'Geometry' : lookupMethod;
+      const target = shape ? (shape.type ?? shape._type) : id;
+      environmentValues.push(
+         `${typeof method === 'string' ? method : 'Unknown'} [${fields}]${suffix} -> ${typeof target === 'string' ? target : 'Unknown'}`,
+      );
    }
    const legacyPoints = difficulty._pointDefinitions;
    const modernPoints = difficulty.pointDefinitions;
    const colorScheme = prepared.info.colorSchemes[selected.info.colorSchemeId];
-   const colors = colorScheme
-      ? namedColors(colorScheme, ColorSchemeRename as Record<string, string>)
-      : { values: [], colors: [] };
-   const inheritedCustomColors = customColors(
-      custom,
-      prepared.info.environmentNames.at(selected.info.environmentId),
-   );
+   const colors = namedColors(colorScheme, ColorSchemeRename);
+   const environment = prepared.info.environmentNames.at(selected.info.environmentId);
+   const inheritedCustomColors = customColors(custom, environment);
    const timeSpent = difficulty.time ?? difficulty._time;
    const firstBeat = getFirstInteractiveTime(selected.data);
    const range =
@@ -342,6 +343,17 @@ function createSelectedInformationRows(
               first: time.toRealTime(firstBeat),
               last: time.toRealTime(getLastInteractiveTime(selected.data)),
            };
+   let playTime = 'N/A';
+   if (range) {
+      playTime = `${secToMmss(range.first)} to ${secToMmss(range.last)}`;
+      if (request.duration)
+         playTime += ` -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(request.duration)} ]`;
+   }
+   const points = Array.isArray(legacyPoints)
+      ? legacyPoints.flatMap((point) => pointDescription(point?._name, point?._points))
+      : isRecord(modernPoints)
+        ? Object.entries(modernPoints).flatMap(([name, point]) => pointDescription(name, point))
+        : [];
    return [
       informationRow(
          'version',
@@ -353,21 +365,11 @@ function createSelectedInformationRows(
       informationRow(
          'environmentId',
          'Environment',
-         [prepared.info.environmentNames.at(selected.info.environmentId)].flatMap((environment) =>
-            environment
-               ? [EnvironmentRename[environment as keyof typeof EnvironmentRename] ?? 'Unknown']
-               : [],
-         ),
+         environment
+            ? [EnvironmentRename[environment as keyof typeof EnvironmentRename] ?? 'Unknown']
+            : [],
       ),
-      informationRow(
-         'play-time',
-         'Play Time',
-         range
-            ? [
-                 `${secToMmss(range.first)} to ${secToMmss(range.last)}${request.duration ? ` -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(request.duration)} ]` : ''}`,
-              ]
-            : ['N/A'],
-      ),
+      informationRow('play-time', 'Play Time', [playTime]),
       informationRow(
          'time-spend',
          'Time Spent',
@@ -381,61 +383,23 @@ function createSelectedInformationRows(
          colors: inheritedCustomColors.colors,
          paginate: false,
       }),
-      informationRow(
-         'requirements',
-         'Requirements',
-         strings(custom.requirements ?? custom._requirements),
-         paginated,
-      ),
-      informationRow(
-         'suggestions',
-         'Suggestions',
-         strings(custom.suggestions ?? custom._suggestions),
-         paginated,
-      ),
-      informationRow(
-         'information',
-         'Information',
-         strings(custom.information ?? custom._information),
-         paginated,
-      ),
-      informationRow(
-         'warnings',
-         'Warnings',
-         strings(custom.warnings ?? custom._warnings),
-         paginated,
+      ...customTextRows.map(([key, label]) =>
+         informationRow(key, label, strings(custom[key] ?? custom[`_${key}`]), paginated),
       ),
       informationRow(
          'bookmarks',
          'Bookmarks',
-         bookmarks.map((bookmark) => {
-            return `${formatBeat(bookmark.time)} -- ${bookmark.name !== '' ? bookmark.name : '**EMPTY NAME**'}`;
-         }),
+         bookmarks.map(
+            ({ time, name }) => `${formatBeat(time)} -- ${name !== '' ? name : '**EMPTY NAME**'}`,
+         ),
          {
-            colors: bookmarks.map((bookmark) => {
-               return colorHex(bookmark.color) ?? '#333333ff';
-            }),
+            colors: bookmarks.map(({ color }) => colorHex(color) ?? '#333333ff'),
             paginate: true,
          },
       ),
       informationRow('bpm-changes', 'BPM Changes', changes, paginated),
       informationRow('environment-enhancement', 'Environment', environmentValues, paginated),
-      informationRow(
-         'point-definitions',
-         'Point Definitions',
-         Array.isArray(legacyPoints)
-            ? legacyPoints.flatMap((point) =>
-                 typeof point?._name === 'string' && Array.isArray(point._points)
-                    ? [`${point._name} -- ${point._points.length} point(s)`]
-                    : [],
-              )
-            : modernPoints && typeof modernPoints === 'object' && !Array.isArray(modernPoints)
-              ? Object.entries(modernPoints).flatMap(([name, point]) =>
-                   Array.isArray(point) ? [`${name} -- ${point.length} point(s)`] : [],
-                )
-              : [],
-         paginated,
-      ),
+      informationRow('point-definitions', 'Point Definitions', points, paginated),
       informationRow('custom-events', 'Custom Events', eventValues, paginated),
    ];
 }

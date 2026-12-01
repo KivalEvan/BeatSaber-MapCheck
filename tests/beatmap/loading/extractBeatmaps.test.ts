@@ -30,6 +30,9 @@ const AUDIO_INFO = {
    bpm: [{ time: 0, bpm: 120 }],
 };
 
+const SHARED_LIGHTSHOW = 'Shared.lightshow.dat';
+const SHARED_RESOURCE_PATHS = { filename: 'Shared.dat', lightshowFilename: SHARED_LIGHTSHOW };
+
 interface DifficultySpec {
    readonly difficulty: string;
    readonly filename: string;
@@ -157,6 +160,23 @@ function boxEasingLeaves(box: unknown): Record<string, unknown>[] {
    return (box as { easing: Record<string, unknown>[] }).easing;
 }
 
+function makeSharedLightshowFixture(lightshow: string, easyEditorOffset?: number) {
+   const easy = { difficulty: 'Easy', filename: 'Easy.dat', lightshowFilename: SHARED_LIGHTSHOW };
+   const normal = {
+      difficulty: 'Normal',
+      filename: 'Normal.dat',
+      lightshowFilename: SHARED_LIGHTSHOW,
+   };
+   return {
+      info: makeInfo([{ ...easy, editorOffset: easyEditorOffset }, normal]),
+      ...makeArchive({
+         [easy.filename]: difficultyJson(1),
+         [normal.filename]: difficultyJson(2),
+         [SHARED_LIGHTSHOW]: lightshow,
+      }),
+   };
+}
+
 function countFor(calls: ReadonlyMap<string, number>, path: string): number {
    return calls.get(path) ?? 0;
 }
@@ -175,15 +195,15 @@ afterEach(async () => {
    vi.restoreAllMocks();
 });
 
+function loadEntries(info: wrapper.IWrapInfo, archive: IMapArchive, parse = STRICT_PARSE_OPTIONS) {
+   return extractBeatmaps(info, archive, '', parse, AUDIO_INFO);
+}
+
 describe('extractBeatmaps shared resources', () => {
    it('keeps repeated aliases in Info order while sharing one prepared resource', async () => {
       const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Shared.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Easy',
-            filename: 'Shared.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
+         { difficulty: 'Easy', ...SHARED_RESOURCE_PATHS },
+         { difficulty: 'Easy', ...SHARED_RESOURCE_PATHS },
       ]);
       // Unused Info metadata must not prevent equivalent preparation sharing.
       info.difficulties[1].authors.mappers = ['Alias author'];
@@ -195,9 +215,7 @@ describe('extractBeatmaps shared resources', () => {
       });
       const loadDifficulty = vi.mocked(bsmap.loadDifficulty);
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const maps = await Promise.all(loadEntries(info, archive));
 
       expect(maps).toHaveLength(2);
       expect(maps[0]).not.toBeNull();
@@ -218,16 +236,14 @@ describe('extractBeatmaps shared resources', () => {
       const info = makeInfo([
          {
             difficulty: 'Easy',
-            filename: 'Shared.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
+            ...SHARED_RESOURCE_PATHS,
             njs: 12,
             njsOffset: 1.5,
             editorOffset: 2,
          },
          {
             difficulty: 'Normal',
-            filename: 'Shared.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
+            ...SHARED_RESOURCE_PATHS,
             njs: 18,
             njsOffset: 4,
             environmentId: 1,
@@ -240,9 +256,7 @@ describe('extractBeatmaps shared resources', () => {
       });
       const loadDifficulty = vi.mocked(bsmap.loadDifficulty);
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const maps = await Promise.all(loadEntries(info, archive));
       const canonical = maps[0]!;
       const alias = maps[1]!;
 
@@ -361,11 +375,7 @@ describe('extractBeatmaps shared resources', () => {
          },
       },
    ])('isolates preparation when only $name differs', async ({ change }) => {
-      const spec = {
-         difficulty: 'Easy',
-         filename: 'Shared.dat',
-         lightshowFilename: 'Shared.lightshow.dat',
-      };
+      const spec = { difficulty: 'Easy', ...SHARED_RESOURCE_PATHS };
       const info = makeInfo([spec, spec, spec]);
       change(info);
       const raw = JSON.parse(difficultyJson(4));
@@ -382,16 +392,13 @@ describe('extractBeatmaps shared resources', () => {
          'Shared.lightshow.dat': lightshowWithBoxGroupJson(),
       };
       const { archive, textCalls } = makeArchive(entries);
-      const [canonical, alias, repeated] = (
-         await Promise.all(extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO))
-      ).map((map) => map!);
+      const [canonical, alias, repeated] = (await Promise.all(loadEntries(info, archive))).map(
+         (map) => map!,
+      );
       const [standalone] = await Promise.all(
-         extractBeatmaps(
+         loadEntries(
             { ...info, difficulties: [info.difficulties[1]] },
             makeArchive(entries).archive,
-            '',
-            STRICT_PARSE_OPTIONS,
-            AUDIO_INFO,
          ),
       );
 
@@ -445,28 +452,12 @@ describe('extractBeatmaps shared resources', () => {
    });
 
    it('loads independent v4 difficulty and lightshow wrappers for one shared lightshow file', async () => {
-      const info = makeInfo([
-         {
-            difficulty: 'Easy',
-            filename: 'Easy.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-            editorOffset: 1,
-         },
-         {
-            difficulty: 'Normal',
-            filename: 'Normal.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
-      ]);
-      const { archive, textCalls } = makeArchive({
-         'Easy.dat': difficultyJson(1),
-         'Normal.dat': difficultyJson(2),
-         'Shared.lightshow.dat': lightshowWithBoxGroupJson(3),
-      });
-      const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
+      const { info, archive, textCalls } = makeSharedLightshowFixture(
+         lightshowWithBoxGroupJson(3),
+         1,
       );
+      const loadLightshow = vi.mocked(bsmap.loadLightshow);
+      const maps = await Promise.all(loadEntries(info, archive));
       const easy = maps[0]!;
       const normal = maps[1]!;
       const easyEvent = easy.data.lightshow.basicEvents[0];
@@ -530,9 +521,7 @@ describe('extractBeatmaps shared resources', () => {
          'Normal.lightshow.dat': lightshowJson(3),
       });
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const maps = await Promise.all(loadEntries(info, archive));
 
       expect(maps[0]!.data.lightshow).not.toBe(maps[1]!.data.lightshow);
       expect(maps[0]!.data.lightshow.basicEvents[0]).not.toBe(
@@ -544,20 +533,10 @@ describe('extractBeatmaps shared resources', () => {
    });
 
    it('clones parsed lightshow leaves so own __proto__ keys stay data properties', async () => {
-      const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Easy.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Normal',
-            filename: 'Normal.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
-      ]);
-      const { archive, textCalls } = makeArchive({
-         'Easy.dat': difficultyJson(1),
-         'Normal.dat': difficultyJson(2),
+      const { info, archive, textCalls } = makeSharedLightshowFixture(
          // quoted '__proto__' key parses to an own data property via JSON.parse;
          // the raw box easing leaves are retained by bsmap, exposing the clone.
-         'Shared.lightshow.dat': JSON.stringify({
+         JSON.stringify({
             version: '4.0.0',
             eventBoxGroups: [
                {
@@ -579,10 +558,8 @@ describe('extractBeatmaps shared resources', () => {
             lightColorEvents: [{ t: 0, i: 1, f: 50000 }],
             customData: {},
          }),
-      });
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
       );
+      const maps = await Promise.all(loadEntries(info, archive));
       const easy = maps[0]!;
       const normal = maps[1]!;
       const easyLeaf = boxEasingLeaves(easy.data.lightshow.lightColorEventBoxGroups[0].boxes[0])[0];
@@ -603,23 +580,9 @@ describe('extractBeatmaps shared resources', () => {
    });
 
    it('suppresses a shared lightshow parse error when dataError is false', async () => {
-      const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Easy.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Normal',
-            filename: 'Normal.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
-      ]);
-      const { archive, textCalls } = makeArchive({
-         'Easy.dat': difficultyJson(1),
-         'Normal.dat': difficultyJson(2),
-         'Shared.lightshow.dat': '{not json',
-      });
+      const { info, archive, textCalls } = makeSharedLightshowFixture('{not json');
 
-      const maps = await Promise.all(
-         extractBeatmaps(info, archive, '', LENIENT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const maps = await Promise.all(loadEntries(info, archive, LENIENT_PARSE_OPTIONS));
 
       expect(maps.every((map) => map !== null)).toBe(true);
       expect(maps[0]!.data.lightshow.basicEvents).toHaveLength(0);
@@ -628,21 +591,9 @@ describe('extractBeatmaps shared resources', () => {
    });
 
    it('rejects aliases when a shared lightshow parse error is dataError-fatal', async () => {
-      const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Easy.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Normal',
-            filename: 'Normal.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
-      ]);
-      const { archive, textCalls } = makeArchive({
-         'Easy.dat': difficultyJson(1),
-         'Normal.dat': difficultyJson(2),
-         'Shared.lightshow.dat': '{not json',
-      });
+      const { info, archive, textCalls } = makeSharedLightshowFixture('{not json');
 
-      const maps = extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO);
+      const maps = loadEntries(info, archive);
       const results = await Promise.allSettled(maps);
 
       expect(results.every((result) => result.status === 'rejected')).toBe(true);
@@ -650,27 +601,13 @@ describe('extractBeatmaps shared resources', () => {
    });
 
    it('suppresses lightshow loader errors without dataError and rejects with dataError', async () => {
-      const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Easy.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Normal',
-            filename: 'Normal.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
-      ]);
-      const { archive } = makeArchive({
-         'Easy.dat': difficultyJson(1),
-         'Normal.dat': difficultyJson(2),
-         'Shared.lightshow.dat': lightshowJson(),
-      });
+      const { info, archive } = makeSharedLightshowFixture(lightshowJson());
       const loadLightshow = vi.mocked(bsmap.loadLightshow);
       loadLightshow.mockImplementation(() => {
          throw new Error('synthetic lightshow load failure');
       });
 
-      const suppressed = await Promise.all(
-         extractBeatmaps(info, archive, '', LENIENT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const suppressed = await Promise.all(loadEntries(info, archive, LENIENT_PARSE_OPTIONS));
       expect(suppressed.every((map) => map !== null)).toBe(true);
       expect(suppressed[0]!.data.lightshow.basicEvents).toHaveLength(0);
       expect(suppressed[1]!.data.lightshow.basicEvents).toHaveLength(0);
@@ -682,21 +619,15 @@ describe('extractBeatmaps shared resources', () => {
 
    it('rejects every alias when the canonical difficulty resource cannot be parsed', async () => {
       const info = makeInfo([
-         { difficulty: 'Easy', filename: 'Shared.dat', lightshowFilename: 'Shared.lightshow.dat' },
-         {
-            difficulty: 'Normal',
-            filename: 'Shared.dat',
-            lightshowFilename: 'Shared.lightshow.dat',
-         },
+         { difficulty: 'Easy', ...SHARED_RESOURCE_PATHS },
+         { difficulty: 'Normal', ...SHARED_RESOURCE_PATHS },
       ]);
       const { archive, textCalls } = makeArchive({
          'Shared.dat': '{not json',
          'Shared.lightshow.dat': lightshowJson(),
       });
 
-      const results = await Promise.allSettled(
-         extractBeatmaps(info, archive, '', STRICT_PARSE_OPTIONS, AUDIO_INFO),
-      );
+      const results = await Promise.allSettled(loadEntries(info, archive));
 
       expect(results).toHaveLength(2);
       expect(results[0].status).toBe('rejected');

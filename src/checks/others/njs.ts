@@ -1,6 +1,7 @@
 import { NoteJumpSpeed, round } from 'bsmap';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
 import { njsDefinition, type INjsParams } from './njs.definition';
+import { textCheckResult } from '../textCheckResult';
 
 function result(
    code: string,
@@ -8,16 +9,7 @@ function result(
    label: string,
    value: string,
 ): ICheckResult {
-   return {
-      id: `njs.${code}`,
-      checkId: njsDefinition.id,
-      code,
-      severity,
-      message: [
-         { type: 'text', text: label },
-         { type: 'text', text: value },
-      ],
-   };
+   return textCheckResult(njsDefinition.id, code, severity, [label, value]);
 }
 
 export const njsExecutor: ICheckExecutor<INjsParams> = {

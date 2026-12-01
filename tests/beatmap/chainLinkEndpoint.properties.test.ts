@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../prepareSerializedBeatmap';
 import { PrecalculateKey, precalculated } from '../../src/beatmap/precalculate';
 import { runCheck } from '../loader';
 
@@ -48,13 +48,7 @@ it.each([0, 1] as const)(
                ],
                burstSliders: [chain],
             };
-            const beatmap = createBeatmapContainer({
-               info,
-               infoBeatmap,
-               jsonDifficulty,
-               version: 3,
-               beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-            });
+            const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
             const prepared = beatmap.data.difficulty.chains[0]!;
             const links = precalculated(prepared)[PrecalculateKey.CHAIN_LINKS];
             expect(links).toHaveLength(4);

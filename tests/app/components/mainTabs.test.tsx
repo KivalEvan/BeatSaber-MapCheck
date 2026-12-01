@@ -66,32 +66,43 @@ async function mountTabs() {
 }
 
 describe('MainTabs lazy navigation', () => {
-   it('keeps the active content visible while loading, then activates the requested tab', async () => {
-      const view = await mountTabs();
-      view.tab('checks').click();
+   it.each([
+      ['checks', 'Checks'],
+      ['stats', 'Stats'],
+   ] as const)(
+      'keeps the active content and announces pending %s navigation without a visible panel',
+      async (target, label) => {
+         const view = await mountTabs();
+         view.tab(target).focus();
+         view.tab(target).click();
 
-      expect(view.host.querySelector('[role="status"]')?.textContent).toContain('Loading Checks');
-      expect(view.tab('info').getAttribute('aria-selected')).toBe('true');
-      expect(view.content('info').hidden).toBe(false);
-      expect(view.content('checks').hidden).toBe(true);
-      expect(view.setActiveMainTab).not.toHaveBeenCalled();
+         const status = view.host.querySelector('[role="status"]');
+         expect(status?.textContent).toBe(`Loading ${label}…`);
+         expect(status?.classList.contains('visually-hidden')).toBe(true);
+         expect(status?.closest('[hidden], [aria-hidden="true"]')).toBeNull();
+         expect(document.activeElement).toBe(view.tab(target));
+         expect(view.tab('info').getAttribute('aria-selected')).toBe('true');
+         expect(view.content('info').hidden).toBe(false);
+         expect(view.content(target).hidden).toBe(true);
+         expect(view.setActiveMainTab).not.toHaveBeenCalled();
 
-      view.checks.resolve();
-      await vi.dynamicImportSettled();
+         view[target].resolve();
+         await vi.dynamicImportSettled();
 
-      expect(view.activeMainTab()).toBe('checks');
-      expect(view.tab('checks').getAttribute('aria-selected')).toBe('true');
-      expect(view.content('checks').hidden).toBe(false);
-      expect(view.content('checks').textContent).toBe('Checks content');
-      expect(view.content('info').hidden).toBe(true);
-      expect(view.host.querySelector('[role="status"]')).toBeNull();
+         expect(view.activeMainTab()).toBe(target);
+         expect(view.tab(target).getAttribute('aria-selected')).toBe('true');
+         expect(view.content(target).hidden).toBe(false);
+         expect(view.content(target).textContent).toBe(`${label} content`);
+         expect(view.content('info').hidden).toBe(true);
+         expect(view.host.querySelector('[role="status"]')).toBeNull();
 
-      view.tab('info').click();
-      expect(view.activeMainTab()).toBe('info');
-      view.tab('checks').click();
-      expect(view.activeMainTab()).toBe('checks');
-      expect(view.host.querySelector('[role="status"]')).toBeNull();
-   });
+         view.tab('info').click();
+         expect(view.activeMainTab()).toBe('info');
+         view.tab(target).click();
+         expect(view.activeMainTab()).toBe(target);
+         expect(view.host.querySelector('[role="status"]')).toBeNull();
+      },
+   );
 
    it('offers reload recovery after a failed chunk without replacing the active content', async () => {
       const view = await mountTabs();

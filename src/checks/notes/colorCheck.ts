@@ -7,7 +7,7 @@ import {
    deltaE00,
    round,
 } from 'bsmap';
-import { ICheckArgs, ObjectContainerType } from '../../types';
+import { ICheckArgs, IObjectContainer, ObjectContainerType } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
 import { colorCheckDefinition, type IColorCheckParams } from './colorCheck.definition';
@@ -43,6 +43,14 @@ function customColorArrowSimilarity(map: ICheckArgs) {
    );
 }
 const deltaECache = new Map<string, number>();
+function hasSaberColor(item: IObjectContainer) {
+   return (
+      item.type === ObjectContainerType.COLOR ||
+      item.type === ObjectContainerType.ARC ||
+      item.type === ObjectContainerType.CHAIN
+   );
+}
+
 function chromaColorCheck(map: ICheckArgs, signal: AbortSignal): wrapper.IWrapBaseObject[] {
    if (
       (!map.beatmap.info.customData._suggestions?.includes('Chroma') &&
@@ -54,33 +62,33 @@ function chromaColorCheck(map: ICheckArgs, signal: AbortSignal): wrapper.IWrapBa
       return [];
    const result: wrapper.IWrapBaseObject[] = [];
    const container = map.beatmap.noteContainer;
+   // Prepared color vectors stay stable for this synchronous scan.
+   const colorKeyCache = new Map<ColorArray, string>();
+   const colorKey = (color: ColorArray): string => {
+      let key = colorKeyCache.get(color);
+      if (key === undefined) {
+         key = color.toString();
+         colorKeyCache.set(color, key);
+      }
+      return key;
+   };
    for (let i = 0; i < container.length; i++) {
       if (signal.aborted) return [];
       const note = container[i];
-      if (
-         note.type !== ObjectContainerType.COLOR &&
-         note.type !== ObjectContainerType.ARC &&
-         note.type !== ObjectContainerType.CHAIN
-      )
-         continue;
+      if (!hasSaberColor(note)) continue;
+      let noteColor: ColorArray | undefined;
+      let noteColorKey = '';
       for (let j = i + 1; j < container.length; j++) {
          if (signal.aborted) return [];
          const compareTo = container[j];
-         if (
-            compareTo.type !== ObjectContainerType.COLOR &&
-            compareTo.type !== ObjectContainerType.ARC &&
-            compareTo.type !== ObjectContainerType.CHAIN
-         )
-            continue;
-         const key =
-            precalculated(note.data)[PrecalculateKey.COLOR].toString() +
-            precalculated(compareTo.data)[PrecalculateKey.COLOR].toString();
-         const deltaE =
-            deltaECache.get(key) ??
-            deltaE00(
-               precalculated(note.data)[PrecalculateKey.COLOR],
-               precalculated(compareTo.data)[PrecalculateKey.COLOR],
-            );
+         if (!hasSaberColor(compareTo)) continue;
+         if (noteColor === undefined) {
+            noteColor = precalculated(note.data)[PrecalculateKey.COLOR];
+            noteColorKey = colorKey(noteColor);
+         }
+         const compareToColor = precalculated(compareTo.data)[PrecalculateKey.COLOR];
+         const key = noteColorKey + colorKey(compareToColor);
+         const deltaE = deltaECache.get(key) ?? deltaE00(noteColor, compareToColor);
          deltaECache.set(key, deltaE);
          if (
             (note.data.color === compareTo.data.color && deltaE > 20) ||

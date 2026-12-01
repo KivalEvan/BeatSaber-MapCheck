@@ -3,6 +3,7 @@ import {
    difficultyLabelDefinition,
    type IDifficultyLabelParams,
 } from './difficultyLabel.definition';
+import { textCheckResult } from '../textCheckResult';
 
 export const difficultyLabelExecutor: ICheckExecutor<IDifficultyLabelParams> = {
    id: difficultyLabelDefinition.id,
@@ -13,19 +14,10 @@ export const difficultyLabelExecutor: ICheckExecutor<IDifficultyLabelParams> = {
       const value = context.beatmap.info.customData._difficultyLabel;
       return value && value.length > 30
          ? [
-              {
-                 id: 'difficultyLabel.too-long',
-                 checkId: difficultyLabelDefinition.id,
-                 code: 'too-long',
-                 severity: 'rank',
-                 message: [
-                    {
-                       type: 'text',
-                       text: `Difficulty label is too long (${value.length} characters)`,
-                    },
-                    { type: 'text', text: 'exceeded 30 max characters by ranking criteria' },
-                 ],
-              },
+              textCheckResult(difficultyLabelDefinition.id, 'too-long', 'rank', [
+                 `Difficulty label is too long (${value.length} characters)`,
+                 'exceeded 30 max characters by ranking criteria',
+              ]),
            ]
          : [];
    },

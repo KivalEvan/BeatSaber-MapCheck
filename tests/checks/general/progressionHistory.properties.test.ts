@@ -1,14 +1,13 @@
 import {
    createInfo,
    createInfoBeatmap,
-   loadDifficulty,
    NoteDirection,
    type CharacteristicName,
    type DifficultyName,
    type v3,
 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { progressionDefinition } from '../../../src/checks/general/progression.definition';
 import { progressionExecutor } from '../../../src/checks/general/progression';
 import type { IGeneralCheckContext } from '../../../src/types/checks/contracts';
@@ -32,13 +31,7 @@ it.each([60, 120, 240])('uses only eligible charts and the previous SPS at %s BP
            }))
          : [];
       const jsonDifficulty: v3.IDifficulty = { version: '3.0.0', colorNotes };
-      const container = createBeatmapContainer({
-         info,
-         infoBeatmap,
-         beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-         jsonDifficulty,
-         version: 3,
-      });
+      const container = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
       expect(container.swingAnalysis.total.total).toBe(colorNotes.length);
       if (rate) expect(container.swingAnalysis.total.perSecond).toBeCloseTo(rate, 12);
       return container;

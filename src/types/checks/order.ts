@@ -83,22 +83,24 @@ const orderById = new Map(
    outputOrder.map((id, output) => [id, { input: inputPositions.get(id)!, output }]),
 );
 
+type CheckDefinitionInput<P extends IJsonObject> = Omit<
+   ICheckDefinition<P>,
+   'id' | 'order' | 'version'
+> & { readonly id: CheckId; readonly version?: number };
+
 export function defineCheck<P extends IJsonObject>(
-   definition: Omit<ICheckDefinition<P>, 'id' | 'order'> & { readonly id: CheckId },
+   definition: CheckDefinitionInput<P>,
 ): ICheckDefinition<P> {
    const order = orderById.get(definition.id);
    if (order === undefined)
       throw new Error(`Check "${definition.id}" is missing from the check order.`);
-   return { ...definition, order };
+   const { id, version = 1, ...metadata } = definition;
+   return { id, version, ...metadata, order };
 }
 
 export type IToggleCheckParams = IJsonObject & { readonly enabled: boolean };
 
-type CheckWithToggleInput<P extends IJsonObject> = Omit<
-   ICheckDefinition<P>,
-   'id' | 'order' | 'controls'
-> & {
-   readonly id: CheckId;
+type CheckWithToggleInput<P extends IJsonObject> = Omit<CheckDefinitionInput<P>, 'controls'> & {
    readonly controls?: readonly ControlSpec[];
 };
 
@@ -114,8 +116,13 @@ export function defineCheckWithToggle<P extends IJsonObject>(
    });
 }
 
-export function defineToggleCheck(
-   definition: Omit<CheckWithToggleInput<IToggleCheckParams>, 'controls'>,
-): ICheckDefinition<IToggleCheckParams> {
-   return defineCheckWithToggle<IToggleCheckParams>(definition);
+type ToggleCheckInput = Omit<CheckWithToggleInput<IToggleCheckParams>, 'controls' | 'defaults'> & {
+   readonly enabled?: boolean;
+};
+
+export function defineToggleCheck({
+   enabled = true,
+   ...definition
+}: ToggleCheckInput): ICheckDefinition<IToggleCheckParams> {
+   return defineCheckWithToggle<IToggleCheckParams>({ ...definition, defaults: { enabled } });
 }

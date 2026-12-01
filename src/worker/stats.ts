@@ -35,6 +35,29 @@ export interface IStatsDto {
    readonly statsExtensions: IStatsExtensionsDto;
 }
 
+const countColumns = ['', '-arc', '-chain'] as const;
+const extensionRows = [
+   ['chroma', 'chroma'],
+   ['noodle', 'noodleExtensions'],
+   ['me', 'mappingExtensions'],
+] as const;
+
+function noteCountValues({ notes, arcs, chains, bombs }: IBeatmapContainer['stats']) {
+   const counts = [notes, arcs, chains];
+   const values: Record<string, string> = {};
+   const add = (row: string, count: (data: typeof notes) => number, bomb: number) => {
+      for (const [col, suffix] of countColumns.entries()) {
+         values[`stats__table-nc${suffix}-${row}`] = String(count(counts[col]));
+      }
+      values[`stats__table-nc-bomb-${row}`] = String(bomb);
+   };
+   for (const saber of ['red', 'blue'] as const) add(saber, (data) => data[saber].total, 0);
+   for (const [row, field] of extensionRows) {
+      add(row, (data) => data.red[field] + data.blue[field], bombs[field]);
+   }
+   return values;
+}
+
 export function buildStatsValues(
    prepared: IPreparedMap,
    beatmap: IBeatmapContainer,
@@ -106,30 +129,7 @@ export function buildStatsValues(
       'stats__table-nc-arc': String(arc.red.total + arc.blue.total),
       'stats__table-nc-chain': String(chain.red.total + chain.blue.total),
       'stats__table-nc-bomb': String(bomb.total),
-      'stats__table-nc-red': String(note.red.total),
-      'stats__table-nc-arc-red': String(arc.red.total),
-      'stats__table-nc-chain-red': String(chain.red.total),
-      'stats__table-nc-bomb-red': '0',
-      'stats__table-nc-blue': String(note.blue.total),
-      'stats__table-nc-arc-blue': String(arc.blue.total),
-      'stats__table-nc-chain-blue': String(chain.blue.total),
-      'stats__table-nc-bomb-blue': '0',
-      'stats__table-nc-chroma': String(note.red.chroma + note.blue.chroma),
-      'stats__table-nc-arc-chroma': String(arc.red.chroma + arc.blue.chroma),
-      'stats__table-nc-chain-chroma': String(chain.red.chroma + chain.blue.chroma),
-      'stats__table-nc-bomb-chroma': String(bomb.chroma),
-      'stats__table-nc-noodle': String(note.red.noodleExtensions + note.blue.noodleExtensions),
-      'stats__table-nc-arc-noodle': String(arc.red.noodleExtensions + arc.blue.noodleExtensions),
-      'stats__table-nc-chain-noodle': String(
-         chain.red.noodleExtensions + chain.blue.noodleExtensions,
-      ),
-      'stats__table-nc-bomb-noodle': String(bomb.noodleExtensions),
-      'stats__table-nc-me': String(note.red.mappingExtensions + note.blue.mappingExtensions),
-      'stats__table-nc-arc-me': String(arc.red.mappingExtensions + arc.blue.mappingExtensions),
-      'stats__table-nc-chain-me': String(
-         chain.red.mappingExtensions + chain.blue.mappingExtensions,
-      ),
-      'stats__table-nc-bomb-me': String(bomb.mappingExtensions),
+      ...noteCountValues(beatmap.stats),
       'stats__table-obstacles-total': String(beatmap.stats.obstacles.total),
       'stats__table-obstacles-interactive': String(beatmap.stats.obstacles.interactive),
       'stats__table-obstacles-chroma': String(beatmap.stats.obstacles.chroma),

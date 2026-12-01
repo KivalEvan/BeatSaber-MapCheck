@@ -1,6 +1,6 @@
-import { createInfo, createInfoBeatmap, loadDifficulty, NoteDirection, type v3 } from 'bsmap';
+import { createInfo, createInfoBeatmap, NoteDirection, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 it.each([
@@ -25,13 +25,7 @@ it.each([
                colorNotes: order.map((c) => ({ b: 4, x: 1 + c, y: 1, d: direction, c })),
                bombNotes: [{ b: 3, x, y: row }],
             };
-            const beatmap = createBeatmapContainer({
-               info,
-               infoBeatmap,
-               jsonDifficulty,
-               version: 3,
-               beatmap: loadDifficulty(jsonDifficulty, 3, { schemaCheck: { enabled: false } }),
-            });
+            const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, 3);
             const results = runCheck('parity', {
                beatmap,
                info,

@@ -50,74 +50,56 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    for (let i = 0, len = notes.length; i < len; i++) {
       if (signal.aborted) return [];
       const note = notes[i];
-      const occupiedSpace = getOccupiedSpace(note);
-      if (lastNote[note.color]) {
-         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
-            lastSpeed[note.color] =
-               precalculated(note)[PrecalculateKey.SECOND_TIME] -
-               precalculated(lastNote[note.color])[PrecalculateKey.SECOND_TIME];
-            if (note.direction !== NoteDirection.ANY) {
-               noteOccupiedSpace[note.color][0] =
-                  precalculated(note)[PrecalculateKey.POSITION][0] + occupiedSpace[0];
-               noteOccupiedSpace[note.color][1] =
-                  precalculated(note)[PrecalculateKey.POSITION][1] + occupiedSpace[1];
-            } else {
-               noteOccupiedSpace[note.color][0] = -999;
-               noteOccupiedSpace[note.color][1] = -999;
-            }
-            swingNoteArray[note.color] = [];
-            lastNoteDirection[note.color] = note.direction;
-         } else if (
-            placement.isEndNote(note, lastNote[note.color], lastNoteDirection[note.color])
-         ) {
-            if (note.direction !== NoteDirection.ANY) {
-               noteOccupiedSpace[note.color][0] =
-                  precalculated(note)[PrecalculateKey.POSITION][0] + occupiedSpace[0];
-               noteOccupiedSpace[note.color][1] =
-                  precalculated(note)[PrecalculateKey.POSITION][1] + occupiedSpace[1];
-               lastNoteDirection[note.color] = note.direction;
-            } else {
-               noteOccupiedSpace[note.color][0] =
-                  precalculated(note)[PrecalculateKey.POSITION][0] +
-                  (NoteDirectionSpace[lastNoteDirection[note.color] as 0]?.[0] || 0);
-               noteOccupiedSpace[note.color][1] =
-                  precalculated(note)[PrecalculateKey.POSITION][1] +
-                  (NoteDirectionSpace[lastNoteDirection[note.color] as 0]?.[1] || 0);
-            }
-         }
-         if (
-            lastNote[(note.color + 1) % 2] &&
+      const color = note.color;
+      const previous = lastNote[color];
+      const startsSwing =
+         !previous || nextNoteSwing(note, previous, timeProcessor, swingNoteArray[color]);
+      if (startsSwing && previous) {
+         lastSpeed[color] =
             precalculated(note)[PrecalculateKey.SECOND_TIME] -
-               precalculated(lastNote[(note.color + 1) % 2])[PrecalculateKey.SECOND_TIME] !==
-               0 &&
-            precalculated(note)[PrecalculateKey.SECOND_TIME] -
-               precalculated(lastNote[(note.color + 1) % 2])[PrecalculateKey.SECOND_TIME] <
-               Math.min(hitboxTime, lastSpeed[(note.color + 1) % 2])
-         ) {
-            if (
-               vectorDistance(
-                  precalculated(note)[PrecalculateKey.POSITION],
-                  noteOccupiedSpace[(note.color + 1) % 2],
-               ) < 0.5 &&
-               !isDouble(note, args.beatmap.data.difficulty.colorNotes, i, signal)
-            ) {
-               result.push(note);
-            }
-         }
-      } else {
-         if (note.direction !== NoteDirection.ANY) {
-            noteOccupiedSpace[note.color][0] =
-               precalculated(note)[PrecalculateKey.POSITION][0] + occupiedSpace[0];
-            noteOccupiedSpace[note.color][1] =
-               precalculated(note)[PrecalculateKey.POSITION][1] + occupiedSpace[1];
-         } else {
-            noteOccupiedSpace[note.color][0] = -999;
-            noteOccupiedSpace[note.color][1] = -999;
-         }
-         lastNoteDirection[note.color] = note.direction;
+            precalculated(previous)[PrecalculateKey.SECOND_TIME];
+         swingNoteArray[color] = [];
       }
-      lastNote[note.color] = note;
-      swingNoteArray[note.color].push(note);
+      if (startsSwing || placement.isEndNote(note, previous, lastNoteDirection[color])) {
+         const dot = note.direction === NoteDirection.ANY;
+         const occupied = noteOccupiedSpace[color];
+         if (dot && startsSwing) {
+            occupied[0] = -999;
+            occupied[1] = -999;
+         } else {
+            const [x, y] = precalculated(note)[PrecalculateKey.POSITION];
+            if (dot) {
+               const space = NoteDirectionSpace[lastNoteDirection[color] as 0];
+               occupied[0] = x + (space?.[0] || 0);
+               occupied[1] = y + (space?.[1] || 0);
+            } else {
+               const [dx, dy] = getOccupiedSpace(note);
+               occupied[0] = x + dx;
+               occupied[1] = y + dy;
+            }
+         }
+         if (startsSwing || !dot) lastNoteDirection[color] = note.direction;
+      }
+      const otherColor = (color + 1) % 2;
+      const other = lastNote[otherColor];
+      if (previous && other) {
+         const elapsed =
+            precalculated(note)[PrecalculateKey.SECOND_TIME] -
+            precalculated(other)[PrecalculateKey.SECOND_TIME];
+         if (
+            elapsed !== 0 &&
+            elapsed < Math.min(hitboxTime, lastSpeed[otherColor]) &&
+            vectorDistance(
+               precalculated(note)[PrecalculateKey.POSITION],
+               noteOccupiedSpace[otherColor],
+            ) < 0.5 &&
+            !isDouble(note, notes, i, signal)
+         ) {
+            result.push(note);
+         }
+      }
+      lastNote[color] = note;
+      swingNoteArray[color].push(note);
    }
    return result;
 }
@@ -135,7 +117,7 @@ export function runLegacy(
 }
 
 function getOccupiedSpace(note: PreparedColorNote): Vector2 {
-   const angle = precalculated(note)[PrecalculateKey.ANGLE];
-   return [-Math.cos(degToRad(angle + 90)), -Math.sin(degToRad(angle + 90))];
+   const angle = degToRad(precalculated(note)[PrecalculateKey.ANGLE] + 90);
+   return [-Math.cos(angle), -Math.sin(angle)];
 }
 export const hitboxStairExecutor = createNoteExecutor(hitboxStairDefinition, runLegacy);

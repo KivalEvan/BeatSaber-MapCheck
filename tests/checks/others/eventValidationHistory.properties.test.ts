@@ -9,7 +9,7 @@ import {
    type v3,
 } from 'bsmap';
 import { expect, it } from 'vitest';
-import { createBeatmapContainer } from '../../../src/beatmap/loading';
+import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { schemaCheckOptions } from '../../../src/beatmap/loading/schemaCheck';
 import { runCheck } from '../../loader';
 
@@ -20,13 +20,7 @@ function prepare(
 ) {
    const info = createInfo({ audio: { bpm: 120 }, environmentNames: [environment] });
    const infoBeatmap = createInfoBeatmap({ environmentId: 0, njs: 10 });
-   const beatmap = createBeatmapContainer({
-      info,
-      infoBeatmap,
-      beatmap: loadDifficulty(jsonDifficulty, version, { schemaCheck: { enabled: false } }),
-      jsonDifficulty,
-      version,
-   });
+   const beatmap = prepareSerializedBeatmap(info, infoBeatmap, jsonDifficulty, version);
    return { info, beatmap, audioDuration: null, mapDuration: null };
 }
 

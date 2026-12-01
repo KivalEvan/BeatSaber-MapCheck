@@ -1,13 +1,8 @@
 import { createColorNote, NoteDirection } from 'bsmap';
 import { expect, it } from 'vitest';
-import { getAndCompareTimeResult } from '../../utils';
-import { getInput, mutateInputBeatmap, runCheck } from '../../loader';
+import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from '../../loader';
 
-it('handclap', () => {
-   const [checkArgs, expectOutput] = getInput('handclap');
-   const results = runCheck('handclap', checkArgs);
-   getAndCompareTimeResult(0, results, expectOutput);
-});
+it('handclap', () => expectTestTrackLocations('handclap'));
 
 it.each([0, 2])('detects a handclap at beat %s', (time) => {
    const [template] = getInput('handclap');
