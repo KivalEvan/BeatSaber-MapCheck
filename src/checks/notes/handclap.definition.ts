@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IHandclapParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const handclapDefinition = defineToggleCheck({
    id: 'handclap',

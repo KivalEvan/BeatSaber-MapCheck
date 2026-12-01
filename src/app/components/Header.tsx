@@ -243,7 +243,7 @@ export function Header() {
                               {error().message}
                            </div>
                            <p class={headerStyles.input__retry}>
-                              To retry, turn off Stop on data errors in Settings and load this map
+                              To retry, turn off Validate map data in Settings and load this map
                               again. Some checks may be incomplete.
                            </p>
                         </Show>

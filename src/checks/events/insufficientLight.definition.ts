@@ -1,21 +1,18 @@
 import { numberControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface IInsufficientLightParams extends IJsonObject {
-   readonly enabled: boolean;
-   rule: 'general' | 'beatleader';
-   minEvents: number;
-   minEventsPerBeat: number;
-}
-
-export const insufficientLightDefinition = defineCheckWithToggle<IInsufficientLightParams>({
+export const insufficientLightDefinition = defineCheckWithToggle({
    id: 'insufficientLight',
    version: 2,
    category: 'event',
    title: 'Insufficient Lighting Event',
    description: 'Check basic light events. GLS lightshows require manual review.',
-   defaults: { enabled: true, rule: 'general', minEvents: 11, minEventsPerBeat: 1 },
+   defaults: {
+      enabled: true,
+      rule: 'general' as 'general' | 'beatleader',
+      minEvents: 11,
+      minEventsPerBeat: 1,
+   },
    controls: [
       {
          type: 'select',
@@ -40,3 +37,5 @@ export const insufficientLightDefinition = defineCheckWithToggle<IInsufficientLi
       }),
    ],
 });
+
+export type IInsufficientLightParams = typeof insufficientLightDefinition.defaults;

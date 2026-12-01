@@ -1,13 +1,7 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IMappedDurationParams extends IJsonObject {
-   readonly enabled: boolean;
-   min: number;
-}
-
-export const mappedDurationDefinition = defineCheck<IMappedDurationParams>({
+export const mappedDurationDefinition = defineCheck({
    id: 'mappedDuration',
    category: 'other',
    title: 'Mapped Duration',
@@ -25,3 +19,5 @@ export const mappedDurationDefinition = defineCheck<IMappedDurationParams>({
       }),
    ],
 });
+
+export type IMappedDurationParams = typeof mappedDurationDefinition.defaults;

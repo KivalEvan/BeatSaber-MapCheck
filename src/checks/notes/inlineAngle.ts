@@ -67,8 +67,8 @@ export function runLegacy(
       timeProcessor,
       signal,
       (note, angle) =>
-         checkInline(note, noteContainer, lastIndex, time, params.maxTime, signal) &&
-         isSharpAngle(note, angle),
+         isSharpAngle(note, angle) &&
+         checkInline(note, noteContainer, lastIndex, time, params.maxTime, signal),
       'inline',
       (entry, index) => {
          time = precalculated(entry.data)[PrecalculateKey.SECOND_TIME];

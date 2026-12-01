@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IHitboxInlineParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const hitboxInlineDefinition = defineToggleCheck({
    id: 'hitboxInline',

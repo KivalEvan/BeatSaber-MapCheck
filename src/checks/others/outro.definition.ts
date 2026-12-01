@@ -1,17 +1,8 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 import { controlGroup } from '../groupedControls';
 
-export interface IOutroParams extends IJsonObject {
-   readonly enabled: boolean;
-   min: number;
-   max: number;
-   minimumInclusive: boolean;
-   checkMaximum: boolean;
-}
-
-export const outroDefinition = defineCheck<IOutroParams>({
+export const outroDefinition = defineCheck({
    id: 'outro',
    category: 'other',
    title: 'Quick Outro',
@@ -43,3 +34,5 @@ export const outroDefinition = defineCheck<IOutroParams>({
       toggleControl('checkMaximum', 'Check maximum empty outro'),
    ],
 });
+
+export type IOutroParams = typeof outroDefinition.defaults;

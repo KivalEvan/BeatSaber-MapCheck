@@ -4,6 +4,7 @@ import { toggleControl } from './controls';
 const checksBeforeNotes = [
    'aprilFools',
    'zip',
+   'mapSchema',
    'audio',
    'coverImage',
    'previewTime',
@@ -86,6 +87,18 @@ const orderById = new Map(
    outputOrder.map((id, output) => [id, { input: inputPositions.get(id)!, output }]),
 );
 
+export type IToggleCheckParams = IJsonObject & { readonly enabled: boolean };
+
+// Numeric and boolean defaults are examples of editable values. Preserve the shape
+// and readonly keys, including explicit string unions for ruleset choices.
+type CheckParameters<P extends IJsonObject> = IToggleCheckParams & {
+   [K in keyof P as K extends 'enabled' ? never : K]: P[K] extends boolean
+      ? boolean
+      : P[K] extends number
+        ? number
+        : P[K];
+};
+
 type CheckDefinitionInput<P extends IJsonObject> = Omit<
    ICheckDefinition<P>,
    'id' | 'order' | 'version'
@@ -93,7 +106,10 @@ type CheckDefinitionInput<P extends IJsonObject> = Omit<
 
 export function defineCheck<P extends IJsonObject>(
    definition: CheckDefinitionInput<P>,
-): ICheckDefinition<P> {
+): ICheckDefinition<CheckParameters<P>>;
+export function defineCheck(
+   definition: CheckDefinitionInput<IJsonObject>,
+): ICheckDefinition<IJsonObject> {
    const order = orderById.get(definition.id);
    if (order === undefined)
       throw new Error(`Check "${definition.id}" is missing from the check order.`);
@@ -101,15 +117,13 @@ export function defineCheck<P extends IJsonObject>(
    return { id, version, ...metadata, order };
 }
 
-export type IToggleCheckParams = IJsonObject & { readonly enabled: boolean };
-
 type CheckWithToggleInput<P extends IJsonObject> = Omit<CheckDefinitionInput<P>, 'controls'> & {
    readonly controls?: readonly ControlSpec[];
 };
 
 export function defineCheckWithToggle<P extends IJsonObject>(
    definition: CheckWithToggleInput<P>,
-): ICheckDefinition<P> {
+): ICheckDefinition<CheckParameters<P>> {
    return defineCheck<P>({
       ...definition,
       controls: [

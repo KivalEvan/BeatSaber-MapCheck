@@ -38,43 +38,60 @@ function chromaColorCheck(map: ICheckArgs, signal: AbortSignal): wrapper.IWrapBa
    const result: wrapper.IWrapBaseObject[] = [];
    const deltaECache = new Map<string, number>();
    const container = map.beatmap.noteContainer;
-   // Prepared color vectors stay stable for this synchronous scan.
-   const colorKeyCache = new Map<ColorArray, string>();
-   const colorKey = (color: ColorArray): string => {
-      let key = colorKeyCache.get(color);
-      if (key === undefined) {
-         key = String(color);
-         colorKeyCache.set(color, key);
-      }
-      return key;
+   // Keep the last two misses per vector for repeated same- and opposite-saber comparisons.
+   type CachedColor = {
+      readonly color: ColorArray;
+      readonly key: string;
+      previous: ColorArray | undefined;
+      distance: number | undefined;
+      other: ColorArray | undefined;
+      otherDistance: number | undefined;
    };
+   const colors = new Map<ColorArray, CachedColor>();
+   function cachedColor(color: ColorArray): CachedColor {
+      let cached = colors.get(color);
+      if (cached === undefined) {
+         cached = {
+            color,
+            key: String(color),
+            previous: undefined,
+            distance: undefined,
+            other: undefined,
+            otherDistance: undefined,
+         };
+         colors.set(color, cached);
+      }
+      return cached;
+   }
    for (let i = 0; i < container.length; i++) {
       if (signal.aborted) return [];
       const note = container[i];
       if (!hasSaberColor(note)) continue;
-      let noteColor: ColorArray | undefined;
-      let noteColorKey = '';
+      let sourceColor: CachedColor | undefined;
       for (let j = i + 1; j < container.length; j++) {
          if (signal.aborted) return [];
          const compareTo = container[j];
          if (!hasSaberColor(compareTo)) continue;
-         if (noteColor === undefined) {
-            noteColor = precalculated(note.data)[PrecalculateKey.COLOR];
-            noteColorKey = colorKey(noteColor);
-         }
+         sourceColor ??= cachedColor(precalculated(note.data)[PrecalculateKey.COLOR]);
          const compareToColor = precalculated(compareTo.data)[PrecalculateKey.COLOR];
-         const key = `${noteColorKey}|${colorKey(compareToColor)}`;
-         let deltaE = deltaECache.get(key);
+         let deltaE = sourceColor.previous === compareToColor ? sourceColor.distance : undefined;
+         if (deltaE === undefined && sourceColor.other === compareToColor)
+            deltaE = sourceColor.otherDistance;
          if (deltaE === undefined) {
-            deltaE = deltaE00(noteColor, compareToColor);
-            deltaECache.set(key, deltaE);
+            const key = `${sourceColor.key}|${cachedColor(compareToColor).key}`;
+            deltaE = deltaECache.get(key);
+            if (deltaE === undefined) {
+               deltaE = deltaE00(sourceColor.color, compareToColor);
+               deltaECache.set(key, deltaE);
+            }
+            sourceColor.other = sourceColor.previous;
+            sourceColor.otherDistance = sourceColor.distance;
+            sourceColor.previous = compareToColor;
+            sourceColor.distance = deltaE;
          }
-         if (
-            (note.data.color === compareTo.data.color && deltaE > 20) ||
-            (note.data.color !== compareTo.data.color && deltaE < 20)
-         )
-            result.push(compareTo.data);
-         if (note.data.color === compareTo.data.color) break;
+         const sameSaber = note.data.color === compareTo.data.color;
+         if (sameSaber ? deltaE > 20 : deltaE < 20) result.push(compareTo.data);
+         if (sameSaber) break;
       }
    }
    return result.sort((a, b) => a.time - b.time);

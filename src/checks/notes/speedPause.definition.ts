@@ -1,13 +1,7 @@
 import { tempoControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface ISpeedPauseParams extends IJsonObject {
-   readonly enabled: boolean;
-   maxTime: number;
-}
-
-export const speedPauseDefinition = defineCheckWithToggle<ISpeedPauseParams>({
+export const speedPauseDefinition = defineCheckWithToggle({
    id: 'speedPause',
    category: 'note',
    title: 'Speed Pause',
@@ -15,3 +9,5 @@ export const speedPauseDefinition = defineCheckWithToggle<ISpeedPauseParams>({
    defaults: { enabled: false, maxTime: 0.075 },
    controls: [tempoControl('maxTime', 'stream speed (ms): ', ' (prec): ')],
 });
+
+export type ISpeedPauseParams = typeof speedPauseDefinition.defaults;

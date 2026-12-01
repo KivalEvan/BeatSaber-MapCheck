@@ -1,13 +1,7 @@
 import { toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IAcceptablePrecParams extends IJsonObject {
-   readonly enabled: boolean;
-   prec: number[];
-}
-
-export const acceptablePrecDefinition = defineCheck<IAcceptablePrecParams>({
+export const acceptablePrecDefinition = defineCheck({
    id: 'acceptablePrec',
    category: 'note',
    title: 'Acceptable Beat Precision',
@@ -21,3 +15,5 @@ export const acceptablePrecDefinition = defineCheck<IAcceptablePrecParams>({
       { type: 'text', key: 'prec', label: '', parse: 'positive-integers' },
    ],
 });
+
+export type IAcceptablePrecParams = typeof acceptablePrecDefinition.defaults;

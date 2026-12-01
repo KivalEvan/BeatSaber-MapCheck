@@ -1,14 +1,7 @@
 import { numberControl, tempoControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface IShradoAngleParams extends IJsonObject {
-   readonly enabled: boolean;
-   distance: number;
-   maxTime: number;
-}
-
-export const shradoAngleDefinition = defineCheckWithToggle<IShradoAngleParams>({
+export const shradoAngleDefinition = defineCheckWithToggle({
    id: 'shradoAngle',
    category: 'note',
    title: 'shrado Angle',
@@ -24,3 +17,5 @@ export const shradoAngleDefinition = defineCheckWithToggle<IShradoAngleParams>({
       tempoControl('maxTime', 'max time (ms): ', ' (beat): ', { beatStep: 0.1 }),
    ],
 });
+
+export type IShradoAngleParams = typeof shradoAngleDefinition.defaults;

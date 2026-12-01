@@ -14,6 +14,8 @@ vi.mock('bsmap', async (importOriginal) => {
       ...actual,
       loadDifficulty: vi.fn(actual.loadDifficulty),
       loadLightshow: vi.fn(actual.loadLightshow),
+      getLogger: vi.fn(actual.getLogger),
+      validateJSON: vi.fn(actual.validateJSON),
    };
 });
 
@@ -602,6 +604,104 @@ describe('extractBeatmaps shared resources', () => {
          expect(Object.getPrototypeOf(leaf)).toBe(Object.prototype);
       }
       expect(countFor(textCalls, 'Shared.lightshow.dat')).toBe(1);
+   });
+
+   it.each([
+      { dataError: true, logging: false },
+      { dataError: false, logging: false },
+      { dataError: true, logging: true },
+      { dataError: false, logging: true },
+   ])(
+      'loads independent shared lightshows with dataError=$dataError and logging=$logging',
+      async ({ dataError, logging }) => {
+         if (logging) {
+            const logger = new bsmap.Logger();
+            vi.spyOn(logger, 'log').mockImplementation(() => {});
+            vi.mocked(bsmap.getLogger).mockReturnValue(logger);
+         }
+         const chart = bsmap.createBeatmap({
+            version: 4,
+            lightshow: { basicEvents: [{ time: 3, type: 0, value: 1, floatValue: 1 }] },
+         });
+         const saveOptions = { optimize: { enabled: false } };
+         const rawDifficulty = JSON.stringify(bsmap.saveDifficulty(chart, 4, saveOptions));
+         const rawLightshow = JSON.stringify(bsmap.saveLightshow(chart, 4, saveOptions));
+         const filenames = ['Easy.dat', 'Normal.dat'];
+         const info = makeInfo(
+            filenames.map((filename) => ({
+               filename,
+               difficulty: filename.slice(0, -4),
+               lightshowFilename: SHARED_LIGHTSHOW,
+            })),
+         );
+         const { archive } = makeArchive({
+            'Easy.dat': rawDifficulty,
+            'Normal.dat': rawDifficulty,
+            [SHARED_LIGHTSHOW]: rawLightshow,
+         });
+         try {
+            const maps = await loadMaps(info, archive, {
+               sorting: true,
+               dataCheck: true,
+               dataError,
+            });
+            const [easy, normal] = maps.map((map) => map.data.lightshow.basicEvents[0]);
+            expect(easy.time).toBe(3);
+            expect(easy).toEqual(normal);
+            expect(easy).not.toBe(normal);
+
+            if (dataError) {
+               const validations = vi.mocked(bsmap.validateJSON).mock.calls;
+               expect(validations.filter(([kind]) => kind === 'lightshow')).toHaveLength(
+                  logging ? 2 : 1,
+               );
+            } else {
+               expect(
+                  vi
+                     .mocked(bsmap.loadLightshow)
+                     .mock.calls.map(([, options]) =>
+                        typeof options === 'object' ? options.schemaCheck?.enabled : undefined,
+                     ),
+               ).toEqual([true, logging]);
+            }
+         } finally {
+            vi.mocked(bsmap.getLogger).mockReset();
+         }
+      },
+   );
+
+   it('reports and validates each shared file once while retaining both difficulties', async () => {
+      const info = makeInfo([
+         { difficulty: 'Easy', ...SHARED_RESOURCE_PATHS },
+         { difficulty: 'Normal', ...SHARED_RESOURCE_PATHS },
+      ]);
+      const gameplay = JSON.parse(difficultyJson(2));
+      gameplay.colorNotesData[0].x = 0.5;
+      const lighting = JSON.parse(lightshowJson(3));
+      lighting.basicEventsData[0].i = 1.5;
+      const { archive } = makeArchive({
+         [SHARED_RESOURCE_PATHS.filename]: JSON.stringify(gameplay),
+         [SHARED_LIGHTSHOW]: JSON.stringify(lighting),
+      });
+      const onSchemaError = vi.fn();
+      const maps = await extractBeatmaps(info, archive, {
+         parse: { ...STRICT_PARSE_OPTIONS, dataCheck: true },
+         audioInfo: AUDIO_INFO,
+         onSchemaError,
+      });
+
+      expect(maps.map((map) => map.data.difficulty.colorNotes[0].posX)).toEqual([0.5, 0.5]);
+      const lights = maps.map((map) => map.data.lightshow.basicEvents[0]);
+      expect(lights.map(({ value }) => value)).toEqual([1.5, 1.5]);
+      expect(lights[0]).not.toBe(lights[1]);
+      expect(onSchemaError.mock.calls).toEqual([
+         [SHARED_RESOURCE_PATHS.filename, expect.stringContaining('colorNotesData[0].x')],
+         [SHARED_LIGHTSHOW, expect.stringContaining('basicEventsData[0].i')],
+      ]);
+      expect(vi.mocked(bsmap.validateJSON).mock.calls.map(([kind]) => kind)).toEqual([
+         'difficulty',
+         'lightshow',
+      ]);
    });
 
    it('suppresses a shared lightshow parse error when dataError is false', async () => {

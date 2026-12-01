@@ -146,3 +146,16 @@ export function createNoteExecutor<P extends IJsonObject>(
       },
    };
 }
+
+export function createTimedNoteExecutor<P extends IJsonObject>(
+   definition: ICheckDefinition<P>,
+   severity: INoteResultTime['severity'],
+   code: string,
+   label: string,
+   find: (args: ICheckArgs, signal: AbortSignal) => readonly object[],
+): ICheckExecutor<P> {
+   return createNoteExecutor(definition, (args, _params, signal) => {
+      const values = find(args, signal);
+      return values.length ? [timedNoteResult(severity, code, label, values)] : [];
+   });
+}

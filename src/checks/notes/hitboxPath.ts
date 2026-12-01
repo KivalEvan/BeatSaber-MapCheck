@@ -1,10 +1,9 @@
-import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
 import type { PreparedColorNote } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection } from 'bsmap';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { hitboxPathDefinition, type IHitboxPathParams } from './hitboxPath.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { hitboxPathDefinition } from './hitboxPath.definition';
 import { nearbyNoteMatches, type HitboxObject } from './nearbyNoteMatches';
 
 function matchesHitboxPath(current: PreparedColorNote, target: HitboxObject): boolean {
@@ -19,13 +18,10 @@ function matchesHitboxPath(current: PreparedColorNote, target: HitboxObject): bo
    );
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IHitboxPathParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = nearbyNoteMatches(args.beatmap.noteContainer, signal, matchesHitboxPath);
-
-   return result.length ? [timedNoteResult('error', 'hitbox-path', 'Hitbox path', result)] : [];
-}
-export const hitboxPathExecutor = createNoteExecutor(hitboxPathDefinition, runLegacy);
+export const hitboxPathExecutor = createTimedNoteExecutor(
+   hitboxPathDefinition,
+   'error',
+   'hitbox-path',
+   'Hitbox path',
+   (args, signal) => nearbyNoteMatches(args.beatmap.noteContainer, signal, matchesHitboxPath),
+);

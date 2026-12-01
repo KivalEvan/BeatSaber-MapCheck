@@ -11,7 +11,7 @@ import {
 } from './archive.ts';
 import { extractBeatmaps, extractBpmInfo, extractInfoWithVersion } from './index.ts';
 import { PREPARATION_LIMITS } from './resourceLimits.ts';
-import type { IMapParseOptions } from './schemaCheck.ts';
+import type { IMapParseOptions, IMapSchemaIssue, SchemaErrorReporter } from './schemaCheck.ts';
 
 export interface IMapPreparationOptions {
    readonly load: {
@@ -39,6 +39,7 @@ export interface IPreparedMap {
    audioInfo: IBeatmapAudio | null;
    readonly duration: number | null;
    readonly warnings?: readonly string[];
+   readonly schemaIssues?: readonly IMapSchemaIssue[];
 }
 
 function tag(name: string) {
@@ -202,12 +203,21 @@ export async function prepareMapArchive(
    }
    const nested = Boolean(path);
    const warnings: string[] = [];
+   const schemaIssues = new Map<string, IMapSchemaIssue>();
+   const onSchemaError: SchemaErrorReporter = (filename, message) => {
+      if (!schemaIssues.has(filename)) schemaIssues.set(filename, { filename, message });
+   };
    if (roots.size > 1)
       warnings.push(`Multiple map folders found. Loaded ${path || 'the archive root'}.`);
 
    onProgress({ completed: 0, total: 1, percentage: 5, status: 'Parsing map info...' });
    logger?.tInfo(tag('prepareMap'), 'Parsing map info');
-   const { info, serializedInfoVersion } = await extractInfoWithVersion(zip, path, parse);
+   const { info, serializedInfoVersion } = await extractInfoWithVersion(
+      zip,
+      path,
+      parse,
+      onSchemaError,
+   );
    const difficultyEntries = info.difficulties.slice(0, PREPARATION_LIMITS.difficulties);
    if (difficultyEntries.length !== info.difficulties.length) {
       const message = `Only the first ${PREPARATION_LIMITS.difficulties} difficulty entries fit the preparation budget.`;
@@ -267,6 +277,7 @@ export async function prepareMapArchive(
       parse,
       audioInfo: audioInfoPromise,
       onWarning: (message) => warnings.push(message),
+      onSchemaError,
       onEntrySettled: () => {
          mapsCompleted++;
          reportItem('map', 1, mapsCompleted === mapCount);
@@ -299,5 +310,6 @@ export async function prepareMapArchive(
       audioInfo,
       duration,
       ...(warnings.length ? { warnings } : {}),
+      ...(schemaIssues.size ? { schemaIssues: [...schemaIssues.values()] } : {}),
    };
 }

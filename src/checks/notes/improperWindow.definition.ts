@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IImproperWindowParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const improperWindowDefinition = defineToggleCheck({
    id: 'improperWindow',

@@ -1,21 +1,8 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 import { controlGroup, controlList } from '../groupedControls';
 
-export interface IImproperChainParams extends IJsonObject {
-   readonly enabled: boolean;
-   Unrankable: boolean;
-   BeatLeader: boolean;
-   minSliceCount: number;
-   openingNoteCount: number;
-   maxDirectionAngle: number;
-   linkHorizontalMargin: number;
-   linkVerticalMargin: number;
-   recoveryMultiplier: number;
-}
-
-export const improperChainDefinition = defineCheck<IImproperChainParams>({
+export const improperChainDefinition = defineCheck({
    id: 'improperChain',
    version: 2,
    category: 'note',
@@ -76,3 +63,5 @@ export const improperChainDefinition = defineCheck<IImproperChainParams>({
       ),
    ],
 });
+
+export type IImproperChainParams = typeof improperChainDefinition.defaults;

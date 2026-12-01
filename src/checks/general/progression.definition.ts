@@ -1,19 +1,8 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 import { controlList } from '../groupedControls';
 
-export interface IProgressionParams extends IJsonObject {
-   readonly enabled: boolean;
-   readonly songDuration: number;
-   readonly ExpertPlus: boolean;
-   readonly Expert: boolean;
-   readonly Hard: boolean;
-   readonly Normal: boolean;
-   readonly Easy: boolean;
-}
-
-export const progressionDefinition = defineCheck<IProgressionParams>({
+export const progressionDefinition = defineCheck({
    id: 'progression',
    version: 2,
    category: 'general',
@@ -28,7 +17,7 @@ export const progressionDefinition = defineCheck<IProgressionParams>({
       Hard: true,
       Normal: true,
       Easy: true,
-   },
+   } as const,
    controls: [
       toggleControl('enabled', 'Difficulty Progression', {
          description: 'Check the numerical ScoreSaber difficulty spread requirements.',
@@ -59,3 +48,5 @@ export const progressionDefinition = defineCheck<IProgressionParams>({
       }),
    ],
 });
+
+export type IProgressionParams = typeof progressionDefinition.defaults;

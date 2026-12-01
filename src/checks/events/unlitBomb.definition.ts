@@ -1,21 +1,18 @@
 import { numberControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface IUnlitBombParams extends IJsonObject {
-   readonly enabled: boolean;
-   rule: 'general' | 'beatleader';
-   minBrightness: number;
-   reactionTime: number;
-}
-
-export const unlitBombDefinition = defineCheckWithToggle<IUnlitBombParams>({
+export const unlitBombDefinition = defineCheckWithToggle({
    id: 'unlitBomb',
    version: 2,
    category: 'event',
    title: 'Unlit Bomb',
    description: 'Check basic lighting before bombs. GLS and custom lighting require manual review.',
-   defaults: { enabled: true, rule: 'general', minBrightness: 0.5, reactionTime: 0.25 },
+   defaults: {
+      enabled: true,
+      rule: 'general' as 'general' | 'beatleader',
+      minBrightness: 0.5,
+      reactionTime: 0.25,
+   },
    controls: [
       {
          type: 'select',
@@ -40,3 +37,5 @@ export const unlitBombDefinition = defineCheckWithToggle<IUnlitBombParams>({
       }),
    ],
 });
+
+export type IUnlitBombParams = typeof unlitBombDefinition.defaults;

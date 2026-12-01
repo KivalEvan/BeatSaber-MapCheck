@@ -1,17 +1,7 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface IShortObstacleParams extends IJsonObject {
-   readonly enabled: boolean;
-   readonly minDuration: number;
-   readonly BeatLeader: boolean;
-   readonly trailingMinDuration: number;
-   readonly longWallGrace: number;
-   readonly anyWallGrace: number;
-}
-
-export const shortObstacleDefinition = defineCheckWithToggle<IShortObstacleParams>({
+export const shortObstacleDefinition = defineCheckWithToggle({
    id: 'shortObstacle',
    category: 'obstacle',
    title: 'Short Obstacle',
@@ -23,7 +13,7 @@ export const shortObstacleDefinition = defineCheckWithToggle<IShortObstacleParam
       trailingMinDuration: 0.0138,
       longWallGrace: 0.25,
       anyWallGrace: 0.1,
-   },
+   } as const,
    controls: [
       numberControl('minDuration', 'Min duration (standard, s)', {
          min: 0,
@@ -54,3 +44,5 @@ export const shortObstacleDefinition = defineCheckWithToggle<IShortObstacleParam
       }),
    ],
 });
+
+export type IShortObstacleParams = typeof shortObstacleDefinition.defaults;

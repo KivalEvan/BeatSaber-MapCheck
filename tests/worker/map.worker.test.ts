@@ -203,7 +203,9 @@ function delayLoad(title: string, errorMessage?: string): Deferred<void> {
 
 function mockAnalysis(analyzeChecks: (request: IAnalysisRequest) => Promise<IAnalysisSnapshot>) {
    vi.doMock('../../src/checks/analysisService.ts', () => ({ analyzeChecks }));
-   vi.doMock('../../src/checks/workerRegistry.ts', () => ({ workerCheckRegistry: {} }));
+   vi.doMock('../../src/checks/workerRegistry.ts', () => ({
+      workerCheckRegistry: { checks: [], byId: new Map() },
+   }));
 }
 
 function deferAnalysis() {
@@ -387,8 +389,8 @@ describe('map worker lifecycle', () => {
       vi.restoreAllMocks();
    });
 
-   it.each(['invalid lane', 'unsupported version', 'invalid JSON'])(
-      'classifies the strict load response for %s',
+   it.each(['unsupported version', 'invalid JSON'])(
+      'stops on an unreadable chart with %s',
       async (problem) => {
          const chart = createBeatmap({
             version: 4,
@@ -396,7 +398,6 @@ describe('map worker lifecycle', () => {
          });
          const files = unzipSync(new Uint8Array(chartArchive(4, 'DefaultEnvironment', chart)));
          const difficulty = JSON.parse(strFromU8(files['Easy.dat']));
-         if (problem === 'invalid lane') difficulty.colorNotesData[0].x = 0.5;
          if (problem === 'unsupported version') difficulty.version = '9.0.0';
          files['Easy.dat'] = strToU8(problem === 'invalid JSON' ? '{' : JSON.stringify(difficulty));
 
@@ -409,42 +410,59 @@ describe('map worker lifecycle', () => {
             (message): message is IMapWorkerError =>
                responseFor('strict')(message) && message.type === 'error',
          );
-         if (problem === 'invalid lane') {
-            expect(error.error).toMatchObject({
-               code: 'beatmap-schema',
-               message: expect.stringContaining('colorNotesData[0].x'),
-            });
-            const relaxed = loadRequest('relaxed', 'relaxed-load', archive());
-            relaxed.options = {
-               ...strict.options,
-               parse: { ...strict.options.parse, dataError: false },
-            };
-            harness.dispatch(relaxed);
-            expect((await harness.waitFor(preparedFor('relaxed'))).data.beatmaps).toHaveLength(1);
-         } else {
-            expect(error.error.code).toBeUndefined();
-         }
+         expect(error.error.code).toBeUndefined();
       },
    );
 
-   it.each([2, 3] as const)('loads v%i maps through the worker with Data check off', async (version) => {
-      harness = await createWorkerHarness();
-      const chart = createBeatmap({
-         version,
-         difficulty: { colorNotes: [{ time: 2, posX: 0.5, posY: 1, color: 0, direction: 1 }] },
-      });
-      const archive = () => chartArchive(version, 'DefaultEnvironment', chart);
-      const strict = loadRequest('legacy-strict', 'legacy-strict', archive());
-      strict.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataCheck: true } };
-      harness.dispatch(strict);
-      const error = await harness.waitFor(
-         (message): message is IMapWorkerError =>
-            responseFor('legacy-strict')(message) && message.type === 'error',
-      );
-      expect(error.error).toMatchObject({ code: 'beatmap-schema' });
-      const loaded = await preparedChart(harness, 'legacy-relaxed', archive());
-      expect(loaded.info.filename).toBe('Easy.dat');
-   });
+   it.each([
+      [2, '_notes[0]._lineIndex'],
+      [3, 'colorNotes[0].x'],
+      [4, 'colorNotesData[0].x'],
+   ] as const)(
+      'reports a v%i chart schema error in General while still loading it',
+      async (version, field) => {
+         harness = await createWorkerHarness();
+         const chart = createBeatmap({
+            version,
+            difficulty: { colorNotes: [{ time: 2, posX: 0.5, posY: 1, color: 0, direction: 1 }] },
+         });
+         for (const dataCheck of [true, false]) {
+            const id = `schema-${dataCheck}`;
+            const request = loadRequest(id, id, chartArchive(version, 'DefaultEnvironment', chart));
+            request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, dataCheck } };
+            const loaded = await loadResponse(harness, request);
+            if (loaded.type === 'error') throw new Error(loaded.error.message);
+            expect(loaded.data.beatmaps.map(({ info }) => info.filename)).toEqual(['Easy.dat']);
+
+            const requestId = `check-${id}`;
+            harness.dispatch({
+               ...analysisRequest(requestId, id),
+               parameters: { mapSchema: { enabled: true } },
+            });
+            const result = await harness.waitFor(
+               (message): message is IAnalysisWorkerComplete | IAnalysisWorkerError =>
+                  (isMessageOfType<IAnalysisWorkerComplete>('complete')(message) ||
+                     isMessageOfType<IAnalysisWorkerError>('error')(message)) &&
+                  message.requestId === requestId,
+            );
+            if (result.type === 'error') throw new Error(result.error.message);
+            expect(result.snapshot.general).toEqual(
+               dataCheck
+                  ? [
+                       expect.objectContaining({
+                          checkId: 'mapSchema',
+                          severity: 'error',
+                          message: [
+                             { type: 'text', text: 'Easy.dat' },
+                             { type: 'text', text: expect.stringContaining(field) },
+                          ],
+                       }),
+                    ]
+                  : [],
+            );
+         }
+      },
+   );
 
    it('transfers timed check locations from the prepared worker', async () => {
       harness = await createWorkerHarness();
@@ -799,6 +817,34 @@ describe('map worker lifecycle', () => {
          );
       }
    });
+
+   it.each([
+      { dataCheck: true, dataError: true },
+      { dataCheck: true, dataError: false },
+      { dataCheck: false, dataError: true },
+   ])(
+      'uses the v3 BPM beat default with dataCheck=$dataCheck and dataError=$dataError',
+      async (validation) => {
+         const chart = createBeatmap({
+            version: 3,
+            difficulty: { colorNotes: [{ time: 0 }, { time: 12 }] },
+         });
+         const files = unzipSync(new Uint8Array(chartArchive(3, 'DefaultEnvironment', chart)));
+         files['Easy.dat'] = jsonBytes({
+            ...serializeV3Difficulty(chart),
+            bpmEvents: [{ b: 8, m: 0 }, { m: 60 }, { b: 4, m: 240 }],
+         });
+
+         harness = await createWorkerHarness();
+         const request = loadRequest('bpm-default', 'bpm-default', zipFiles(files));
+         request.options = { ...LOAD_OPTIONS, parse: { ...LOAD_OPTIONS.parse, ...validation } };
+         const response = await loadResponse(harness, request);
+         if (response.type === 'error') throw new Error(response.error.message);
+         expect(response.data.beatmaps).toHaveLength(1);
+         // Four beats each at 60, 240 and the base 120 BPM take seven seconds.
+         expect(response.data.beatmaps[0].statsValues['stats__table-nps-mapped']).toBe('0.29');
+      },
+   );
 
    it.each([2, 3] as const)(
       'projects Play Time endpoints in v%i including beat zero',

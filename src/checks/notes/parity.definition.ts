@@ -1,16 +1,8 @@
 import { toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 import { controlGroup } from '../groupedControls';
 
-export interface IParityParams extends IJsonObject {
-   readonly enabled: boolean;
-   warningThres: number;
-   errorThres: number;
-   allowedRot: number;
-}
-
-export const parityDefinition = defineCheck<IParityParams>({
+export const parityDefinition = defineCheck({
    id: 'parity',
    category: 'note',
    title: 'Parity Check',
@@ -22,3 +14,5 @@ export const parityDefinition = defineCheck<IParityParams>({
       ),
    ],
 });
+
+export type IParityParams = typeof parityDefinition.defaults;

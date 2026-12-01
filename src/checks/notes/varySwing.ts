@@ -1,6 +1,6 @@
-import { ICheckArgs, IBeatmapContainer } from '../../types';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { type IVarySwingParams, varySwingDefinition } from './varySwing.definition';
+import { IBeatmapContainer } from '../../types';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { varySwingDefinition } from './varySwing.definition';
 
 function check(difficulty: IBeatmapContainer, signal: AbortSignal) {
    const { swingAnalysis } = difficulty;
@@ -11,15 +11,10 @@ function check(difficulty: IBeatmapContainer, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IVarySwingParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args.beatmap, signal);
-
-   return result.length
-      ? [timedNoteResult('error', 'varying-swing-speed', 'Varying swing speed', result)]
-      : [];
-}
-export const varySwingExecutor = createNoteExecutor(varySwingDefinition, runLegacy);
+export const varySwingExecutor = createTimedNoteExecutor(
+   varySwingDefinition,
+   'error',
+   'varying-swing-speed',
+   'Varying swing speed',
+   (args, signal) => check(args.beatmap, signal),
+);

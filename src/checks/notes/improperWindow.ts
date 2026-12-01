@@ -2,8 +2,8 @@ import { isSlantedWindow, NoteColor, NoteDirection, wrapper } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { ObjectContainerType } from '../../beatmap/container';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { improperWindowDefinition, type IImproperWindowParams } from './improperWindow.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { improperWindowDefinition } from './improperWindow.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    const { timeProcessor, noteContainer } = args.beatmap;
@@ -41,15 +41,10 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IImproperWindowParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args, signal);
-
-   return result.length
-      ? [timedNoteResult('error', 'improper-window-snap', 'Improper window snap', result)]
-      : [];
-}
-export const improperWindowExecutor = createNoteExecutor(improperWindowDefinition, runLegacy);
+export const improperWindowExecutor = createTimedNoteExecutor(
+   improperWindowDefinition,
+   'error',
+   'improper-window-snap',
+   'Improper window snap',
+   check,
+);

@@ -1,5 +1,6 @@
 import type { wrapper } from 'bsmap';
 import type { IBeatmapContainer } from '../../beatmap/container';
+import type { IMapSchemaIssue } from '../../beatmap/loading/schemaCheck';
 
 export type JsonPrimitive = boolean | number | string | null;
 export type JsonValue = JsonPrimitive | IJsonObject | IJsonArray;
@@ -205,6 +206,7 @@ interface ICheckContextBase {
 export interface IGeneralCheckContext extends ICheckContextBase {
    readonly target: 'general';
    readonly beatmap: null;
+   readonly schemaIssues?: readonly IMapSchemaIssue[];
 }
 
 export interface IDifficultyCheckContext extends ICheckContextBase {

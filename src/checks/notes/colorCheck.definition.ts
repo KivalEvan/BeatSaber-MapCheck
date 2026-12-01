@@ -1,12 +1,7 @@
 import { toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IColorCheckParams extends IJsonObject {
-   readonly enabled: boolean;
-}
-
-export const colorCheckDefinition = defineCheck<IColorCheckParams>({
+export const colorCheckDefinition = defineCheck({
    id: 'colorCheck',
    category: 'note',
    title: 'Color Check',
@@ -18,3 +13,5 @@ export const colorCheckDefinition = defineCheck<IColorCheckParams>({
       }),
    ],
 });
+
+export type IColorCheckParams = typeof colorCheckDefinition.defaults;

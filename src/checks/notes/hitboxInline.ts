@@ -3,8 +3,8 @@ import { isInline, NoteColor } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { ICheckArgs } from '../../types';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { hitboxInlineDefinition, type IHitboxInlineParams } from './hitboxInline.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { hitboxInlineDefinition } from './hitboxInline.definition';
 
 const constant = 0;
 
@@ -48,13 +48,10 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    return arr;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IHitboxInlineParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args, signal);
-
-   return result.length ? [timedNoteResult('rank', 'hitbox-inline', 'Hitbox inline', result)] : [];
-}
-export const hitboxInlineExecutor = createNoteExecutor(hitboxInlineDefinition, runLegacy);
+export const hitboxInlineExecutor = createTimedNoteExecutor(
+   hitboxInlineDefinition,
+   'rank',
+   'hitbox-inline',
+   'Hitbox inline',
+   check,
+);

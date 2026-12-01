@@ -1,13 +1,7 @@
 import { tempoControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
 
-export interface ISlowSliderParams extends IJsonObject {
-   readonly enabled: boolean;
-   minSpeed: number;
-}
-
-export const slowSliderDefinition = defineCheckWithToggle<ISlowSliderParams>({
+export const slowSliderDefinition = defineCheckWithToggle({
    id: 'slowSlider',
    category: 'note',
    title: 'Slow Slider',
@@ -15,3 +9,5 @@ export const slowSliderDefinition = defineCheckWithToggle<ISlowSliderParams>({
    defaults: { enabled: true, minSpeed: 0.025 },
    controls: [tempoControl('minSpeed', 'min speed (ms): ', ' (prec): ')],
 });
+
+export type ISlowSliderParams = typeof slowSliderDefinition.defaults;

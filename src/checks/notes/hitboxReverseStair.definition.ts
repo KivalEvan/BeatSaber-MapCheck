@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IHitboxReverseStairParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const hitboxReverseStairDefinition = defineToggleCheck({
    id: 'hitboxReverseStair',

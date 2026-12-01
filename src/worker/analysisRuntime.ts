@@ -1,12 +1,16 @@
-import type { PackTimedLocations } from '../checks/analysisService.ts';
+import type { IAnalysisRegistry, PackTimedLocations } from '../checks/analysisService.ts';
+import { cachePreparedCheckResults } from './preparedCheckCache.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
 import type { IPreparedMap } from '../beatmap/loading/prepare.ts';
 import type { IAnalysisWorkerRequest } from './analysisProtocol.ts';
 import type {
    CheckContext,
+   IGeneralCheckContext,
    IAnalysisProgress,
    IAnalysisSnapshot,
 } from '../types/checks/contracts.ts';
+
+const registries = new WeakMap<IPreparedMap, IAnalysisRegistry>();
 
 type AnalysisRequest = Omit<IAnalysisWorkerRequest, 'type' | 'requestId'>;
 
@@ -53,12 +57,16 @@ function analysisContexts(request: AnalysisRequest, prepared: IPreparedMap): Che
          throw new Error('Select a loaded characteristic and difficulty before analysing.');
       return [difficultyContext(selected)];
    }
-   if (request.scope === 'general') return [{ ...shared, target: 'general', beatmap: null }];
    if (request.scope === 'all') return prepared.beatmaps.map(difficultyContext);
-   return [
-      { ...shared, target: 'general', beatmap: null },
-      ...prepared.beatmaps.map(difficultyContext),
-   ];
+   const general: IGeneralCheckContext = {
+      ...shared,
+      target: 'general',
+      beatmap: null,
+      schemaIssues: prepared.schemaIssues,
+   };
+   return request.scope === 'general'
+      ? [general]
+      : [general, ...prepared.beatmaps.map(difficultyContext)];
 }
 
 export async function analyzePreparedMap(
@@ -70,6 +78,11 @@ export async function analyzePreparedMap(
 ): Promise<IAnalysisSnapshot> {
    const prepared = getPreparedMap();
    const [{ analyzeChecks }, { workerCheckRegistry }] = await loadAnalysisModules();
+   let registry = registries.get(prepared);
+   if (!registry) {
+      registry = cachePreparedCheckResults(workerCheckRegistry);
+      registries.set(prepared, registry);
+   }
    return analyzeChecks(
       {
          contexts: analysisContexts(request, prepared),
@@ -81,6 +94,6 @@ export async function analyzePreparedMap(
          includeLocationTimes: true,
          packTimedLocations,
       },
-      workerCheckRegistry,
+      registry,
    );
 }

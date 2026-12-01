@@ -3,8 +3,8 @@ import { IObjectContainerBomb, ObjectContainerType } from '../../beatmap/contain
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection } from 'bsmap';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { hammerHitDefinition, type IHammerHitParams } from './hammerHit.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { hammerHitDefinition } from './hammerHit.definition';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    if (signal.aborted) return [];
@@ -67,13 +67,10 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IHammerHitParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args, signal);
-
-   return result.length ? [timedNoteResult('error', 'hammer-hit', 'Hammer hit', result)] : [];
-}
-export const hammerHitExecutor = createNoteExecutor(hammerHitDefinition, runLegacy);
+export const hammerHitExecutor = createTimedNoteExecutor(
+   hammerHitDefinition,
+   'error',
+   'hammer-hit',
+   'Hammer hit',
+   check,
+);

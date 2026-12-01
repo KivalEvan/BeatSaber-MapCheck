@@ -5,11 +5,8 @@ import { ObjectContainerType } from '../../beatmap/container';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import {
-   hitboxReverseStairDefinition,
-   type IHitboxReverseStairParams,
-} from './hitboxReverseStair.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { hitboxReverseStairDefinition } from './hitboxReverseStair.definition';
 
 const swingTimeOffset = 0.03414823529;
 const swingReach = 1.425; // Saber length plus the hitbox.
@@ -96,18 +93,10 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IHitboxReverseStairParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args, signal);
-
-   return result.length
-      ? [timedNoteResult('rank', 'hitbox-reverse-staircase', 'Hitbox reverse staircase', result)]
-      : [];
-}
-export const hitboxReverseStairExecutor = createNoteExecutor(
+export const hitboxReverseStairExecutor = createTimedNoteExecutor(
    hitboxReverseStairDefinition,
-   runLegacy,
+   'rank',
+   'hitbox-reverse-staircase',
+   'Hitbox reverse staircase',
+   check,
 );

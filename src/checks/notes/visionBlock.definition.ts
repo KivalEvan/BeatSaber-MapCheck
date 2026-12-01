@@ -1,21 +1,18 @@
 import { tempoControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IVisionBlockParams extends IJsonObject {
-   readonly enabled: boolean;
-   specific: 'difficulty' | 'time' | 'beatleader';
-   minTime: number;
-   maxTime: number;
-}
-
-export const visionBlockDefinition = defineCheck<IVisionBlockParams>({
+export const visionBlockDefinition = defineCheck({
    id: 'visionBlock',
    category: 'note',
    title: 'Vision Block',
    description:
       'Find possible vision blocks caused by center notes. BeatLeader visibility also needs rating-based and in-game review.',
-   defaults: { enabled: true, specific: 'difficulty', minTime: 0.1, maxTime: 0.5 },
+   defaults: {
+      enabled: true,
+      specific: 'difficulty' as 'difficulty' | 'time' | 'beatleader',
+      minTime: 0.1,
+      maxTime: 0.5,
+   },
    controls: [
       toggleControl('enabled', 'Vision Block', {
          description: 'Check for vision block caused by center note.',
@@ -37,3 +34,5 @@ export const visionBlockDefinition = defineCheck<IVisionBlockParams>({
       tempoControl('maxTime', 'max time (ms): ', ' (beat): ', { beatStep: 0.1 }),
    ],
 });
+
+export type IVisionBlockParams = typeof visionBlockDefinition.defaults;

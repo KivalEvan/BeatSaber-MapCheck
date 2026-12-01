@@ -1,24 +1,21 @@
 import { numberControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheckWithToggle } from '../../types/checks/order';
-
-export interface IDifficultyLabelParams extends IJsonObject {
-   readonly enabled: boolean;
-   rules: DifficultyLabelRules;
-   maxCharacters: number;
-}
 
 export enum DifficultyLabelRules {
    Characters = 'characters',
    BeatLeader = 'beatleader',
 }
 
-export const difficultyLabelDefinition = defineCheckWithToggle<IDifficultyLabelParams>({
+export const difficultyLabelDefinition = defineCheckWithToggle({
    id: 'difficultyLabel',
    category: 'other',
    title: 'Difficulty Label Check',
    description: 'Check label character limits. Display and star order require manual review.',
-   defaults: { enabled: true, rules: DifficultyLabelRules.Characters, maxCharacters: 30 },
+   defaults: {
+      enabled: true,
+      rules: DifficultyLabelRules.Characters as DifficultyLabelRules,
+      maxCharacters: 30,
+   },
    controls: [
       {
          type: 'select',
@@ -38,3 +35,5 @@ export const difficultyLabelDefinition = defineCheckWithToggle<IDifficultyLabelP
       }),
    ],
 });
+
+export type IDifficultyLabelParams = typeof difficultyLabelDefinition.defaults;

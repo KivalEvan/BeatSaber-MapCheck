@@ -1,11 +1,6 @@
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IAprilFoolsParams extends IJsonObject {
-   readonly enabled: boolean;
-}
-
-export const aprilFoolsDefinition = defineCheck<IAprilFoolsParams>({
+export const aprilFoolsDefinition = defineCheck({
    id: 'aprilFools',
    category: 'general',
    title: 'April Fools',
@@ -13,3 +8,5 @@ export const aprilFoolsDefinition = defineCheck<IAprilFoolsParams>({
    defaults: { enabled: true },
    controls: [],
 });
+
+export type IAprilFoolsParams = typeof aprilFoolsDefinition.defaults;

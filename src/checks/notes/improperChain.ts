@@ -241,6 +241,7 @@ export function runLegacy(
    signal: AbortSignal,
 ): NoteResult[] {
    if (params.BeatLeader) return detailedChains(args, params, signal);
+   if (!args.beatmap.orderedDifficulty.chains.length) return [];
    const improper = chainImproper(args, signal);
    const unrankable = params.Unrankable ? chainUnrankable(args, signal) : [];
 

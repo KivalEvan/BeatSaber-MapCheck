@@ -1,12 +1,7 @@
 import { toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IWallVisibilityParams extends IJsonObject {
-   readonly enabled: boolean;
-}
-
-export const wallVisibilityDefinition = defineCheck<IWallVisibilityParams>({
+export const wallVisibilityDefinition = defineCheck({
    id: 'wallVisibility',
    category: 'other',
    title: 'Wall Visibility',
@@ -15,3 +10,5 @@ export const wallVisibilityDefinition = defineCheck<IWallVisibilityParams>({
    defaults: { enabled: false },
    controls: [toggleControl('enabled', 'Wall visibility')],
 });
+
+export type IWallVisibilityParams = typeof wallVisibilityDefinition.defaults;

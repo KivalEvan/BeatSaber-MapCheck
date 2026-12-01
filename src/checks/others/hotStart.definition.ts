@@ -1,13 +1,7 @@
 import { numberControl, toggleControl } from '../../types/checks/controls';
-import type { IJsonObject } from '../../types/checks/contracts';
 import { defineCheck } from '../../types/checks/order';
 
-export interface IHotStartParams extends IJsonObject {
-   readonly enabled: boolean;
-   time: number;
-}
-
-export const hotStartDefinition = defineCheck<IHotStartParams>({
+export const hotStartDefinition = defineCheck({
    id: 'hotStart',
    category: 'other',
    title: 'Hot Start',
@@ -20,3 +14,5 @@ export const hotStartDefinition = defineCheck<IHotStartParams>({
       numberControl('time', '', { min: 0, step: 0.1, absolute: true, decimals: 3 }),
    ],
 });
+
+export type IHotStartParams = typeof hotStartDefinition.defaults;

@@ -24,20 +24,27 @@ export const DEFAULT_MAP_PARSE_OPTIONS: Readonly<IMapParseOptions> = Object.free
    archiveSafetyChecks: false,
 });
 
-export function schemaCheckOptions(options: IMapParseOptions) {
+export function schemaCheckOptions(options: IMapParseOptions, strict = options.dataError) {
    return {
       enabled: options.dataCheck,
       throwOn: {
-         missing: options.dataError,
-         nullish: options.dataError,
-         wrongType: options.dataError,
-         notInt: options.dataError,
-         notUnsigned: options.dataError,
+         missing: strict,
+         nullish: strict,
+         wrongType: strict,
+         notInt: strict,
+         notUnsigned: strict,
       },
    };
 }
 
 type CheckedMapFile = 'info' | 'difficulty' | 'lightshow';
+
+export interface IMapSchemaIssue {
+   readonly filename: string;
+   readonly message: string;
+}
+
+export type SchemaErrorReporter = (filename: string, message: string) => void;
 
 function checkedVersion(type: CheckedMapFile, json: Record<string, unknown>) {
    const rawVersion = retrieveVersion(json);
@@ -61,23 +68,18 @@ export function checkedSchemaOptions(
    type: CheckedMapFile,
    json: unknown,
    options: IMapParseOptions,
+   reportError?: (message: string) => void,
 ) {
-   const configured = schemaCheckOptions(options);
-   if (
-      !options.dataCheck ||
-      !options.dataError ||
-      !json ||
-      typeof json !== 'object' ||
-      Array.isArray(json)
-   )
+   const strict = options.dataError || reportError !== undefined;
+   const configured = schemaCheckOptions(options, strict);
+   if (!options.dataCheck || !strict || !json || typeof json !== 'object' || Array.isArray(json))
       return configured;
 
    // Keep version and object-shape failures with the bsmap loader.
    const version = checkedVersion(type, json as Record<string, unknown>);
    if (version === undefined || !isSupportedMajorVersion(type, version)) return configured;
 
-   // Run the same strict validator where the failure can be identified.
-   // The subsequent loader still owns deserialization and any conversion errors.
+   // Check once so the loader can deserialize the same data even after a schema finding.
    try {
       validateJSON(
          type,
@@ -86,8 +88,9 @@ export function checkedSchemaOptions(
          configured,
       );
    } catch (error) {
-      if (error instanceof Error) throw new BeatmapSchemaError(error.message, { cause: error });
-      throw error;
+      if (!(error instanceof Error)) throw error;
+      if (!reportError) throw new BeatmapSchemaError(error.message, { cause: error });
+      reportError(error.message);
    }
    return { enabled: false };
 }

@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IVarySwingParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const varySwingDefinition = defineToggleCheck({
    id: 'varySwing',

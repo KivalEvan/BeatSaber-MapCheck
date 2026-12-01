@@ -58,15 +58,16 @@ import {
    DEFAULT_MAP_PARSE_OPTIONS,
    checkedSchemaOptions,
    type IMapParseOptions,
+   type SchemaErrorReporter,
 } from './schemaCheck.ts';
 import type { IMapArchive } from './archive.ts';
 import { PREPARATION_LIMITS } from './resourceLimits.ts';
 
 type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
 type SerializedLightshow = InferBeatmapSerial<'lightshow'>;
-type SerializedBpmChange = NonNullable<Parameters<typeof TimeProcessor.create>[1]>[number];
+type BpmChange = NonNullable<Parameters<typeof TimeProcessor.create>[1]>[number];
 
-type LightshowReader = () => SerializedLightshow;
+type LightshowReader = (infoBeatmap: wrapper.IWrapInfoBeatmap) => wrapper.IWrapBeatmap | undefined;
 
 type DifficultyPreparationResult =
    | {
@@ -171,19 +172,9 @@ function serializedSchemaVersion(
    return null;
 }
 
-function serializedBpmChanges(
-   difficulty: SerializedDifficulty | null | undefined,
-   version: number,
-): SerializedBpmChange[] {
-   if (!difficulty) return [];
-   if (version === 3 && 'bpmEvents' in difficulty) return difficulty.bpmEvents ?? [];
-   if (version === 1 && '_BPMChanges' in difficulty) return difficulty._BPMChanges ?? [];
-   return [];
-}
-
-function editorBpmChanges(value: unknown): SerializedBpmChange[] {
+function editorBpmChanges(value: unknown): BpmChange[] {
    if (!Array.isArray(value)) return [];
-   return value.filter((entry): entry is SerializedBpmChange => {
+   return value.filter((entry): entry is BpmChange => {
       if (!entry || typeof entry !== 'object') return false;
       const beat = entry.time ?? entry._time ?? entry.b;
       const bpm = entry.BPM ?? entry._BPM ?? entry._bpm ?? entry.bpm ?? entry.m;
@@ -192,39 +183,20 @@ function editorBpmChanges(value: unknown): SerializedBpmChange[] {
 }
 
 function selectBpmChanges(
-   beatmap: wrapper.IWrapBeatmap,
-   jsonDifficulty: SerializedDifficulty | null | undefined,
+   { bpmEvents, customData }: wrapper.IWrapBeatmap['difficulty'],
    version: number,
-): Parameters<typeof TimeProcessor.create>[1] {
+): BpmChange[] {
    switch (version) {
       case 1:
-         return editorBpmChanges(serializedBpmChanges(jsonDifficulty, version));
+         return editorBpmChanges(customData._bpmChanges);
       case 2:
-         return editorBpmChanges(
-            beatmap.difficulty.customData._BPMChanges ?? beatmap.difficulty.customData._bpmChanges,
-         );
-      case 3: {
-         const events = serializedBpmChanges(jsonDifficulty, version);
-         // The v3 `m` representation already interprets zero as the base BPM.
-         if (
-            !Array.isArray(events) ||
-            events.some(
-               (event) =>
-                  !event ||
-                  typeof event !== 'object' ||
-                  !('b' in event) ||
-                  !('m' in event) ||
-                  !Number.isFinite(event.b) ||
-                  typeof event.m !== 'number' ||
-                  !Number.isFinite(event.m) ||
-                  event.m < 0,
-            )
-         ) {
-            throw new Error('Difficulty has an invalid BPM event.');
-         }
-         // Keep wrapper changes before serialized events, including equal-time entries.
-         return [...editorBpmChanges(beatmap.difficulty.customData.BPMChanges), ...events];
-      }
+         return editorBpmChanges(customData._BPMChanges ?? customData._bpmChanges);
+      case 3:
+         // TimeProcessor interprets zero as the base BPM in its v3 input format.
+         return [
+            ...editorBpmChanges(customData.BPMChanges),
+            ...bpmEvents.map(({ time, bpm }) => ({ b: time, m: bpm })),
+         ];
       default:
          return [];
    }
@@ -253,6 +225,7 @@ function extractLightshowReader(
    infoDiff: wrapper.IWrapInfoBeatmap,
    path: string,
    parseOptions: IMapParseOptions,
+   onSchemaError: SchemaErrorReporter | undefined,
    warn?: (message: string) => void,
 ): LightshowReader | undefined {
    const logger = getLogger();
@@ -261,15 +234,36 @@ function extractLightshowReader(
       `Loading ${infoDiff.characteristic} ${infoDiff.difficulty} lightshow`,
    );
    try {
-      const file = zip.file(path + infoDiff.lightshowFilename);
+      const filename = path + infoDiff.lightshowFilename;
+      const file = zip.file(filename);
       if (!file) throw new Error('File is missing.');
       const text = file.text();
       // Each distinct preparation owns the graph consumed by the wrapper.
       let first: SerializedLightshow | undefined = JSON.parse(text);
-      return () => {
-         const value: SerializedLightshow = first === undefined ? JSON.parse(text) : first;
+      let validated = false;
+      return (entry) => {
+         const json: SerializedLightshow = first === undefined ? JSON.parse(text) : first;
          first = undefined;
-         return value;
+         const currentLogger = getLogger();
+         const allowReuse =
+            parseOptions.dataCheck && (onSchemaError !== undefined || !currentLogger);
+         try {
+            // The input text is fixed. Always give deserialization its own parsed graph.
+            const schemaCheck =
+               allowReuse && validated
+                  ? { enabled: false }
+                  : checkedSchemaOptions(
+                       'lightshow',
+                       json,
+                       parseOptions,
+                       onSchemaError && ((message) => onSchemaError(filename, message)),
+                    );
+            const loaded = loadLightshow(json, { customDataOwnership: 'transfer', schemaCheck });
+            if (allowReuse) validated = true;
+            return loaded;
+         } catch (error) {
+            return reportLightshowError(currentLogger, entry, parseOptions, error, warn);
+         }
       };
    } catch (error) {
       return reportLightshowError(logger, infoDiff, parseOptions, error, warn);
@@ -299,23 +293,6 @@ function sortLoadedBeatmap({ difficulty, lightshow }: wrapper.IWrapBeatmap): voi
    }
 }
 
-function loadParsedLightshow(
-   json: SerializedLightshow,
-   infoDiff: wrapper.IWrapInfoBeatmap,
-   parseOptions: IMapParseOptions,
-   warn?: (message: string) => void,
-): wrapper.IWrapBeatmap | undefined {
-   const logger = getLogger();
-   try {
-      return loadLightshow(json, {
-         customDataOwnership: 'transfer',
-         schemaCheck: checkedSchemaOptions('lightshow', json, parseOptions),
-      });
-   } catch (error) {
-      return reportLightshowError(logger, infoDiff, parseOptions, error, warn);
-   }
-}
-
 function getCached<K, V>(cache: Map<K, V>, key: K, create: () => NoInfer<V>): V {
    const existing = cache.get(key);
    if (existing !== undefined) return existing;
@@ -330,6 +307,7 @@ function prepareDifficultyEntries(
    path = '',
    parseOptions: IMapParseOptions = DEFAULT_MAP_PARSE_OPTIONS,
    audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>,
+   onSchemaError?: SchemaErrorReporter,
    warn?: (message: string) => void,
 ): Promise<IBeatmapContainer | null>[] {
    assertUsableBaseBpm(info.audio.bpm);
@@ -340,7 +318,10 @@ function prepareDifficultyEntries(
    const lightshowReaders = new Map<string, Promise<LightshowReader | undefined>>();
    const loadedDifficultyJson = new Map<
       string,
-      Promise<{ json: SerializedDifficulty } | { parseError: unknown }>
+      Promise<
+         | { json: SerializedDifficulty; schemaCheck: ReturnType<typeof checkedSchemaOptions> }
+         | { parseError: unknown }
+      >
    >();
    const preparedResources = new Map<
       string,
@@ -382,11 +363,19 @@ function prepareDifficultyEntries(
          loadedDifficulty = Promise.resolve().then(async () => {
             const parsed = await getCached(loadedDifficultyJson, difficultyPath, () =>
                Promise.resolve().then(() => {
+                  let json: SerializedDifficulty;
                   try {
-                     return { json: parseDifficultyJson(difficultyFile.text()) };
+                     json = parseDifficultyJson(difficultyFile.text());
                   } catch (parseError) {
                      return { parseError };
                   }
+                  const schemaCheck = checkedSchemaOptions(
+                     'difficulty',
+                     json,
+                     parseOptions,
+                     onSchemaError && ((message) => onSchemaError(difficultyPath, message)),
+                  );
+                  return { json, schemaCheck };
                }),
             );
             if ('parseError' in parsed) return parsed;
@@ -402,7 +391,7 @@ function prepareDifficultyEntries(
 
             const data = loadDifficulty(jsonDifficulty, {
                customDataOwnership: 'transfer',
-               schemaCheck: checkedSchemaOptions('difficulty', jsonDifficulty, parseOptions),
+               schemaCheck: parsed.schemaCheck,
             });
             const jsonDifficultyVer = data.version;
             const mapAudioInfo = jsonDifficultyVer === 4 ? await audioInfo : undefined;
@@ -412,11 +401,11 @@ function prepareDifficultyEntries(
             if (jsonDifficultyVer === 4) {
                const readLightshow = await getCached(lightshowReaders, lightshowPath, () =>
                   Promise.resolve().then(() =>
-                     extractLightshowReader(zip, infoDiff, path, parseOptions, warn),
+                     extractLightshowReader(zip, infoDiff, path, parseOptions, onSchemaError, warn),
                   ),
                );
                if (readLightshow) {
-                  const loaded = loadParsedLightshow(readLightshow(), infoDiff, parseOptions, warn);
+                  const loaded = readLightshow(infoDiff);
                   if (loaded) data.lightshow = loaded.lightshow;
                }
             }
@@ -428,7 +417,6 @@ function prepareDifficultyEntries(
                      info,
                      infoBeatmap: infoDiff,
                      beatmap: data,
-                     jsonDifficulty,
                      version: jsonDifficultyVer,
                      audioInfo: mapAudioInfo,
                      schemaVersion,
@@ -458,6 +446,7 @@ interface IExtractBeatmapOptions {
    readonly parse?: IMapParseOptions;
    readonly audioInfo?: IBeatmapAudio | null | Promise<IBeatmapAudio | null>;
    readonly onWarning?: (message: string) => void;
+   readonly onSchemaError?: SchemaErrorReporter;
    readonly onEntrySettled?: (
       index: number,
       outcome: PromiseSettledResult<IBeatmapContainer | null>,
@@ -473,11 +462,20 @@ export async function extractBeatmaps(
       parse = DEFAULT_MAP_PARSE_OPTIONS,
       audioInfo,
       onWarning,
+      onSchemaError,
       onEntrySettled,
    }: IExtractBeatmapOptions = {},
 ): Promise<IBeatmapContainer[]> {
    const logger = getLogger();
-   const entries = prepareDifficultyEntries(info, zip, path, parse, audioInfo, onWarning);
+   const entries = prepareDifficultyEntries(
+      info,
+      zip,
+      path,
+      parse,
+      audioInfo,
+      onSchemaError,
+      onWarning,
+   );
    const loaded = await Promise.all(
       entries.map((entry, index) =>
          entry.then(
@@ -534,7 +532,7 @@ export interface ICreateBeatmapContainerOptions {
    readonly infoBeatmap: wrapper.IWrapInfoBeatmap;
    /** Loaded difficulty and lightshow wrappers; preparation mutates this graph. */
    readonly beatmap: wrapper.IWrapBeatmap;
-   /** Serialized difficulty for version-specific BPM changes and schema version; may be absent. */
+   /** Serialized difficulty used to read the schema version when no override is supplied. */
    readonly jsonDifficulty?: SerializedDifficulty | null;
    /** Source difficulty format's major version, independent of the wrapper version. */
    readonly version: number;
@@ -622,7 +620,7 @@ function prepareBeatmapContainer(
       schemaVersion ?? serializedSchemaVersion(jsonDifficulty) ?? 'Unknown';
    const timeProcessor = TimeProcessor.create(
       info.audio.bpm,
-      selectBpmChanges(beatmap, jsonDifficulty, version),
+      selectBpmChanges(beatmap.difficulty, version),
       inputs.editorOffset,
    );
    if (version === 4 && audioInfo) {

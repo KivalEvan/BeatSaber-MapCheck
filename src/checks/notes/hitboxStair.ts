@@ -12,8 +12,8 @@ import { ICheckArgs } from '../../types';
 import * as placement from 'bsmap/extensions/placement';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { hitboxStairDefinition, type IHitboxStairParams } from './hitboxStair.definition';
+import { createTimedNoteExecutor } from './transitionalNoteResults';
+import { hitboxStairDefinition } from './hitboxStair.definition';
 
 function isDouble(
    note: PreparedColorNote,
@@ -104,20 +104,14 @@ function check(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IHitboxStairParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const result = check(args, signal);
-
-   return result.length
-      ? [timedNoteResult('rank', 'hitbox-staircase', 'Hitbox staircase', result)]
-      : [];
-}
-
 function getOccupiedSpace(note: PreparedColorNote): Vector2 {
    const angle = degToRad(precalculated(note)[PrecalculateKey.ANGLE] + 90);
    return [-Math.cos(angle), -Math.sin(angle)];
 }
-export const hitboxStairExecutor = createNoteExecutor(hitboxStairDefinition, runLegacy);
+export const hitboxStairExecutor = createTimedNoteExecutor(
+   hitboxStairDefinition,
+   'rank',
+   'hitbox-staircase',
+   'Hitbox staircase',
+   check,
+);

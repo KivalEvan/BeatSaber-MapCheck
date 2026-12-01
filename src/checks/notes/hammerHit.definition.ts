@@ -1,6 +1,4 @@
-import { defineToggleCheck, type IToggleCheckParams } from '../../types/checks/order';
-
-export type IHammerHitParams = IToggleCheckParams;
+import { defineToggleCheck } from '../../types/checks/order';
 
 export const hammerHitDefinition = defineToggleCheck({
    id: 'hammerHit',

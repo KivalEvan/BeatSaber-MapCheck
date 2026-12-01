@@ -55,14 +55,13 @@ export function BeatmapLoadingSection() {
             id="settings__data-error"
             type="checkbox"
             checked={app.settings.dataError}
-            disabled={!app.settings.dataCheck}
-            label="Stop on data errors"
+            label="Stop on load errors"
             descriptionId="settings__data-check-hint"
             onChange={toggle('dataError')}
          />
          <p id="settings__data-check-hint" class={settingsPanelStyles['settings__hint']}>
-            To try loading a map with data errors, turn off Stop on data errors. Validation remains
-            active, but check results can be incomplete.
+            Schema errors appear in General checks when validation is on. Turn off Stop on load
+            errors to continue when a difficulty or lightshow cannot load.
          </p>
          <SettingsCheck
             id="settings__archive-safety-checks"

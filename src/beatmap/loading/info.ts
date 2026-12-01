@@ -4,6 +4,7 @@ import {
    DEFAULT_MAP_PARSE_OPTIONS,
    checkedSchemaOptions,
    type IMapParseOptions,
+   type SchemaErrorReporter,
 } from './schemaCheck.ts';
 
 function tag(name: string) {
@@ -13,7 +14,7 @@ function tag(name: string) {
 function infoFileAt(zip: IMapArchive, path: string) {
    for (const filename of INFO_FILE_NAMES) {
       const file = zip.file(path + filename);
-      if (file) return file;
+      if (file) return { file, filename };
    }
    return undefined;
 }
@@ -43,6 +44,7 @@ export async function extractInfoWithVersion(
    zip: IMapArchive,
    path = '',
    parseOptions: IMapParseOptions = DEFAULT_MAP_PARSE_OPTIONS,
+   onSchemaError?: SchemaErrorReporter,
 ): Promise<{
    readonly info: wrapper.IWrapInfo;
    readonly serializedInfoVersion: string | undefined;
@@ -53,10 +55,15 @@ export async function extractInfoWithVersion(
       throw new Error("Couldn't find Info.dat");
    }
    logger?.tInfo(tag('extractInfo'), `loading info`);
-   const serializedInfo = JSON.parse(infoFile.text());
+   const serializedInfo = JSON.parse(infoFile.file.text());
    const infoVersion = serializedInfoVersion(serializedInfo);
    const info = loadInfo(serializedInfo, {
-      schemaCheck: checkedSchemaOptions('info', serializedInfo, parseOptions),
+      schemaCheck: checkedSchemaOptions(
+         'info',
+         serializedInfo,
+         parseOptions,
+         onSchemaError && ((message) => onSchemaError(path + infoFile.filename, message)),
+      ),
    });
    return { info, serializedInfoVersion: infoVersion };
 }
