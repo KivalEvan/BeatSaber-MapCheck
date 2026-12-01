@@ -27,6 +27,7 @@ async function mountTabs(options: { initialTab?: MainTab; deferInformation?: boo
    const { createSignal } = await import('solid-js');
    const { render } = await import('solid-js/web');
    const [activeMainTab, setActive] = createSignal<MainTab>(options.initialTab ?? 'info');
+   const [session] = createSignal({ kind: 'idle' as const });
    const setActiveMainTab = vi.fn((tab: MainTab) => setActive(tab));
    const checks = deferred();
    const stats = deferred();
@@ -37,7 +38,7 @@ async function mountTabs(options: { initialTab?: MainTab; deferInformation?: boo
       return element;
    };
    vi.doMock('../../../src/app/context.tsx', () => ({
-      useApp: () => ({ activeMainTab, setActiveMainTab }),
+      useApp: () => ({ activeMainTab, session, setActiveMainTab }),
    }));
    vi.doMock('../../../src/app/components/MapSelection.tsx', () => ({
       MapSelection: () => null,

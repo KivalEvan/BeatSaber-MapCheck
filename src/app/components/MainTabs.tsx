@@ -1,4 +1,13 @@
-import { createSignal, ErrorBoundary, For, lazy, onCleanup, Show, Suspense } from 'solid-js';
+import {
+   createEffect,
+   createSignal,
+   ErrorBoundary,
+   For,
+   lazy,
+   onCleanup,
+   Show,
+   Suspense,
+} from 'solid-js';
 import buttonsStyles from './Buttons.module.scss';
 import panelStyles from './Panel.module.scss';
 import panelStatusStyles from './PanelStatus.module.scss';
@@ -15,11 +24,11 @@ const InformationPanel = lazy(() =>
       default: module.InformationPanel,
    })),
 );
-const ChecksPanel = lazy(() =>
+const loadChecksPanel = () =>
    import('../features/checks/ChecksPanel.tsx').then((module) => ({
       default: module.ChecksPanel,
-   })),
-);
+   }));
+const ChecksPanel = lazy(loadChecksPanel);
 const StatsPanel = lazy(() =>
    import('../features/stats/StatsPanel.tsx').then((module) => ({ default: module.StatsPanel })),
 );
@@ -97,6 +106,18 @@ export function MainTabs() {
       if (!loadedTabs().has(tab.id)) setLoadedTabs((loaded) => new Set([...loaded, tab.id]));
       app.setActiveMainTab(tab.id);
    };
+   // Metadata is published after archive preparation, while media and analysis can still be
+   // pending. Keep speculative loading separate from tab navigation, which reports errors.
+   let checksWarmupStarted = false;
+   createEffect(() => {
+      if (checksWarmupStarted) return;
+      const session = app.session();
+      if (session.kind !== 'loading' || !session.metadata) return;
+      checksWarmupStarted = true;
+      void loadChecksPanel().catch(() => {
+         // Warmup is speculative; the tab handles any failure when it is opened.
+      });
+   });
 
    return (
       <div class={`${tabsStyles.tabs__container} ${mainTabsStyles['main-tabs']}`}>
