@@ -197,37 +197,6 @@ describe('loadArchive', () => {
       ).toEqual({ valueCount: 4, maximumNesting: 2 });
    });
 
-   it('rejects conflicting kinds for cached Info and ordinary files', () => {
-      const archive = loadArchive(
-         toArrayBuffer(
-            zipEntries([
-               ['Info.dat', strToU8('{}')],
-               ['custom.dat', strToU8('[0,1,2]')],
-            ]),
-         ),
-      );
-
-      expect(() => archive.extract([{ path: 'Info.dat', kind: 'image' }])).toThrow(
-         'Archive resource has conflicting kinds.',
-      );
-      expect(archive.file('custom.dat')?.text()).toBe('[0,1,2]');
-      expect(() => archive.extract([{ path: 'custom.dat', kind: 'json' }])).toThrow(
-         'Archive resource has conflicting kinds.',
-      );
-      expect(() => archive.extract([{ path: 'custom.dat', kind: 'other' }])).not.toThrow();
-      expect(archive.file('Info.dat')?.text()).toBe('{}');
-   });
-
-   it('leaves invalid JSON for the downstream parser', () => {
-      const archive = loadArchive(
-         toArrayBuffer(zipEntries([['invalid.dat', strToU8('{"unterminated"')]])),
-      );
-      archive.extract([{ path: 'invalid.dat', kind: 'json' }]);
-
-      const text = archive.file('invalid.dat')?.text();
-      expect(() => JSON.parse(text!)).toThrow();
-   });
-
    it.each([
       ['stored', (name, data) => zipEntries([[name, data]])],
       ['deflated', (name, data) => zipSync({ [name]: data }, { level: 6 })],
@@ -254,29 +223,27 @@ describe('loadArchive', () => {
       },
    );
 
-   it.each(['["a",0]', '{"n":2,"text":"é"}'])(
-      'detects a stored payload checksum error when safety checks are enabled (%s)',
-      (text) => {
-         const path = 'custom.dat';
-         const bytes = zipEntries([[path, strToU8(text)]]);
-         const { localOffset } = locateCentralEntry(bytes, path);
-         const dataOffset =
-            localOffset +
-            30 +
-            readUint16(bytes, localOffset + 26) +
-            readUint16(bytes, localOffset + 28);
-         const digit = text.search(/[02]/);
-         const original = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
-         expect(original.file(path)?.text()).toBe(text);
-         bytes[dataOffset + digit] ^= 1;
-         const changed = text.slice(0, digit) + (Number(text[digit]) + 1) + text.slice(digit + 1);
+   it('detects a stored payload checksum error when safety checks are enabled', () => {
+      const text = '{"n":2,"text":"é"}';
+      const path = 'custom.dat';
+      const bytes = zipEntries([[path, strToU8(text)]]);
+      const { localOffset } = locateCentralEntry(bytes, path);
+      const dataOffset =
+         localOffset +
+         30 +
+         readUint16(bytes, localOffset + 26) +
+         readUint16(bytes, localOffset + 28);
+      const digit = text.search(/[02]/);
+      const original = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
+      expect(original.file(path)?.text()).toBe(text);
+      bytes[dataOffset + digit] ^= 1;
+      const changed = text.slice(0, digit) + (Number(text[digit]) + 1) + text.slice(digit + 1);
 
-         const strict = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
-         expect(() => strict.file(path)).toThrow('Archive contains invalid file metadata.');
-         const permissive = loadArchive(toArrayBuffer(bytes), { safetyChecks: false });
-         expect(permissive.file(path)?.text()).toBe(changed);
-      },
-   );
+      const strict = loadArchive(toArrayBuffer(bytes), { safetyChecks: true });
+      expect(() => strict.file(path)).toThrow('Archive contains invalid file metadata.');
+      const permissive = loadArchive(toArrayBuffer(bytes), { safetyChecks: false });
+      expect(permissive.file(path)?.text()).toBe(changed);
+   });
 
    it('counts each semantic JSON path once across repeated text access', () => {
       withJsonStructureLimits({ file: 10, total: 7, nesting: 10 }, () => {

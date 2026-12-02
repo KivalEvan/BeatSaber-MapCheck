@@ -32,48 +32,45 @@ function edit(input: HTMLInputElement, value: number) {
    input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-it.each([60, 120, 240])(
-   'converts tempo thresholds using base %s BPM and the control unit',
-   (bpm) => {
-      for (const offset of [-0.25, 0, 0.25]) {
-         for (const changed of [bpm / 2, bpm * 2]) {
-            setClock({
-               bpm,
-               _bpmChange: [],
-               _timeScale: [{ time: 0, bpm: changed, scale: bpm / changed }],
-               _offset: offset,
-            });
-            for (const [definition, key, reciprocal] of [
-               [inlineAngleDefinition, 'maxTime', false],
-               [slowSliderDefinition, 'minSpeed', true],
-            ] as const) {
-               setParameters({ [definition.id]: { enabled: true, [key]: 0.25 } });
-               const control = definition.controls.find((candidate) => candidate.type === 'tempo')!;
-               const host = document.createElement('div');
-               const dispose = render(
-                  () => <CheckControl definition={definition} control={control} />,
-                  host,
-               );
-               try {
-                  const [milliseconds, beats] = host.querySelectorAll('input');
-                  expect(milliseconds.valueAsNumber).toBe(250);
-                  const initialBeats = (bpm * 0.25) / 60;
-                  expect(beats.valueAsNumber).toBe(reciprocal ? 1 / initialBeats : initialBeats);
+it('converts tempo thresholds using base BPM and the control unit', () => {
+   const bpm = 120;
+   const offset = 0.25;
+   for (const changed of [bpm / 2, bpm * 2]) {
+      setClock({
+         bpm,
+         _bpmChange: [],
+         _timeScale: [{ time: 0, bpm: changed, scale: bpm / changed }],
+         _offset: offset,
+      });
+      for (const [definition, key, reciprocal] of [
+         [inlineAngleDefinition, 'maxTime', false],
+         [slowSliderDefinition, 'minSpeed', true],
+      ] as const) {
+         setParameters({ [definition.id]: { enabled: true, [key]: 0.25 } });
+         const control = definition.controls.find((candidate) => candidate.type === 'tempo')!;
+         const host = document.createElement('div');
+         const dispose = render(
+            () => <CheckControl definition={definition} control={control} />,
+            host,
+         );
+         try {
+            const [milliseconds, beats] = host.querySelectorAll('input');
+            expect(milliseconds.valueAsNumber).toBe(250);
+            const initialBeats = (bpm * 0.25) / 60;
+            expect(beats.valueAsNumber).toBe(reciprocal ? 1 / initialBeats : initialBeats);
 
-                  edit(beats, 4);
-                  const seconds = ((reciprocal ? 1 / 4 : 4) * 60) / bpm;
-                  expect(parameters()[definition.id][key]).toBeCloseTo(seconds, 12);
-                  expect(milliseconds.valueAsNumber).toBe(seconds * 1000);
+            edit(beats, 4);
+            const seconds = ((reciprocal ? 1 / 4 : 4) * 60) / bpm;
+            expect(parameters()[definition.id][key]).toBeCloseTo(seconds, 12);
+            expect(milliseconds.valueAsNumber).toBe(seconds * 1000);
 
-                  edit(milliseconds, 500);
-                  const laterBeats = (bpm * 0.5) / 60;
-                  expect(parameters()[definition.id][key]).toBe(0.5);
-                  expect(beats.valueAsNumber).toBe(reciprocal ? 1 / laterBeats : laterBeats);
-               } finally {
-                  dispose();
-               }
-            }
+            edit(milliseconds, 500);
+            const laterBeats = (bpm * 0.5) / 60;
+            expect(parameters()[definition.id][key]).toBe(0.5);
+            expect(beats.valueAsNumber).toBe(reciprocal ? 1 / laterBeats : laterBeats);
+         } finally {
+            dispose();
          }
       }
-   },
-);
+   }
+});

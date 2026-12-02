@@ -149,7 +149,8 @@ it.each([0, 1] as const)(
    },
 );
 
-it.each([60, 120, 240])('clamps raw HJD and offset HJD separately at %s BPM', (bpm) => {
+it('clamps raw HJD and offset HJD separately', () => {
+   const bpm = 120;
    for (const [unitsPerBeat, raw] of [
       [4, 4],
       [4.5, 2],

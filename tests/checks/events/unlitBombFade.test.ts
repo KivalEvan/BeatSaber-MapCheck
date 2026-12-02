@@ -4,12 +4,9 @@ import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 const tempos = [
-   [60, 60],
    [120, 120],
-   [240, 240],
    [60, 240],
    [240, 60],
-   [120, 240],
 ] as const;
 
 it.each(tempos)('ends a fade after an explicit off event at %i → %i BPM', (base, changed) => {

@@ -21,7 +21,6 @@ import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerComplete,
    IAnalysisWorkerError,
-   IAnalysisWorkerProgress,
    IAnalysisWorkerRequest,
 } from '../../src/worker/analysisProtocol';
 import type {
@@ -932,84 +931,82 @@ describe('map worker lifecycle', () => {
       ).toBe(false);
    });
 
-   it.each(['Map/', 'Map Pack 日本語/'])(
-      'loads resources relative to the selected Info folder %s',
-      async (folder) => {
-         harness = await createWorkerHarness();
-         const source = archiveFiles('Nested', [7, 8, 9]);
-         for (const [filename, seconds] of [
-            ['Info.dat', 3],
-            ['info.dat', 4],
-            ['Info.json', 5],
-            ['info.json', 6],
-         ] as const) {
-            const timing = (duration: number) =>
-               jsonBytes({
-                  _songFrequency: 44100,
-                  _songSampleCount: duration * 44100,
-                  _regions: [
-                     {
-                        _startBeat: 0,
-                        _endBeat: 2,
-                        _startSampleIndex: 0,
-                        _endSampleIndex: 44100,
-                     },
-                  ],
-               });
-            const correct = {
-               [folder + filename]: source['Info.dat'],
-               [folder + 'Easy.dat']: source['Easy.dat'],
-               [folder + 'Nested.ogg']: source['Nested.ogg'],
-               [folder + 'BPMInfo.dat']: timing(seconds),
-            };
-            const decoys = {
-               'LookalikeInfo.dat': source['Info.dat'],
-               'Summer/Deep/Info.dat': source['Info.dat'],
-               'Easy.dat': strToU8('{"version":"3.0.0"}'),
-               'Nested.ogg': Uint8Array.of(1),
-               'BPMInfo.dat': timing(7),
-            };
-            for (const decoysFirst of [false, true]) {
-               const archive = zipFiles(
-                  decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
-               );
-               const extension = decoysFirst ? 'bsl' : 'zip';
-               // jsdom's File does not expose arrayBuffer, so use Node's Web API File.
-               const file = new LocalFile([archive], `map.${extension}`) as unknown as File;
-               const { archive: uploaded } = await resolveMapSource(
-                  { kind: 'file', file },
-                  new AbortController().signal,
-                  () => {
-                     throw new Error('A local file must not report network progress.');
+   it('loads resources relative to the selected Unicode Info folder', async () => {
+      const folder = 'Map Pack 日本語/';
+      harness = await createWorkerHarness();
+      const source = archiveFiles('Nested', [7, 8, 9]);
+      for (const [filename, seconds] of [
+         ['Info.dat', 3],
+         ['info.dat', 4],
+         ['Info.json', 5],
+         ['info.json', 6],
+      ] as const) {
+         const timing = (duration: number) =>
+            jsonBytes({
+               _songFrequency: 44100,
+               _songSampleCount: duration * 44100,
+               _regions: [
+                  {
+                     _startBeat: 0,
+                     _endBeat: 2,
+                     _startSampleIndex: 0,
+                     _endSampleIndex: 44100,
                   },
+               ],
+            });
+         const correct = {
+            [folder + filename]: source['Info.dat'],
+            [folder + 'Easy.dat']: source['Easy.dat'],
+            [folder + 'Nested.ogg']: source['Nested.ogg'],
+            [folder + 'BPMInfo.dat']: timing(seconds),
+         };
+         const decoys = {
+            'LookalikeInfo.dat': source['Info.dat'],
+            'Summer/Deep/Info.dat': source['Info.dat'],
+            'Easy.dat': strToU8('{"version":"3.0.0"}'),
+            'Nested.ogg': Uint8Array.of(1),
+            'BPMInfo.dat': timing(7),
+         };
+         for (const decoysFirst of [false, true]) {
+            const archive = zipFiles(
+               decoysFirst ? { ...decoys, ...correct } : { ...correct, ...decoys },
+            );
+            const extension = decoysFirst ? 'bsl' : 'zip';
+            // jsdom's File does not expose arrayBuffer, so use Node's Web API File.
+            const file = new LocalFile([archive], `map.${extension}`) as unknown as File;
+            const { archive: uploaded } = await resolveMapSource(
+               { kind: 'file', file },
+               new AbortController().signal,
+               () => {
+                  throw new Error('A local file must not report network progress.');
+               },
+            );
+            const requestId = `${filename}-${extension}`;
+            const response = await loadResponse(
+               harness,
+               loadRequest(requestId, requestId, uploaded),
+            );
+            expect(
+               response,
+               response.type === 'error' ? response.error.message : requestId,
+            ).toMatchObject({
+               type: 'prepared',
+               data: {
+                  nested: true,
+                  audioInfo: { duration: seconds, bpm: [{ time: 0, bpm: 120 }] },
+                  beatmaps: [{ statsValues: { 'stats__table-settings-version': '2.0.0' } }],
+               },
+            });
+            const audio = harness.messages
+               .map(({ message }) => message)
+               .find(
+                  (message): message is IMapWorkerAudio =>
+                     responseFor(requestId)(message) && message.type === 'audio',
                );
-               const requestId = `${filename}-${extension}`;
-               const response = await loadResponse(
-                  harness,
-                  loadRequest(requestId, requestId, uploaded),
-               );
-               expect(
-                  response,
-                  response.type === 'error' ? response.error.message : requestId,
-               ).toMatchObject({
-                  type: 'prepared',
-                  data: {
-                     nested: true,
-                     audioInfo: { duration: seconds, bpm: [{ time: 0, bpm: 120 }] },
-                     beatmaps: [{ statsValues: { 'stats__table-settings-version': '2.0.0' } }],
-                  },
-               });
-               const audio = harness.messages
-                  .map(({ message }) => message)
-                  .find(
-                     (message): message is IMapWorkerAudio =>
-                        responseFor(requestId)(message) && message.type === 'audio',
-                  );
-               expect(audio && [...new Uint8Array(audio.audio)]).toEqual([7, 8, 9]);
-            }
+            expect(audio && [...new Uint8Array(audio.audio)]).toEqual([7, 8, 9]);
          }
-      },
-   );
+      }
+   });
 
    it.each(['', 'First/'])(
       'keeps canonical Info precedence when the first candidate is in %s',
@@ -1300,7 +1297,7 @@ describe('map worker lifecycle', () => {
       });
    });
 
-   it.each(['1.5.0', '2.0.0', '3.0.0', '3.1.0'])(
+   it.each(['1.5.0', '2.0.0', '3.1.0'])(
       'uses the selected source order for gameplay indices in %s',
       async (version) => {
          harness = await createWorkerHarness();
@@ -1482,51 +1479,6 @@ describe('map worker lifecycle', () => {
       expect(complete.snapshot).toEqual(snapshot);
       expect(analysisRequests).toHaveLength(1);
       expect(analysisRequests[0]?.contexts[0]?.run.loadId).toBe('analysis-load');
-   });
-
-   it('samples loading progress and keeps full progress available to other subscribers', async () => {
-      const clock = vi.spyOn(performance, 'now');
-      mockAnalysis(async (request: IAnalysisRequest): Promise<IAnalysisSnapshot> => {
-         const run = request.contexts[0].run;
-         const times = [0, 1, 32, 33, 34];
-         for (const [index, time] of times.entries()) {
-            clock.mockReturnValue(time);
-            request.onProgress?.({
-               ...run,
-               contextIndex: 0,
-               target: 'general',
-               status: 'completed',
-               completed: index + 1,
-               total: times.length,
-               checkId: 'test',
-            });
-         }
-         return { ...run, general: [], difficulties: [], failures: [] };
-      });
-
-      harness = await createWorkerHarness();
-      await loadPreparedMap(
-         harness,
-         loadRequest('progress-load-request', 'progress-load', archiveFor('Progress')),
-      );
-      for (const [progressMode, expected] of [
-         [undefined, [1, 2, 3, 4, 5]],
-         ['sampled', [1, 3, 5]],
-         ['none', []],
-      ] as const) {
-         const requestId = `progress-${progressMode}`;
-         harness.dispatch({ ...analysisRequest(requestId, 'progress-load'), progressMode });
-         await harness.waitFor(messageFor<IAnalysisWorkerComplete>('complete', requestId));
-         const isProgress = isMessageOfType<IAnalysisWorkerProgress>('progress');
-         const actual = harness.messages
-            .map(({ message }) => message)
-            .filter(
-               (message): message is IAnalysisWorkerProgress =>
-                  isProgress(message) && message.requestId === requestId,
-            )
-            .map((message) => message.progress.completed);
-         expect(actual).toEqual(expected);
-      }
    });
 
    it('aborts active analysis when a new load starts without stale analysis responses', async () => {

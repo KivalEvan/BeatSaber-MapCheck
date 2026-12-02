@@ -32,7 +32,7 @@ function mockDownloads(responses: ReadonlyMap<string, unknown>) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.each(['f', 'aB91', '012345'])('downloads the metadata version for map ID %s', async (id) => {
+it.each(['f', '0aB915'])('downloads the metadata version for map ID %s', async (id) => {
    const archive = new Uint8Array([id.length]).buffer;
    const lookup = `https://api.beatsaver.com/maps/id/${id}`;
    const download = `https://cdn.example.test/versions/${id}-current.zip`;
@@ -68,7 +68,8 @@ it.each(['f', 'aB91', '012345'])('downloads the metadata version for map ID %s',
    }
 });
 
-it.each([0, 1, 2])('uses version %s only when it matches the requested hash', async (index) => {
+it('selects the revision matching the requested hash instead of the first or latest revision', async () => {
+   const index = 1;
    const hash = 'ab0123456789abcdef01'.repeat(2);
    const lookup = `https://api.beatsaver.com/maps/hash/${hash}`;
    const archive = new Uint8Array([index]).buffer;

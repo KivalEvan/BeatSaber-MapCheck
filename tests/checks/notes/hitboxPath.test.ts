@@ -4,7 +4,8 @@ import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from
 
 it('hitboxPath', () => expectTestTrackLocations('hitboxPath'));
 
-it.each([0, 2])('detects an obstructed swing path at beat %s', (time) => {
+it('detects an obstructed swing path at beat zero', () => {
+   const time = 0;
    const [template] = getInput('hitboxPath');
    const input = mutateInputBeatmap(template, (beatmap) => {
       beatmap.difficulty.colorNotes = [

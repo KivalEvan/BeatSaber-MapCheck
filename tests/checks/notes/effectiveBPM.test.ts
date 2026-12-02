@@ -76,10 +76,9 @@ it.each(['initial', 'all'] as const)(
    },
 );
 
-it('leaves ScoreSaber burst review disabled for other presets', () => {
-   expect(runCheck('effectiveBPM', burstInput(426)).map((result) => result.code)).not.toContain(
-      'score-saber-burst-review',
-   );
+it('omits the burst advisory when the individual option is disabled', () => {
+   const results = runCheck('effectiveBPM', burstInput(426), { scoreSaberBursts: false });
+   expect(results.map(({ code }) => code)).not.toContain('score-saber-burst-review');
 });
 
 it('does not flag the 350 EBPM sustained boundary as a burst', () => {

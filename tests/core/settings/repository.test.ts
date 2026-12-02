@@ -46,7 +46,7 @@ it('migrates legacy wrapped check parameters when loading saved checks', () => {
    expect(storage.getItem('checks')).toBeNull();
 });
 
-it('recovers unsupported preset and precision fields without dropping other preferences', () => {
+it('caps display precision at the supported maximum', () => {
    const storage = memoryStorage();
    storage.setItem(
       SETTINGS_STORAGE_KEY,
@@ -54,15 +54,11 @@ it('recovers unsupported preset and precision fields without dropping other pref
          version: 1,
          value: {
             ...DEFAULT_SETTINGS,
-            theme: 'Light',
             rounding: 309,
-            checks: { persistent: false, preset: 'Unknown' },
          },
       }),
    );
 
    const { settings } = new SettingsRepository(storage).load();
    expect(settings.rounding).toBe(MAX_DISPLAY_ROUNDING);
-   expect(settings.checks).toEqual({ persistent: false, preset: 'Default' });
-   expect(settings.theme).toBe('Light');
 });

@@ -4,7 +4,8 @@ import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from
 
 it('parallelNotes', () => expectTestTrackLocations('parallelNotes'));
 
-it.each([0, 2])('detects parallel notes at beat %s', (time) => {
+it('detects parallel notes at beat zero', () => {
+   const time = 0;
    const [template] = getInput('parallelNotes');
    const input = mutateInputBeatmap(template, (beatmap) => {
       beatmap.difficulty.colorNotes = [

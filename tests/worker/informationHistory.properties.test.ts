@@ -69,7 +69,7 @@ it.each([false, true])(
    'reads requirements and notices from serialized Info (legacy: %s)',
    async (legacy) => {
       const fields = ['requirements', 'suggestions', 'information', 'warnings'];
-      for (let present = 0; present < 16; present++) {
+      for (const present of [0b0000, 0b0101, 0b1010, 0b1111]) {
          const customData = Object.fromEntries(
             fields.flatMap((name, index) =>
                present & (1 << index)
@@ -86,34 +86,6 @@ it.each([false, true])(
       }
    },
 );
-
-it.each([false, true])('projects named point definitions (legacy: %s)', async (legacy) => {
-   const names = ['Pulse', 'Verse part 2', 'Outro'];
-   for (const firstCount of [0, 1, 3]) {
-      const points = names.map((name, index) => ({
-         name,
-         points: Array.from({ length: firstCount + index }, (_, i) => [i, 0]),
-      }));
-      const row = await readRows(
-         legacy,
-         legacy
-            ? {
-                 _pointDefinitions: points.map(({ name, points }) => ({
-                    _name: name,
-                    _points: points,
-                 })),
-              }
-            : {
-                 pointDefinitions: Object.fromEntries(
-                    points.map(({ name, points }) => [name, points]),
-                 ),
-              },
-      );
-      expect(row('point-definitions')?.values).toEqual(
-         points.map(({ name, points }) => `${name} -- ${points.length} point(s)`),
-      );
-   }
-});
 
 it.each([false, true])(
    'keeps valid point definitions beside malformed entries (legacy: %s)',

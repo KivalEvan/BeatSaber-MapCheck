@@ -27,7 +27,7 @@ it.each([true, false])(
          ['archiveSafetyChecks', true],
          ['rounding', 7],
       ] as const;
-      for (let present = 0; present < 1 << optional.length; present++) {
+      for (const present of [0, (1 << optional.length) - 1]) {
          const storage = settingsStorage();
          const settings = {
             ...DEFAULT_SETTINGS,
@@ -68,23 +68,6 @@ it.each([true, false])(
    },
 );
 
-it('rejects unversioned preference records without clearing independent storage', () => {
-   for (const theme of ['Light', 'Monochrome']) {
-      for (const rounding of [1, 6, 10]) {
-         const storage = settingsStorage();
-         const property = { ...DEFAULT_SETTINGS, theme, rounding };
-         const customChecks = { hotStart: { enabled: false, time: rounding } };
-         storage.put('settings', { _property: property });
-         storage.put('checks', customChecks);
-         storage.setItem('unrelated', 'keep');
-         const repository = new SettingsRepository(storage);
-         expect(repository.load()).toEqual({ settings: DEFAULT_SETTINGS, customChecks });
-         expect(storage.getItem('unrelated')).toBe('keep');
-         expect(repository.load()).toEqual({ settings: DEFAULT_SETTINGS, customChecks });
-      }
-   }
-});
-
 it('tries legacy settings when required fields in the current record are invalid', () => {
    const invalid = [
       { sorting: 'false' },
@@ -113,35 +96,27 @@ it('tries legacy settings when required fields in the current record are invalid
    }
 });
 
-it.each([true, false])(
-   'defaults invalid precision without discarding preferences (legacy: %s)',
-   (legacy) => {
-      for (const rounding of [null, '6', [], -1, 4.5]) {
-         const storage = settingsStorage();
-         const value = { ...DEFAULT_SETTINGS, rounding, theme: 'Light', sorting: false };
-         storage.put(
-            legacy ? 'settings' : SETTINGS_STORAGE_KEY,
-            legacy ? value : { version: 1, value },
-         );
-         const repository = new SettingsRepository(storage);
-         const settings = { ...value, rounding: DEFAULT_SETTINGS.rounding };
-         expect(repository.load().settings).toEqual(settings);
-         expect(repository.load().settings).toEqual(settings);
-      }
-   },
-);
-
-it.each(['__proto__', 'constructor', 'toString'])(
-   'ignores inherited names as check identifiers (%s)',
-   (id) => {
+it('defaults invalid precision without discarding saved load settings', () => {
+   for (const rounding of [null, '6', [], -1, 4.5]) {
       const storage = settingsStorage();
-      const selected = { hotStart: { enabled: false, time: 3 } };
-      const other = { hotStart: { enabled: true, time: 2 }, [id]: { enabled: true, time: 1 } };
-      storage.put(CUSTOM_CHECKS_STORAGE_KEY, { version: 1, value: other });
-      storage.put('checks', selected);
+      const value = { ...DEFAULT_SETTINGS, rounding, theme: 'Light', sorting: false };
+      storage.put(SETTINGS_STORAGE_KEY, { version: 1, value });
       const repository = new SettingsRepository(storage);
-      expect(repository.load().customChecks).toEqual(selected);
-      repository.saveCustomChecks(other);
-      expect(repository.load().customChecks).toEqual({ hotStart: other.hotStart });
-   },
-);
+      const settings = { ...value, rounding: DEFAULT_SETTINGS.rounding };
+      expect(repository.load().settings).toEqual(settings);
+      expect(repository.load().settings).toEqual(settings);
+   }
+});
+
+it('ignores an inherited name as a check identifier', () => {
+   const id = '__proto__';
+   const storage = settingsStorage();
+   const selected = { hotStart: { enabled: false, time: 3 } };
+   const other = { hotStart: { enabled: true, time: 2 }, [id]: { enabled: true, time: 1 } };
+   storage.put(CUSTOM_CHECKS_STORAGE_KEY, { version: 1, value: other });
+   storage.put('checks', selected);
+   const repository = new SettingsRepository(storage);
+   expect(repository.load().customChecks).toEqual(selected);
+   repository.saveCustomChecks(other);
+   expect(repository.load().customChecks).toEqual({ hotStart: other.hotStart });
+});

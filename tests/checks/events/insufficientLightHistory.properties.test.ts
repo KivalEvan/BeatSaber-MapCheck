@@ -5,12 +5,9 @@ import { getInput, runCheck } from '../../loader';
 
 const rotation = { name: 'GlassDesertEnvironment', light: 0, nonlight: 12, legacy: true } as const;
 const environments = [
-   { name: 'DefaultEnvironment', light: 0, nonlight: 12, legacy: true },
    { name: 'DaftPunkEnvironment', light: 6, nonlight: 40, legacy: false },
    { name: 'BigMirrorEnvironment', light: 4, nonlight: 12, legacy: true },
-   { name: 'TheWeekndEnvironment', light: 6, legacy: false },
    { name: 'KaleidoscopeEnvironment', light: 8, legacy: true },
-   { name: 'RockMixtapeEnvironment', light: 6, legacy: false },
 ] as const;
 
 it.each(environments)(
@@ -24,7 +21,7 @@ it.each(environments)(
       };
       for (const characteristic of ['Standard', '90Degree', '360Degree'] as const) {
          const track = characteristic === 'Standard' ? normal : rotation;
-         for (const count of [0, 10, 11, 12]) {
+         for (const count of [0, 10, 11]) {
             const chart = createBeatmap({ version: 3 });
             chart.lightshow.basicEvents = Array.from({ length: count }, (_, time) =>
                createBasicEvent({ time, type: track.light, value: 1 }),

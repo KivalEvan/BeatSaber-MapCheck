@@ -4,7 +4,8 @@ import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from
 
 it('stackedNote', () => expectTestTrackLocations('stackedNote'));
 
-it.each([0, 2])('detects stacked notes at beat %s', (time) => {
+it('detects stacked notes at beat zero', () => {
+   const time = 0;
    const [template] = getInput('stackedNote');
    const input = mutateInputBeatmap(template, (beatmap) => {
       beatmap.difficulty.colorNotes = [

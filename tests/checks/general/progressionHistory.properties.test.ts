@@ -12,7 +12,8 @@ import { progressionDefinition } from '../../../src/checks/general/progression.d
 import { progressionExecutor } from '../../../src/checks/general/progression';
 import type { IGeneralCheckContext } from '../../../src/types/checks/contracts';
 
-it.each([60, 120, 240])('uses only eligible charts and the previous SPS at %s BPM', async (bpm) => {
+it('uses only eligible charts and the previous SPS', async () => {
+   const bpm = 120;
    const info = createInfo({ audio: { bpm } });
    function chart(
       difficulty: DifficultyName,

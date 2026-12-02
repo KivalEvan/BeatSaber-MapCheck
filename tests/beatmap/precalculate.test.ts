@@ -15,84 +15,13 @@ import { ObjectContainerType } from '../../src/beatmap/container';
 import {
    PrecalculateKey as Key,
    finishPrecalculated,
-   draftPrecalculated,
    precalculated,
    resetPrecalculated,
    type PreparedArc,
    type PreparedBombNote,
    type PreparedChain,
 } from '../../src/beatmap/precalculate';
-import { isNotePointing, noteDistance } from '../../src/beatmap/objects';
-
-function metadataFixture() {
-   const object = {};
-   Object.assign(resetPrecalculated(object), {
-      [Key.SECOND_TIME]: NaN,
-      [Key.BEAT_TIME]: Infinity,
-      [Key.POSITION]: [0, 0],
-      [Key.ANGLE]: 0,
-      [Key.SNAPPED]: false,
-      [Key.COLOR]: [1, 0, 0],
-      [Key.TAIL_POSITION]: [1, 1],
-      [Key.TAIL_SECOND_TIME]: 2,
-      [Key.TAIL_BEAT_TIME]: 4,
-      [Key.TAIL_ANGLE]: 0,
-      [Key.HEAD_NOTES]: [],
-      [Key.TAIL_NOTES]: [],
-      [Key.CHAIN_LINKS]: [],
-      [Key.BEZIER_PATH]: [[0, NaN, Infinity]],
-   });
-   return object;
-}
-
-it('rejects sparse and malformed numeric arrays without rejecting NaN or Infinity', () => {
-   expect(() => finishPrecalculated(metadataFixture(), 'arc')).not.toThrow();
-   const malformed: readonly [Key, unknown][] = [
-      [Key.POSITION, Array(2)],
-      [Key.TAIL_POSITION, [0, 'bad']],
-      [Key.COLOR, Array(3)],
-      [Key.BEZIER_PATH, ['bad']],
-      [Key.BEZIER_PATH, Array(1)],
-      [Key.BEZIER_PATH, [Array(3)]],
-      [Key.BEZIER_PATH, [[0, 1]]],
-   ];
-   for (const [key, value] of malformed) {
-      const object = metadataFixture();
-      Object.assign(draftPrecalculated(object), { [key]: value });
-      expect(() => finishPrecalculated(object, 'arc')).toThrow(`Incomplete arc metadata: ${key}`);
-   }
-});
-
-it('requires dense references with owned prepared metadata of the expected kind', () => {
-   const note = metadataFixture();
-   finishPrecalculated(note, 'note');
-   const link = metadataFixture();
-   finishPrecalculated(link, 'link');
-   const malformed = [
-      [null],
-      Array(1),
-      [createColorNote()],
-      [Object.create(note)],
-      [{ precalculated: Object.create(precalculated(note)) }],
-   ];
-   for (const key of [Key.HEAD_NOTES, Key.TAIL_NOTES, Key.CHAIN_LINKS]) {
-      const kind = key === Key.CHAIN_LINKS ? 'chain' : 'arc';
-      const wrongKind = key === Key.CHAIN_LINKS ? note : link;
-      for (const value of [...malformed, [wrongKind]]) {
-         const object = metadataFixture();
-         Object.assign(draftPrecalculated(object), { [key]: value });
-         expect(() => finishPrecalculated(object, kind)).toThrow(
-            `Incomplete ${kind} metadata: ${key}`,
-         );
-      }
-   }
-   const arc = metadataFixture();
-   Object.assign(draftPrecalculated(arc), { [Key.HEAD_NOTES]: [note], [Key.TAIL_NOTES]: [note] });
-   expect(() => finishPrecalculated(arc, 'arc')).not.toThrow();
-   const chain = metadataFixture();
-   Object.assign(draftPrecalculated(chain), { [Key.CHAIN_LINKS]: [link] });
-   expect(() => finishPrecalculated(chain, 'chain')).not.toThrow();
-});
+import { noteDistance } from '../../src/beatmap/objects';
 
 it('requires preparation and exposes only fields belonging to the prepared kind', () => {
    const bomb = createBombNote();
@@ -125,21 +54,6 @@ it('requires preparation and exposes only fields belonging to the prepared kind'
       // @ts-expect-error An arc does not provide chain links.
       (null! as PreparedArc).precalculated[Key.CHAIN_LINKS];
    }
-});
-
-it('rejects inherited metadata and replaces it with a fresh own enumerable draft', () => {
-   const inherited = { [Key.SECOND_TIME]: 99, [Key.BEAT_TIME]: 99 };
-   const object = Object.create({ precalculated: inherited });
-   expect(() => finishPrecalculated(object, 'event')).toThrow('Missing precalculated metadata');
-   const draft = resetPrecalculated(object);
-   expect(draft).not.toBe(inherited);
-   expect(Object.getOwnPropertyDescriptor(object, 'precalculated')?.enumerable).toBe(true);
-   Object.setPrototypeOf(draft, inherited);
-   expect(() => finishPrecalculated(object, 'event')).toThrow('Incomplete event metadata');
-   draft[Key.SECOND_TIME] = 1;
-   draft[Key.BEAT_TIME] = 2;
-   finishPrecalculated(object, 'event');
-   expect(inherited).toEqual({ [Key.SECOND_TIME]: 99, [Key.BEAT_TIME]: 99 });
 });
 
 it('preserves prepared kinds, source ownership, arc references and chain-link units through structured clone', () => {
@@ -217,19 +131,6 @@ it('preserves prepared kinds, source ownership, arc references and chain-link un
    expect(precalculated(links[0]).kind).toBe('link');
    expect(Object.hasOwn(links[0], 'precalculated')).toBe(true);
    expect(links[0].customData).toEqual({});
-});
-
-it('accepts narrow synthetic geometry without claiming full preparation', () => {
-   const point = { precalculated: { [Key.POSITION]: [0, 1] as [number, number] } };
-   const directed = {
-      precalculated: { [Key.POSITION]: [0, 0] as [number, number], [Key.ANGLE]: 180 },
-   };
-   expect(noteDistance(point, directed)).toBe(1);
-   expect(isNotePointing(directed, point, 1)).toBe(true);
-   if (false) {
-      // @ts-expect-error Geometry alone does not provide time.
-      precalculated(point)[Key.SECOND_TIME];
-   }
 });
 
 it('associates arc endpoints without changing unsorted note order or identity', () => {

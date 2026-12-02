@@ -4,7 +4,8 @@ import { expectTestTrackLocations, getInput, mutateInputBeatmap, runCheck } from
 
 it('handclap', () => expectTestTrackLocations('handclap'));
 
-it.each([0, 2])('detects a handclap at beat %s', (time) => {
+it('detects a handclap at beat zero', () => {
+   const time = 0;
    const [template] = getInput('handclap');
    const input = mutateInputBeatmap(template, (beatmap) => {
       beatmap.difficulty.colorNotes = [

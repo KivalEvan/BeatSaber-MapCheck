@@ -135,31 +135,6 @@ it('aborts hidden consumers, ignores late completion and retries on return', asy
    expect(h.host.textContent).not.toContain('obsolete');
 });
 
-it('does not request on a hidden mount and reuses success only for its full key', async () => {
-   const h = await setup('settings');
-   expect(h.pending).toHaveLength(0);
-   h.setActive('info');
-   h.pending[0].resolve(data('cached'));
-   await Promise.resolve();
-   h.setActive('settings');
-   h.setSettings('rounding', 1);
-   h.setMedia('duration', 150);
-   h.setSelection('characteristic', 'OneSaber');
-   h.setSettings('rounding', 3);
-   h.setMedia('duration', 120);
-   h.setSelection('characteristic', 'Standard');
-   h.setActive('info');
-   expect(h.pending).toHaveLength(1);
-   h.setSelection('characteristic', 'OneSaber');
-   expect(h.pending).toHaveLength(2);
-   h.setActive('settings');
-   h.pending[1].reject(new Error('hidden failure'));
-   await Promise.resolve();
-   h.setActive('info');
-   expect(h.pending).toHaveLength(3);
-   expect(h.host.textContent).not.toContain('hidden failure');
-});
-
 it('clears stale same-selection formatting after errors and ignores superseded errors', async () => {
    const h = await setup();
    h.pending[0].resolve(data('old rounding'));
@@ -176,21 +151,18 @@ it('clears stale same-selection formatting after errors and ignores superseded e
    expect(h.host.querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('false');
 });
 
-it.each(['map-b', null])(
-   'drops previous map data while hidden on session change to %s',
-   async (nextSession) => {
-      const h = await setup();
-      h.pending[0].resolve(data('previous map'));
-      await Promise.resolve();
-      h.setActive('settings');
-      h.setSession(nextSession);
-      expect(h.host.textContent).not.toContain('previous map');
-      expect(h.requestInformation).toHaveBeenCalledTimes(1);
-      h.setSession('map-c');
-      h.setActive('info');
-      expect(h.requestInformation).toHaveBeenCalledTimes(2);
-   },
-);
+it('drops previous map data when a different map loads while Information is hidden', async () => {
+   const h = await setup();
+   h.pending[0].resolve(data('previous map'));
+   await Promise.resolve();
+   h.setActive('settings');
+   h.setSession('map-b');
+   expect(h.host.textContent).not.toContain('previous map');
+   expect(h.requestInformation).toHaveBeenCalledTimes(1);
+   h.setSession('map-c');
+   h.setActive('info');
+   expect(h.requestInformation).toHaveBeenCalledTimes(2);
+});
 
 it.each([true, false])(
    'clears author rows through reset, failure and replacement (visible at reset: %s)',

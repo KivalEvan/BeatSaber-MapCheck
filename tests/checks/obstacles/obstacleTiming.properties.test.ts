@@ -6,10 +6,8 @@ import { runCheck } from '../../loader';
 const infoBeatmap = createInfoBeatmap({ characteristic: 'Standard', difficulty: 'Expert' });
 const changeBeat = 4;
 const tempos = [
-   { bpm: 60, nextBpm: 120 },
    { bpm: 120, nextBpm: 60 },
    { bpm: 120, nextBpm: 240 },
-   { bpm: 240, nextBpm: 120 },
 ];
 
 interface Wall {

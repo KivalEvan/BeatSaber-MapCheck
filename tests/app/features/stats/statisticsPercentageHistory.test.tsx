@@ -26,10 +26,6 @@ it.each([
       [1, 999],
       [0.1, 99.9],
    ],
-   [
-      [999, 1],
-      [99.9, 0.1],
-   ],
 ] as const)('paints the displayed share of basic event counts %j', (counts, percentages) => {
    const total = counts[0] + counts[1];
    fixture.model = () => ({

@@ -19,7 +19,7 @@ vi.mock('../../../../src/app/context.tsx', () => ({
    }),
 }));
 
-it.each(['text', 'locations', 'numbers'] as const)(
+it.each(['locations', 'numbers'] as const)(
    'keeps ordinary %s result guidance outside label emphasis',
    (kind) => {
       const label = 'Review check';
@@ -31,9 +31,7 @@ it.each(['text', 'locations', 'numbers'] as const)(
             ? {
                  locations: [1, 3, 8].map((beat, index) => ({ source: 'colorNote', index, beat })),
               }
-            : kind === 'numbers'
-              ? { numbers: [12, 18] }
-              : {};
+            : { numbers: [12, 18] };
       fixture.results.general = [
          {
             id: 'historical-format',

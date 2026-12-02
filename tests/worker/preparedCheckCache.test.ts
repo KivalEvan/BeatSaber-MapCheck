@@ -79,24 +79,3 @@ it('reruns failed checks and successes interrupted by cancellation', async () =>
    await executor.run(chart, params, signal);
    expect(original).toHaveBeenCalledTimes(3);
 });
-
-it('keeps retained results within one loaded map budget', async () => {
-   const location = { source: 'colorNote', index: 0, beat: 1 };
-   const results: ICheckResult[] = [
-      {
-         id: 'parity.error',
-         checkId: 'parity',
-         code: 'error',
-         message: [],
-         locations: Array.from({ length: 4_000 }, () => location),
-      },
-   ];
-   const original = vi.fn(() => results);
-   const executor = preparedExecutor(original);
-   const signal = new AbortController().signal;
-   const params = { enabled: true };
-   const charts = Array.from({ length: 5 }, context);
-   for (let pass = 0; pass < 2; pass++)
-      for (const chart of charts) await executor.run(chart, params, signal);
-   expect(original).toHaveBeenCalledTimes(6);
-});

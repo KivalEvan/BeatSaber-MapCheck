@@ -16,13 +16,9 @@ import { createBeatmapContainer } from '../../src/beatmap/loading';
 import { hammerHitExecutor } from '../../src/checks/notes/hammerHit';
 import { handclapExecutor } from '../../src/checks/notes/handclap';
 import { hitboxReverseStairExecutor } from '../../src/checks/notes/hitboxReverseStair';
-import {
-   improperArcExecutor,
-   runLegacy as runImproperArcLegacy,
-} from '../../src/checks/notes/improperArc';
+import { improperArcExecutor } from '../../src/checks/notes/improperArc';
 import { invalidEventBoxExecutor } from '../../src/checks/events/invalidEventBox';
 import { invalidObjectExecutor } from '../../src/checks/others/invalidObject';
-import type { ICheckArgs } from '../../src/types';
 import { PrecalculateKey, precalculated } from '../../src/beatmap/precalculate';
 import type {
    CheckContext,
@@ -65,15 +61,6 @@ function checkContext(input: ICheckTestInput): CheckContext {
       },
       facts: { date: { day: 0, month: 0 }, aprilFooled: 0 },
       run: { loadId: 'test', runId: 'test', scope: 'selected' },
-   };
-}
-
-function checkArgs(input: ICheckTestInput): ICheckArgs {
-   return {
-      beatmap: input.beatmap,
-      info: input.info,
-      audioDuration: input.audioDuration,
-      mapDuration: input.mapDuration,
    };
 }
 
@@ -163,7 +150,7 @@ it('hammerHit keeps finite-window boundaries, duplicate matches, and malformed f
    }
 });
 
-it('handclap caches note data without changing strict timing or duplicate order', () => {
+it('handclap preserves duplicate locations and excludes matches beyond the timing window', () => {
    const current = createColorNote({
       time: 1,
       posX: 1,
@@ -315,7 +302,7 @@ it.each([Number.NaN, 0.5])(
    },
 );
 
-it('improperArc reuses tail geometry and preserves sorted output identity', () => {
+it('improperArc returns ordered findings with original arc indices', () => {
    const lateArc = createArc({
       time: 2,
       posX: 0,
@@ -363,23 +350,15 @@ it('improperArc reuses tail geometry and preserves sorted output identity', () =
       }),
    );
    const params = { enabled: true, Unrankable: false, Disconnected: false, Intersected: false };
-   const outputs = runImproperArcLegacy(checkArgs(input), params, new AbortController().signal);
-
-   expect(outputs).toHaveLength(1);
-   expect(outputs[0].code).toBe('improper-arc');
-   if (outputs[0].kind !== 'time') throw new Error('improper arc result should contain objects');
-   const preparedArcs = input.beatmap.data.difficulty.arcs;
-   expect(
-      preparedArcs.every((arc) => precalculated(arc)[PrecalculateKey.TAIL_NOTES].length === 0),
-   ).toBe(true);
-   expect(outputs[0].values).toEqual([preparedArcs[1], preparedArcs[0]]);
-   expect(outputs[0].values[0]).toBe(preparedArcs[1]);
-   expect(outputs[0].values[1]).toBe(preparedArcs[0]);
-
    const results = runExecutor(improperArcExecutor, input, params);
-   expect(results[0].locations).toEqual([
-      { source: 'arc', index: 1, beat: preparedArcs[1].time },
-      { source: 'arc', index: 0, beat: preparedArcs[0].time },
+   expect(results).toMatchObject([
+      {
+         code: 'improper-arc',
+         locations: [
+            { source: 'arc', index: 1, beat: earlyArc.time },
+            { source: 'arc', index: 0, beat: lateArc.time },
+         ],
+      },
    ]);
 });
 

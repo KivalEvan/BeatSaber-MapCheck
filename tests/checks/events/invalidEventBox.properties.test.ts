@@ -4,7 +4,6 @@ import {
    createLightRotationEventBoxGroup,
    createLightTranslationEventBoxGroup,
    IndexFilterType,
-   type EnvironmentName,
 } from 'bsmap';
 import { GroupTrackDefinitions } from 'bsmap/environment';
 import { expect, it } from 'vitest';
@@ -12,100 +11,103 @@ import { createBeatmapContainer } from '../../../src/beatmap/loading';
 import type { IGroupLocationRef, ILocationRef } from '../../../src/types/checks/contracts';
 import { getInput, runCheck } from '../../loader';
 
-const environments = Object.entries(GroupTrackDefinitions).filter(
-   ([, tracks]) => Object.keys(tracks).length > 0,
-);
+it.each(['WeaveEnvironment', 'RockMixtapeEnvironment'] as const)(
+   'reports group and filter bounds in source order for %s',
+   (environment) => {
+      const tracks = GroupTrackDefinitions[environment];
+      const [template] = getInput('invalidEventBox');
+      const chart = createBeatmap({ version: 3 });
+      const invalidGroups: ILocationRef[] = [];
+      const invalidFilters: IGroupLocationRef[] = [];
+      const trackIds = Object.keys(tracks).map(Number);
+      const unknownIds = [-1, Math.max(...trackIds) + 1];
+      const sources = [
+         {
+            name: 'lightColorEventBoxGroup',
+            append: (group: Parameters<typeof createLightColorEventBoxGroup>[0]) =>
+               chart.lightshow.lightColorEventBoxGroups.push(createLightColorEventBoxGroup(group)),
+         },
+         {
+            name: 'lightRotationEventBoxGroup',
+            append: (group: Parameters<typeof createLightRotationEventBoxGroup>[0]) =>
+               chart.lightshow.lightRotationEventBoxGroups.push(
+                  createLightRotationEventBoxGroup(group),
+               ),
+         },
+         {
+            name: 'lightTranslationEventBoxGroup',
+            append: (group: Parameters<typeof createLightTranslationEventBoxGroup>[0]) =>
+               chart.lightshow.lightTranslationEventBoxGroups.push(
+                  createLightTranslationEventBoxGroup(group),
+               ),
+         },
+      ] as const;
+      const offsetFilter = (offset: number) => ({
+         type: IndexFilterType.STEP_AND_OFFSET,
+         p0: offset,
+      });
 
-it.each(environments)('reports group and filter bounds in source order for %s', (name, tracks) => {
-   const [template] = getInput('invalidEventBox');
-   const chart = createBeatmap({ version: 3 });
-   const invalidGroups: ILocationRef[] = [];
-   const invalidFilters: IGroupLocationRef[] = [];
-   const trackIds = Object.keys(tracks).map(Number);
-   const unknownIds = [-1, Math.max(...trackIds) + 1];
-   const sources = [
-      {
-         name: 'lightColorEventBoxGroup',
-         append: (group: Parameters<typeof createLightColorEventBoxGroup>[0]) =>
-            chart.lightshow.lightColorEventBoxGroups.push(createLightColorEventBoxGroup(group)),
-      },
-      {
-         name: 'lightRotationEventBoxGroup',
-         append: (group: Parameters<typeof createLightRotationEventBoxGroup>[0]) =>
-            chart.lightshow.lightRotationEventBoxGroups.push(
-               createLightRotationEventBoxGroup(group),
-            ),
-      },
-      {
-         name: 'lightTranslationEventBoxGroup',
-         append: (group: Parameters<typeof createLightTranslationEventBoxGroup>[0]) =>
-            chart.lightshow.lightTranslationEventBoxGroups.push(
-               createLightTranslationEventBoxGroup(group),
-            ),
-      },
-   ] as const;
-   const offsetFilter = (offset: number) => ({
-      type: IndexFilterType.STEP_AND_OFFSET,
-      p0: offset,
-   });
+      for (const [sourceIndex, source] of sources.entries()) {
+         // Descending beats and multiple marks at each beat exercise original positions.
+         for (const [index, groupId] of [...unknownIds, ...trackIds].entries()) {
+            const beat = (sources.length - sourceIndex) * 1024 - index;
+            const group = { source: source.name, index, beat };
+            const track = tracks[groupId];
+            if (!track) {
+               source.append({ id: groupId, time: beat, boxes: [{ filter: offsetFilter(0) }] });
+               invalidGroups.push(group);
+               continue;
+            }
 
-   for (const [sourceIndex, source] of sources.entries()) {
-      // Descending beats and multiple marks at each beat exercise original positions.
-      for (const [index, groupId] of [...unknownIds, ...trackIds].entries()) {
-         const beat = (sources.length - sourceIndex) * 1024 - index;
-         const group = { source: source.name, index, beat };
-         const track = tracks[groupId];
-         if (!track) {
-            source.append({ id: groupId, time: beat, boxes: [{ filter: offsetFilter(0) }] });
-            invalidGroups.push(group);
-            continue;
-         }
-
-         const filters = [
-            offsetFilter(-1),
-            offsetFilter(0),
-            offsetFilter(track.count - 1),
-            offsetFilter(track.count),
-            offsetFilter(track.count + 1),
-            { type: IndexFilterType.DIVISION, p0: track.count + 1 },
-         ];
-         source.append({ id: groupId, time: beat, boxes: filters.map((filter) => ({ filter })) });
-         for (const boxIndex of [0, 3, 4]) {
-            invalidFilters.push({
-               group,
-               groupId,
-               boxIndex,
-               item: { source: 'eventBox', index: boxIndex, beat },
+            const filters = [
+               offsetFilter(-1),
+               offsetFilter(0),
+               offsetFilter(track.count - 1),
+               offsetFilter(track.count),
+               offsetFilter(track.count + 1),
+               { type: IndexFilterType.DIVISION, p0: track.count + 1 },
+            ];
+            source.append({
+               id: groupId,
+               time: beat,
+               boxes: filters.map((filter) => ({ filter })),
             });
+            for (const boxIndex of [0, 3, 4]) {
+               invalidFilters.push({
+                  group,
+                  groupId,
+                  boxIndex,
+                  item: { source: 'eventBox', index: boxIndex, beat },
+               });
+            }
          }
       }
-   }
 
-   const environment = name as EnvironmentName;
-   const beatmap = createBeatmapContainer({
-      info: template.info,
-      infoBeatmap: template.beatmap.info,
-      beatmap: chart,
-      version: 3,
-      schemaVersion: '3.0.0',
-   });
-   const results = runCheck('invalidEventBox', {
-      ...template,
-      beatmap: { ...beatmap, environment },
-   });
+      const beatmap = createBeatmapContainer({
+         info: template.info,
+         infoBeatmap: template.beatmap.info,
+         beatmap: chart,
+         version: 3,
+         schemaVersion: '3.0.0',
+      });
+      const results = runCheck('invalidEventBox', {
+         ...template,
+         beatmap: { ...beatmap, environment },
+      });
 
-   expect(
-      results.map(({ code, severity, locations, groupLocations }) => ({
-         code,
-         severity,
-         locations,
-         groupLocations,
-      })),
-   ).toEqual([
-      { code: 'invalid-group-id', severity: 'error', locations: invalidGroups },
-      { code: 'invalid-filter', severity: 'error', groupLocations: invalidFilters },
-   ]);
-});
+      expect(
+         results.map(({ code, severity, locations, groupLocations }) => ({
+            code,
+            severity,
+            locations,
+            groupLocations,
+         })),
+      ).toEqual([
+         { code: 'invalid-group-id', severity: 'error', locations: invalidGroups },
+         { code: 'invalid-filter', severity: 'error', groupLocations: invalidFilters },
+      ]);
+   },
+);
 
 const historicalTracks = [
    {

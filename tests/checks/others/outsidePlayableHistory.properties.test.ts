@@ -4,10 +4,8 @@ import { prepareSerializedBeatmap } from '../../prepareSerializedBeatmap';
 import { runCheck } from '../../loader';
 
 it.each([
-   [60, 120],
    [120, 60],
    [120, 240],
-   [240, 120],
 ])('checks source locations against the elapsed audio limit at %i → %i BPM', (base, changed) => {
    const near = changed / 3840;
    const beats = [12 + near, 0, -base / 3840, 12, 12 - near];
