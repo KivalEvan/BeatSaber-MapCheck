@@ -42,27 +42,14 @@
    &__check {
       display: flex;
       justify-content: space-between;
-      cursor: pointer;
+      @include form.switch;
 
       > span {
          overflow-wrap: anywhere;
       }
 
-      > input {
+      > input[type='radio'] {
          @include form.hidden-choice;
-      }
-
-      > input[type='checkbox'] + i {
-         @include form.switch;
-         transition:
-            background 0.125s ease,
-            border-color 0.125s ease,
-            box-shadow 0.125s ease;
-      }
-
-      > input[type='checkbox']:checked + i {
-         @include form.switch-checked;
-         box-shadow: 0 0 0.65rem var(--shell-accent-soft);
       }
 
       &:has(> input[type='radio']) {
@@ -82,23 +69,11 @@
          @include form.selected-choice;
       }
 
-      &:has(> input[type='checkbox']:focus-visible) {
-         outline: 2px solid var(--shell-focus);
-         outline-offset: 3px;
-      }
-
       &:has(> input[type='radio']:focus-visible) {
-         box-shadow:
-            inset 0 0 0 2px var(--shell-focus),
-            inset 0 -2px 0 var(--shell-accent);
+         @include form.choice-focus;
       }
 
-      > input:disabled + i {
-         cursor: not-allowed;
-         opacity: 0.45;
-      }
-
-      &:last-child {
+      &:last-child:not(:has(> input[type='radio'])) {
          border-bottom: 0;
       }
    }

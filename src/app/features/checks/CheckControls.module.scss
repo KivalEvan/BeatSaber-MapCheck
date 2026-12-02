@@ -38,6 +38,10 @@
       margin: 0;
       font-size: var(--type-label);
 
+      label {
+         cursor: pointer;
+      }
+
       &:focus {
          outline: 2px solid var(--shell-focus);
          outline-offset: 3px;
@@ -61,19 +65,13 @@
    text-transform: uppercase;
 }
 
-.checks__control input[type='checkbox'] {
-   margin: 0 0.25rem;
-   vertical-align: -0.25rem;
+.checks__toggle {
+   display: inline-flex;
+   min-height: 2.25rem;
+   align-items: center;
+   gap: 0.45rem;
+   padding-inline: 0.25rem;
    @include form.switch;
-
-   &:checked {
-      @include form.switch-checked;
-   }
-
-   &:disabled {
-      cursor: default;
-      opacity: 0.4;
-   }
 }
 
 .checks__control-fields {
@@ -121,8 +119,7 @@
    }
 
    input[type='radio']:focus-visible + label {
-      outline: 2px solid var(--shell-focus);
-      outline-offset: 3px;
+      @include form.choice-focus;
    }
 
    input[type='number'],
@@ -156,15 +153,6 @@
 }
 
 .checks__control-part {
-   &--toggle {
-      min-height: 1.3rem;
-
-      > label:not(.visually-hidden),
-      > div > label:not(.visually-hidden) {
-         order: -1;
-      }
-   }
-
    &--tempo {
       display: block;
    }
@@ -251,6 +239,7 @@
 }
 
 @media (max-width: 760px) {
+   .checks__toggle,
    .checks__control-fields input[type='radio'] + label,
    .checks__control-fields input[type='number'],
    .checks__control-fields input[type='text'],

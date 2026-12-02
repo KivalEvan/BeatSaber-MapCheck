@@ -1,4 +1,5 @@
 @use 'sass:string';
+@use '../../styles/formControls' as form;
 
 .map-context {
    position: sticky;
@@ -91,12 +92,7 @@
 
 .selection__radio {
    &:checked + .selection__label {
-      color: var(--shell-accent-text);
-      border-bottom-color: var(--shell-accent);
-      background: var(--shell-surface-raised);
-      box-shadow: inset 0 -2px 0 var(--shell-accent);
-      text-shadow: none;
-      -webkit-text-stroke: 0;
+      @include form.selected-choice;
       filter: none;
 
       .selection__icon {

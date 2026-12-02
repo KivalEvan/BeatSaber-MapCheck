@@ -106,42 +106,6 @@
       }
    }
 
-   &__table-select {
-      margin: 0;
-      @include form.switch(2.1rem, 1.3rem);
-
-      &::before {
-         right: 0.35rem;
-         font-size: var(--type-label);
-      }
-
-      &::after {
-         top: 0.16rem;
-         left: 0.16rem;
-         width: 0.78rem;
-         height: 0.98rem;
-         border-radius: 0.2rem;
-      }
-
-      &:checked {
-         @include form.switch-checked;
-
-         &::before {
-            left: 0.48rem;
-            height: 0.7rem;
-         }
-
-         &::after {
-            transform: translateX(0.95rem);
-         }
-      }
-
-      &:focus-visible {
-         box-shadow: 0 0 0 2px var(--shell-accent);
-         outline: 0;
-      }
-   }
-
    &__selector-label,
    &__selector-option {
       color: var(--shell-text-muted);
@@ -195,15 +159,15 @@
       align-items: center;
       gap: 0.2rem;
       padding: 0.18rem 0.3rem;
-      cursor: pointer;
       font-size: var(--type-label);
       text-transform: none;
+      @include form.switch($compact: true);
 
       span {
          line-height: 1;
       }
 
-      input:checked + span {
+      &:has(> input:checked) > span {
          color: var(--shell-text);
       }
    }
@@ -224,15 +188,10 @@
       box-shadow: inset 0 -2px 0 var(--note-signal);
    }
 
-   :is(&__selector-option--red, &__selector-option--blue) &__table-select:checked {
-      border-color: var(--note-signal);
-
-      &::after {
-         background: var(--note-signal);
-         box-shadow:
-            0 0 0.55rem color-mix(in srgb, var(--note-signal) 28%, transparent),
-            0 0.12rem 0.3rem var(--shell-shadow);
-      }
+   &__selector-option--red,
+   &__selector-option--blue {
+      --switch-accent: var(--note-signal);
+      --switch-glow: color-mix(in srgb, var(--note-signal) 28%, transparent);
    }
 
    :is(&__note-row--red, &__note-row--blue) > :is(&__table-header, &__table-element) {

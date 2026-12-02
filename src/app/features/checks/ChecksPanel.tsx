@@ -6,7 +6,7 @@ import type { IBeatmapCounts } from '../../../worker/protocol.ts';
 import { useApp } from '../../context.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { createBookmarkSet, downloadBookmarkSet, randomBookmarkColor } from './bookmark.ts';
-import { CheckControl, controlPartClass } from './CheckControls.tsx';
+import { CheckControl, checkControlId, controlPartClass } from './CheckControls.tsx';
 import checkControlsStyles from './CheckControls.module.scss';
 import { OutputBox } from './CheckResults.tsx';
 import { selectedBeatmap } from './selectedBeatmap.ts';
@@ -377,7 +377,19 @@ export function ChecksPanel() {
                                           id={`checks__control-title-${definition.id}`}
                                           tabIndex={-1}
                                        >
-                                          {definition.title}
+                                          <Show when={enableControl} fallback={definition.title}>
+                                             {(control) => (
+                                                <label
+                                                   for={checkControlId(
+                                                      definition.id,
+                                                      control().type,
+                                                      control().key,
+                                                   )}
+                                                >
+                                                   {definition.title}
+                                                </label>
+                                             )}
+                                          </Show>
                                        </h3>
                                        <Show when={app.activeCheckCategory() === 'all'}>
                                           <span

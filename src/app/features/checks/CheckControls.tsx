@@ -18,6 +18,10 @@ export function controlPartClass(type: ControlSpec['type']): string {
    return `${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${type}`] ?? ''}`;
 }
 
+export function checkControlId(checkId: string, type: ControlSpec['type'], key: string): string {
+   return `checks__control-${checkId}-${type}-${key}`;
+}
+
 export function CheckControl({
    definition,
    control,
@@ -27,7 +31,7 @@ export function CheckControl({
 }) {
    const app = useApp();
    const key = 'key' in control ? control.key : '';
-   const id = (suffix: string) => `checks__control-${definition.id}-${control.type}-${suffix}`;
+   const id = (suffix: string) => checkControlId(definition.id, control.type, suffix);
    const setValue = (next: JsonValue) => app.updateCheckParameter(definition.id, key, next);
    const [fieldError, setFieldError] = createSignal<{ id: string; message: string }>();
    const commitNumber = (input: HTMLInputElement, next: number) => {
@@ -106,32 +110,26 @@ export function CheckControl({
 
    switch (control.type) {
       case 'toggle': {
+         const enable = control.key === 'enabled';
          const toggle = (
-            <>
+            <label
+               class={checkControlsStyles.checks__toggle}
+               for={id(control.key)}
+               title={control.description}
+            >
+               <Show when={!enable}>
+                  <span class={labelClass(control.label)}>{control.label}</span>
+               </Show>
                <input
                   id={id(control.key)}
                   type="checkbox"
-                  aria-label={
-                     control.key === 'enabled'
-                        ? undefined
-                        : accessibleName(control.label, control.key)
-                  }
-                  aria-labelledby={
-                     control.key === 'enabled'
-                        ? `checks__control-title-${definition.id}`
-                        : undefined
-                  }
+                  aria-label={enable ? undefined : accessibleName(control.label, control.key)}
+                  aria-labelledby={enable ? `checks__control-title-${definition.id}` : undefined}
                   checked={value() === true}
                   onChange={(event) => setValue(event.currentTarget.checked)}
                />
-               <label
-                  class={control.key === 'enabled' ? 'visually-hidden' : labelClass(control.label)}
-                  for={id(control.key)}
-                  title={control.description ?? ''}
-               >
-                  {' ' + control.label}
-               </label>
-            </>
+               <i aria-hidden="true" />
+            </label>
          );
          return control.container === 'block' ? <div>{toggle}</div> : toggle;
       }

@@ -55,85 +55,114 @@
    }
 }
 
-@mixin switch($width: 4.25rem, $height: 1.75rem) {
-   position: relative;
-   display: inline-block;
-   width: $width;
-   height: $height;
-   flex: 0 0 auto;
-   padding: 0;
-   border: 1px solid var(--shell-border);
-   border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
-   border-radius: 0.12rem;
-   background: var(--shell-control-surface);
-   clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
-   cursor: pointer;
-   appearance: none;
-
-   &::before {
-      position: absolute;
-      top: 50%;
-      right: 0.72rem;
-      color: var(--shell-text-muted);
-      content: 'O';
-      font-family: var(--font-display);
-      font-size: var(--type-card-title);
-      font-style: italic;
-      font-weight: 700;
-      line-height: 1;
-      transform: translateY(-50%) skew(-8deg);
-      transition: color 0.125s ease;
-   }
-
-   &::after {
-      position: absolute;
-      top: 0.12rem;
-      bottom: 0.12rem;
-      left: 0.2rem;
-      width: 1.65rem;
-      height: auto;
-      border-radius: 0.3rem;
-      background: var(--shell-border);
-      clip-path: polygon(0.22rem 0, 100% 0, calc(100% - 0.22rem) 100%, 0 100%);
-      box-shadow: 0 0.12rem 0.3rem var(--shell-shadow);
-      content: '';
-      transform: none;
-      transition:
-         background 0.125s ease,
-         box-shadow 0.125s ease,
-         transform 0.125s ease;
-   }
-}
-
-@mixin switch-checked {
-   border-color: var(--shell-accent);
-   background: var(--shell-control-surface);
-
-   &::before {
-      right: auto;
-      left: 0.97rem;
-      width: auto;
-      height: auto;
-      color: var(--shell-text);
-      background: transparent;
-      content: 'I';
-      transform: translateY(-50%) skew(-8deg);
-   }
-
-   &::after {
-      background: var(--shell-accent);
-      box-shadow:
-         0 0 0.55rem var(--shell-accent-soft),
-         0 0.12rem 0.3rem var(--shell-shadow);
-      transform: translateX(2.2rem);
-   }
-}
-
 @mixin hidden-choice {
    position: absolute;
    width: 1px;
    height: 1px;
    opacity: 0;
+}
+
+@mixin choice-focus {
+   outline: 2px solid var(--shell-focus, currentColor);
+   outline-offset: -2px;
+}
+
+// The label owns the hit area and focus ring. The angled indicator fits inside it.
+@mixin switch($compact: false) {
+   $width: 4.25rem;
+   $height: 1.75rem;
+   $thumb-width: 1.65rem;
+   $thumb-inset: 0.2rem;
+   $symbol-size: var(--type-card-title);
+
+   @if $compact {
+      $width: 2.1rem;
+      $height: 1.3rem;
+      $thumb-width: 0.78rem;
+      $thumb-inset: 0.16rem;
+      $symbol-size: var(--type-label);
+   }
+
+   position: relative;
+   cursor: pointer;
+
+   > input[type='checkbox'] {
+      @include hidden-choice;
+   }
+
+   > input[type='checkbox'] + i {
+      position: relative;
+      display: inline-block;
+      width: $width;
+      height: $height;
+      flex: 0 0 auto;
+      border: 1px solid var(--shell-border);
+      border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
+      border-radius: 0.12rem;
+      background: var(--shell-control-surface);
+      clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
+
+      &::before {
+         position: absolute;
+         inset: 0 0 0 $thumb-width;
+         display: grid;
+         place-items: center;
+         color: var(--shell-text-muted);
+         content: 'O';
+         font-family: var(--font-display);
+         font-size: $symbol-size;
+         font-style: italic;
+         font-weight: 700;
+         line-height: 1;
+         transform: skew(-8deg);
+      }
+
+      &::after {
+         position: absolute;
+         inset: 0.12rem auto 0.12rem $thumb-inset;
+         width: $thumb-width;
+         border-radius: 0.2rem;
+         background: var(--shell-border);
+         clip-path: polygon(0.22rem 0, 100% 0, calc(100% - 0.22rem) 100%, 0 100%);
+         box-shadow: 0 0.12rem 0.3rem var(--shell-shadow);
+         content: '';
+         transition:
+            background 0.125s ease,
+            box-shadow 0.125s ease,
+            transform 0.125s ease;
+      }
+   }
+
+   > input[type='checkbox']:checked + i {
+      border-color: var(--switch-accent, var(--shell-accent));
+
+      &::before {
+         right: $thumb-width;
+         left: 0;
+         color: var(--shell-text);
+         content: 'I';
+      }
+
+      &::after {
+         background: var(--switch-accent, var(--shell-accent));
+         box-shadow:
+            0 0 0.55rem var(--switch-glow, var(--shell-accent-soft)),
+            0 0.12rem 0.3rem var(--shell-shadow);
+         transform: translateX($width - $thumb-width - 2 * $thumb-inset);
+      }
+   }
+
+   &:has(> input[type='checkbox']:focus-visible) {
+      @include choice-focus;
+   }
+
+   &:has(> input[type='checkbox']:disabled) {
+      cursor: not-allowed;
+
+      > i {
+         opacity: 0.45;
+      }
+   }
 }
 
 @mixin selected-choice($surface: var(--shell-surface-raised)) {

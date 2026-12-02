@@ -1,3 +1,5 @@
+@use '../../styles/formControls' as form;
+
 .tabs {
    &__container {
       display: flex;
@@ -33,8 +35,7 @@
          filter: contrast(110%) brightness(1.05);
       }
       &:focus-visible + .tabs__label {
-         outline: 2px solid var(--shell-focus, currentColor);
-         outline-offset: -2px;
+         @include form.choice-focus;
       }
    }
 

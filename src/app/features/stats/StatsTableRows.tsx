@@ -221,7 +221,6 @@ export function DistributionTable(props: ParentProps<IDistributionTableProps>) {
                                  for={id()}
                               >
                                  <input
-                                    class={statsPanelStyles['stats__table-select']}
                                     id={id()}
                                     type="checkbox"
                                     aria-controls={controls()}
@@ -233,6 +232,7 @@ export function DistributionTable(props: ParentProps<IDistributionTableProps>) {
                                        }))
                                     }
                                  />
+                                 <i aria-hidden="true" />
                                  <span>{item}</span>
                               </label>
                            );
