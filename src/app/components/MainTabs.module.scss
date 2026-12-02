@@ -94,6 +94,10 @@
          color: inherit;
       }
    }
+
+   .nav-label-short {
+      display: none;
+   }
 }
 
 @media (min-width: 761px) {
@@ -152,6 +156,18 @@
          padding-inline: 0.1em;
          line-height: 1.15;
          letter-spacing: 0.025em;
+      }
+   }
+}
+
+@media (max-width: 400px) {
+   .topbar {
+      .nav-label-full {
+         display: none;
+      }
+
+      .nav-label-short {
+         display: inline;
       }
    }
 }

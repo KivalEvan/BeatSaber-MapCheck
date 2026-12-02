@@ -44,7 +44,13 @@ const ComparePanel = lazy(() =>
 );
 
 const tabs = [
-   { id: 'info', label: 'Information', icon: 'info', component: InformationPanel },
+   {
+      id: 'info',
+      label: 'Information',
+      shortLabel: 'Info',
+      icon: 'info',
+      component: InformationPanel,
+   },
    { id: 'checks', label: 'Checks', icon: 'fact-check', component: ChecksPanel },
    { id: 'stats', label: 'Stats', icon: 'query-stats', component: StatsPanel },
    { id: 'compare', label: 'Compare', icon: 'compare', component: ComparePanel },
@@ -138,11 +144,23 @@ export function MainTabs() {
                            role="tab"
                            aria-selected={app.activeMainTab() === tab.id}
                            aria-controls={`panel__${tab.id}`}
+                           aria-label={'shortLabel' in tab ? tab.label : undefined}
                            tabIndex={app.activeMainTab() === tab.id ? 0 : -1}
                            onClick={() => activateTab(tab)}
                         >
                            <Icon name={tab.icon} />
-                           <span>{tab.label}</span>
+                           <span
+                              class={
+                                 'shortLabel' in tab ? mainTabsStyles['nav-label-full'] : undefined
+                              }
+                           >
+                              {tab.label}
+                           </span>
+                           {'shortLabel' in tab && (
+                              <span class={mainTabsStyles['nav-label-short']} aria-hidden="true">
+                                 {tab.shortLabel}
+                              </span>
+                           )}
                         </button>
                      )}
                   </For>
