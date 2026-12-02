@@ -13,6 +13,7 @@
 + Added offline preparation in Settings for loading local ZIP/BSL files and running checks. BeatSaver and URL downloads still require internet access
 + Added update notifications with a Reload button
 + Added optional Archive safety checks for corrupted ZIP data and excessive JSON nesting or value counts. This option is off by default and separate from Data check
++ Set a 100 MB limit for map ZIP and BSL files
 + Added checks for ranking eligibility, mapped duration, and wall visibility
 * Rebuilt the application with SolidJS
 * Redesigned map headers, audio controls, difficulty selection, results, and statistics for desktop and mobile screens

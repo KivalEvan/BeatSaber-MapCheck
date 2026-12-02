@@ -6,14 +6,21 @@ function mockDownloads(responses: ReadonlyMap<string, unknown>) {
    const routes: string[] = [];
    class MapRequest {
       private url = '';
+      private aborted = false;
       readonly status = 200;
       response: unknown;
+      onabort?: () => void;
       onload?: () => void;
       onprogress?: (progress: { loaded: number; total: number; lengthComputable: boolean }) => void;
 
       open(_: string, url: string) {
          this.url = url;
          routes.push(url);
+      }
+
+      abort() {
+         this.aborted = true;
+         this.onabort?.();
       }
 
       send() {
@@ -23,7 +30,7 @@ function mockDownloads(responses: ReadonlyMap<string, unknown>) {
             const size = this.response.byteLength;
             this.onprogress?.({ loaded: size, total: size, lengthComputable: true });
          }
-         this.onload?.();
+         if (!this.aborted) this.onload?.();
       }
    }
    vi.stubGlobal('XMLHttpRequest', MapRequest);
@@ -114,4 +121,33 @@ it('downloads direct URLs and local inputs without a BeatSaver lookup', async ()
       resolveMapSource({ kind: 'id', id: 'abcdef0' }, signal, onProgress),
    ).rejects.toThrow('Invalid ID');
    expect(routes).toEqual([proxied]);
+});
+
+it('accepts a 100 MB download and rejects a download one byte larger', async () => {
+   const limit = 100_000_000;
+   const atLimit = 'https://archives.example.test/at-limit.zip';
+   const overLimit = 'https://archives.example.test/over-limit.zip';
+   const proxy = 'https://cors.bsmg.dev/';
+   // Simulate the download sizes without allocating large buffers.
+   const sizedArchive = (size: number) =>
+      Object.defineProperty(new ArrayBuffer(0), 'byteLength', { value: size });
+   const accepted = sizedArchive(limit);
+   mockDownloads(
+      new Map([
+         [proxy + atLimit, accepted],
+         [proxy + overLimit, sizedArchive(limit + 1)],
+      ]),
+   );
+   const signal = new AbortController().signal;
+   const onProgress = vi.fn();
+
+   const loaded = await resolveMapSource({ kind: 'url', url: atLimit }, signal, onProgress);
+   expect(loaded.archive).toBe(accepted);
+   expect(onProgress).toHaveBeenCalledExactlyOnceWith({ loaded: limit, total: limit });
+   onProgress.mockClear();
+
+   await expect(
+      resolveMapSource({ kind: 'url', url: overLimit }, signal, onProgress),
+   ).rejects.toThrow('Map archive exceeds the 100 MB limit.');
+   expect(onProgress).not.toHaveBeenCalled();
 });

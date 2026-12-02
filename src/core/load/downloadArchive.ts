@@ -1,4 +1,4 @@
-import { ARCHIVE_LIMITS, assertArchiveSize } from '../../beatmap/loading/resourceLimits.ts';
+import { assertArchiveSize } from '../../beatmap/loading/resourceLimits.ts';
 
 export interface IDownloadProgress {
    readonly loaded: number;
@@ -36,16 +36,17 @@ function requestMapData<T>(
       let lastProgressAt = Date.now();
       xhr.onprogress = (event) => {
          if (settled) return;
-         if (
-            archive &&
-            (event.loaded > ARCHIVE_LIMITS.compressed ||
-               (event.lengthComputable && event.total > ARCHIVE_LIMITS.compressed))
-         ) {
-            fail(new Error('Map archive exceeds the 64 MiB limit.'));
-            xhr.abort();
-            return;
-         }
          if (archive) {
+            const size = event.lengthComputable
+               ? Math.max(event.loaded, event.total)
+               : event.loaded;
+            try {
+               assertArchiveSize(size);
+            } catch (error) {
+               fail(error);
+               xhr.abort();
+               return;
+            }
             xhr.timeout += Date.now() - lastProgressAt;
             lastProgressAt = Date.now();
          } else {

@@ -51,9 +51,10 @@ large maps. Changes apply to the next map or comparison upload.
 This option is separate from **Validate map data**, which checks the beatmap
 format. To try loading a map with data errors, turn off **Stop on data errors**.
 The app still validates map data, loads usable difficulties, and lists skipped
-difficulties under the map warnings. Archive layout and decompression limits
-always apply. Preparation also limits each archive to 256 difficulty entries,
-100,000 generated chain links, and 24 hours of swing analysis bins in total.
+difficulties under the map warnings. Map ZIP and BSL files can be up to 100 MB
+(100,000,000 bytes). Archive layout and decompression limits always apply.
+Preparation also limits each archive to 256 difficulty entries, 100,000
+generated chain links, and 24 hours of swing analysis bins in total.
 
 ## Development
 

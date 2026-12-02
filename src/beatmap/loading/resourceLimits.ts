@@ -1,7 +1,8 @@
 const MEBIBYTE = 1024 * 1024;
+const ARCHIVE_LIMIT_MB = 100;
 
 export const ARCHIVE_LIMITS = {
-   compressed: 64 * MEBIBYTE,
+   compressed: ARCHIVE_LIMIT_MB * 1_000_000,
    entries: 256,
    expanded: 256 * MEBIBYTE,
    jsonFile: 64 * MEBIBYTE,
@@ -30,6 +31,6 @@ export function assertArchiveSize(size: number): void {
       throw new Error('Map archive has an invalid size.');
    }
    if (size > ARCHIVE_LIMITS.compressed) {
-      throw new Error('Map archive exceeds the 64 MiB limit.');
+      throw new Error(`Map archive exceeds the ${ARCHIVE_LIMIT_MB} MB limit.`);
    }
 }
