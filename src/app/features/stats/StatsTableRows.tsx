@@ -311,7 +311,12 @@ export function EventRows() {
 
 export function EventBoxRows() {
    const model = useStatsModel();
-   const eventTypes = ['Color', 'Rotate', 'Translate', 'FX'];
+   const eventTypes = [
+      { name: 'Color', letter: 'C' },
+      { name: 'Rotate', letter: 'R' },
+      { name: 'Translate', letter: 'T' },
+      { name: 'FX', letter: 'F' },
+   ];
    const groups = createMemo(() => {
       const beatmap = model().current?.beatmap;
       if (!beatmap) return [];
@@ -366,7 +371,12 @@ export function EventBoxRows() {
                               {group.name}
                            </td>
                         </Show>
-                        <StatsHeading>{eventTypes[index()]}</StatsHeading>
+                        <StatsHeading>
+                           <span class="visually-hidden">{eventTypes[index()].name}</span>
+                           <abbr aria-hidden="true" title={eventTypes[index()].name}>
+                              {eventTypes[index()].letter}
+                           </abbr>
+                        </StatsHeading>
                         <td class={statsPanelStyles['stats__table-element']}>{value.groups}</td>
                         <td class={statsPanelStyles['stats__table-element']}>{value.boxes}</td>
                         <td class={statsPanelStyles['stats__table-element']}>{value.bases}</td>

@@ -45,6 +45,10 @@
       margin: 0 calc(var(--panel-card-padding) * -1) calc(var(--panel-card-padding) * -1);
    }
 
+   &__card:has(> .stats__table--event-groups) {
+      overflow-x: auto;
+   }
+
    &__card-title,
    &__table-caption {
       color: var(--shell-text);
@@ -333,16 +337,21 @@
    }
 
    &__table--event-groups {
-      th:first-child {
-         width: 2.35rem;
+      table-layout: auto;
+
+      thead th:not(:nth-child(2)) {
+         width: 1%;
+         white-space: nowrap;
       }
 
-      th:nth-child(3) {
-         width: 4.4rem;
+      .stats__event-name {
+         overflow-wrap: normal;
       }
 
-      th:nth-child(n + 4) {
-         width: 3.5rem;
+      .stats__table-element {
+         min-width: 0;
+         font-size: var(--type-support);
+         white-space: nowrap;
       }
    }
 
@@ -421,28 +430,9 @@
          overflow-wrap: anywhere;
       }
 
-      &__table--event-groups {
-         th {
-            padding-inline: 0.125rem;
-            font-size: var(--type-compact);
-            overflow-wrap: anywhere;
-         }
-
-         th:first-child {
-            width: 10%;
-         }
-
-         th:nth-child(3) {
-            width: 24%;
-         }
-
-         th:nth-child(4) {
-            width: 19%;
-         }
-
-         th:nth-child(n + 5) {
-            width: 15%;
-         }
+      &__table--event-groups th {
+         padding-inline: 0.25rem;
+         font-size: var(--type-compact);
       }
 
       &__filters fieldset {
