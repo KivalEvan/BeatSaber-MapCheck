@@ -237,7 +237,10 @@ function ResultOutput({
       >
          <Show when={severity}>
             {(current) => (
-               <span class={checkResultsStyles['checks__output-severity']} title={current().title}>
+               <span
+                  class={`${checkResultsStyles['checks__output-severity']} unselectable`}
+                  title={current().title}
+               >
                   {current().label}
                </span>
             )}
