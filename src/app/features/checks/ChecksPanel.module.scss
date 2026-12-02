@@ -51,18 +51,17 @@
 
    &__preset {
       width: 8rem;
+      padding-right: 1.5rem;
+      background-position: calc(100% - 0.45rem) center;
    }
 
-   &__preset-field > span {
-      padding-bottom: 0;
+   &__preset-field > span,
+   &__search-field > span,
+   &__sort-field > span {
       color: var(--shell-text-muted);
-      font-family: var(--font-display);
-      font-size: var(--type-label);
-      font-style: italic;
-      font-weight: 650;
-      letter-spacing: 0.05em;
-      line-height: 1.15;
-      white-space: nowrap;
+      font-size: var(--type-support);
+      font-weight: 600;
+      line-height: 1.25;
    }
 
    &__action-error {
@@ -126,16 +125,6 @@
       display: grid;
       min-width: 0;
       gap: 0.3rem;
-
-      > span {
-         color: var(--shell-text-muted);
-         font-family: var(--font-display);
-         font-size: var(--type-label);
-         font-style: italic;
-         font-weight: 650;
-         letter-spacing: 0.05em;
-         text-transform: uppercase;
-      }
    }
 
    &__search-field input,
@@ -264,7 +253,6 @@
 
       strong {
          display: block;
-         font-size: var(--type-result-title);
       }
    }
 
@@ -355,6 +343,12 @@
    }
 
    @media (max-width: 480px) {
+      &__preset-field {
+         display: grid;
+         grid-template-columns: minmax(0, 1fr);
+         gap: 0.3rem;
+      }
+
       &__export-heading {
          align-items: flex-start;
          flex-direction: column;

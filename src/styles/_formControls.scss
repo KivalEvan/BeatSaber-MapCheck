@@ -7,12 +7,10 @@
    border-radius: 0;
    background-color: var(--shell-control-surface);
    clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
-   font-family: var(--font-display);
-   font-size: var(--type-input);
-   font-style: italic;
-   font-weight: 600;
-   letter-spacing: 0.025em;
-   line-height: 1.2;
+   font-family: var(--font-sans-serif);
+   font-size: var(--type-control);
+   font-weight: 500;
+   line-height: 1.25;
    transition:
       background-color 0.12s ease,
       border-color 0.12s ease,

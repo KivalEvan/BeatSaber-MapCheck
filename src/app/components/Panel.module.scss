@@ -34,8 +34,10 @@
 
 .panel-heading {
    font-family: var(--font-display);
+   font-size: var(--type-card-title);
    font-style: italic;
    font-weight: 600;
    letter-spacing: 0.04em;
+   line-height: 1.25;
    text-transform: uppercase;
 }

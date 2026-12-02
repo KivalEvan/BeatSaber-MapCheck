@@ -52,7 +52,6 @@
    &__card-title,
    &__table-caption {
       color: var(--shell-text);
-      font-size: var(--type-card-title);
    }
 
    &__card-title {
@@ -111,7 +110,7 @@
       color: var(--shell-text-muted);
       font-family: var(--font-sans-serif);
       font-style: normal;
-      font-weight: 700;
+      font-weight: 600;
       letter-spacing: 0;
    }
 
@@ -137,8 +136,7 @@
 
    &__selector-label {
       margin: 0;
-      font-size: var(--type-body);
-      text-transform: uppercase;
+      font-size: var(--type-support);
    }
 
    &__selector-options {
@@ -205,7 +203,8 @@
    &__distribution-summary {
       margin: 0 0 0.55rem;
       color: var(--shell-text-muted);
-      font-size: var(--type-caption);
+      font-size: var(--type-support);
+      font-variant-numeric: tabular-nums;
       text-align: right;
    }
 
@@ -315,6 +314,7 @@
    }
 
    &__event-name {
+      font-size: var(--type-support);
       overflow-wrap: anywhere;
    }
 

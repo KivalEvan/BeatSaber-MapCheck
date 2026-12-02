@@ -58,11 +58,8 @@
 
 .checks__category-label {
    color: var(--shell-accent-text);
-   font-family: var(--font-display);
-   font-size: var(--type-support);
-   font-style: italic;
-   letter-spacing: 0.05em;
-   text-transform: uppercase;
+   font-size: var(--type-caption);
+   font-weight: 600;
 }
 
 .checks__toggle {
