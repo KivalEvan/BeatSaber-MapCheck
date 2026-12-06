@@ -1,5 +1,5 @@
 import type { IAnalysisSnapshot, ICheckResult, ILocationRef } from '../types/checks/contracts.ts';
-import type { IAnalysisWorkerComplete, IPackedLocationList } from './analysisProtocol.ts';
+import type { IAnalysisWorkerComplete, IPackedLocationList } from './protocol.ts';
 
 const PACKED_COLUMNS = 4;
 const MIN_PACKED_ROWS = 32;

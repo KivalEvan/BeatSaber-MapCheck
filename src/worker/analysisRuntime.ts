@@ -2,7 +2,7 @@ import type { IAnalysisRegistry, PackTimedLocations } from '../checks/analysisSe
 import { cachePreparedCheckResults } from './preparedCheckCache.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
 import type { IPreparedMap } from '../beatmap/loading/prepare.ts';
-import type { IAnalysisWorkerRequest } from './analysisProtocol.ts';
+import type { IAnalysisWorkerRequest } from './protocol.ts';
 import type {
    CheckContext,
    IGeneralCheckContext,

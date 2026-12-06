@@ -1,4 +1,10 @@
-import type { INumberControlSpec, ITempoInputControlSpec, IToggleControlSpec } from './contracts';
+import type {
+   ControlSpec,
+   IGroupControlSpec,
+   INumberControlSpec,
+   ITempoInputControlSpec,
+   IToggleControlSpec,
+} from './contracts';
 
 export function toggleControl(
    key: string,
@@ -35,4 +41,12 @@ export function tempoControl(
       beatMin: 0,
       ...options,
    };
+}
+
+export function controlGroup(...controls: ControlSpec[]): IGroupControlSpec {
+   return { type: 'group', label: '', controls };
+}
+
+export function controlList(...controls: ControlSpec[]): IGroupControlSpec {
+   return { type: 'group', label: '', container: 'list', controls };
 }

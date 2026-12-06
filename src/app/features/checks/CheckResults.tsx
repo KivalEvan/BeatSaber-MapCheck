@@ -16,15 +16,14 @@ import type {
    RichTextDto,
 } from '../../../types/checks/contracts.ts';
 import { getCheckDefinition } from '../../../checks/definitions.ts';
+import { encodeDifficultyKey } from '../../../utils.ts';
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { Icon } from '../../components/Icon.tsx';
 import { difficultyContextIndex, retainedAnalysis } from '../../analysisState.ts';
 import { useApp } from '../../context.tsx';
-import { sameSelection } from '../../selection.ts';
-import { selectedBeatmap } from './selectedBeatmap.ts';
-import { isCheckVisibleInUi } from './visibility.ts';
+import { sameSelection, selectedBeatmapInSession } from '../../selection.ts';
 import checkResultsStyles from './CheckResults.module.scss';
-import panelStatusStyles from '../../components/PanelStatus.module.scss';
+import panelStyles from '../../components/Panel.module.scss';
 
 interface IOutputState {
    readonly available: boolean;
@@ -33,6 +32,12 @@ interface IOutputState {
 }
 
 const emptyOutput: IOutputState = { available: false, results: [], failures: [] };
+
+const HIDDEN_CHECK_IDS = new Set(['aprilFools']);
+
+export function isCheckVisibleInUi(checkId: string): boolean {
+   return !HIDDEN_CHECK_IDS.has(checkId);
+}
 
 type PresentationSettings = Pick<ISettingsProps, 'beatNumbering' | 'rounding' | 'deduplicateTime'>;
 
@@ -445,7 +450,7 @@ export function OutputBox({
       const ready = retainedAnalysis(app.analysis());
       return ready ? { snapshot: ready.results, availability: ready.availability } : null;
    });
-   const beatmap = () => selectedBeatmap(app);
+   const beatmap = () => selectedBeatmapInSession(app.session(), app.selection);
    const output = createMemo<IOutputState>((previous) => {
       if (!isActive()) return previous ?? emptyOutput;
       const current = presentation();
@@ -463,7 +468,7 @@ export function OutputBox({
       const contextIndex =
          session.kind === 'ready' ? difficultyContextIndex(session.map, app.selection) : null;
       if (!selected) return emptyOutput;
-      const key = JSON.stringify([selected.info.characteristic, selected.info.difficulty]);
+      const key = encodeDifficultyKey(selected.info.characteristic, selected.info.difficulty);
       return {
          available: current.availability.difficulties.has(key),
          results:
@@ -505,7 +510,7 @@ export function OutputBox({
                <Show when={output().available} fallback={<OutputStatus />}>
                   <Show when={output().failures.length}>
                      <div
-                        class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${checkResultsStyles['checks__output-failure']}`}
+                        class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${checkResultsStyles['checks__output-failure']}`}
                         role="alert"
                      >
                         <strong>Some checks could not complete.</strong>
@@ -552,7 +557,7 @@ export function OutputBox({
          >
             {(error) => (
                <div
-                  class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
+                  class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']}`}
                   role="alert"
                >
                   {`Analysis failed: ${error()}`}

@@ -14,7 +14,7 @@ import {
    wrapper,
 } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import { invalidObjectDefinition, type IInvalidObjectParams } from './invalidObject.definition';
+import { invalidObjectDefinition, type IInvalidObjectParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult';
 
 function isValidBaseNote(obj: wrapper.IWrapBaseNote): boolean {

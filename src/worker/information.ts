@@ -12,6 +12,7 @@ import { EnvironmentRename } from 'bsmap/environment';
 import * as renamer from 'bsmap/extensions/renamer';
 import { indexTimingForBatch } from '../beatmap/timingIndex.ts';
 import type { IPreparedMap } from '../beatmap/loading/prepare.ts';
+import { isRecord } from '../utils.ts';
 import type {
    IInformationData,
    IInformationRequest,
@@ -48,10 +49,6 @@ function abbreviateFields(
 
 interface IEditor {
    readonly version?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function recordList(value: unknown): Record<string, unknown>[] {

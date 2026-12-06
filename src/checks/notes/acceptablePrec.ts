@@ -1,8 +1,8 @@
 import { sortObjectFn } from 'bsmap';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { acceptablePrecDefinition, type IAcceptablePrecParams } from './acceptablePrec.definition';
+import { acceptablePrecDefinition, type IAcceptablePrecParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

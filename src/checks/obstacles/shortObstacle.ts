@@ -5,7 +5,7 @@ import {
    IDifficultyCheckContext,
    ILocationRef,
 } from '../../types/checks/contracts';
-import { shortObstacleDefinition, type IShortObstacleParams } from './shortObstacle.definition';
+import { shortObstacleDefinition, type IShortObstacleParams } from './checks.definition.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 function extendsPast(end: number, previousEnd: number | undefined, offset = 0): boolean {

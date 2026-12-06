@@ -2,6 +2,13 @@ import type { wrapper } from 'bsmap';
 import type { IBeatmapContainer } from '../../beatmap/container';
 import type { IMapSchemaIssue } from '../../beatmap/loading/schemaCheck';
 
+export interface ICheckArgs {
+   readonly audioDuration: number | null;
+   readonly mapDuration: number | null;
+   readonly beatmap: IBeatmapContainer;
+   readonly info: wrapper.IWrapInfo;
+}
+
 export type JsonPrimitive = boolean | number | string | null;
 export type JsonValue = JsonPrimitive | IJsonObject | IJsonArray;
 export interface IJsonObject {

@@ -7,7 +7,7 @@ import { MainTabs } from './components/MainTabs.tsx';
 import { PwaStatus } from './components/PwaStatus.tsx';
 import { AppProvider, useApp } from './context.tsx';
 import appStyles from './App.module.scss';
-import panelStatusStyles from './components/PanelStatus.module.scss';
+import panelStyles from './components/Panel.module.scss';
 
 function AppShell() {
    const app = useApp();
@@ -60,7 +60,7 @@ function AppShell() {
                <Show when={app.settingsError()}>
                   {(message) => (
                      <div
-                        class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
+                        class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']}`}
                         role="alert"
                      >
                         {message()}
@@ -71,7 +71,7 @@ function AppShell() {
                <LoadWarnings warnings={readySession()?.map.metadata.warnings} />
                <Show when={readySession()?.workerError}>
                   <div
-                     class={`${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`}
+                     class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']}`}
                      role="alert"
                   >
                      Map processing stopped. Reset the map and load it again to run checks or

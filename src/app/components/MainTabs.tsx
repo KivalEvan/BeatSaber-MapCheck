@@ -10,7 +10,6 @@ import {
 } from 'solid-js';
 import buttonsStyles from './Buttons.module.scss';
 import panelStyles from './Panel.module.scss';
-import panelStatusStyles from './PanelStatus.module.scss';
 import tabsStyles from './Tabs.module.scss';
 import mainTabsStyles from './MainTabs.module.scss';
 import { useApp } from '../context.tsx';
@@ -67,7 +66,7 @@ const idleNavigation: TabNavigation = { kind: 'idle' };
 function PanelLoadFailure(props: { tab: Tab }) {
    return (
       <div
-         class={`${panelStyles.panel} ${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${mainTabsStyles['load-error']}`}
+         class={`${panelStyles.panel} ${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${mainTabsStyles['load-error']}`}
          role="alert"
       >
          <p>Could not load {props.tab.label}.</p>

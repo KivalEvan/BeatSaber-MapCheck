@@ -1,9 +1,9 @@
 import { NoteColor, wrapper } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { speedPauseDefinition, type ISpeedPauseParams } from './speedPause.definition';
+import { speedPauseDefinition, type ISpeedPauseParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

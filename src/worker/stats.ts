@@ -1,8 +1,7 @@
 import { round } from 'bsmap';
 import * as renamer from 'bsmap/extensions/renamer';
 import * as swing from 'bsmap/extensions/swing';
-import type { IBeatmapContainer } from '../beatmap/container.ts';
-import { eventBoxSources } from '../beatmap/eventBoxGroups.ts';
+import { eventBoxSources, type IBeatmapContainer } from '../beatmap/container.ts';
 import { njsTarget } from '../beatmap/njs.ts';
 import { precalculated, PrecalculateKey } from '../beatmap/precalculate.ts';
 import type { IBeatmapCounts, IStatsExtensionsDto } from './protocol.ts';

@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
+import { encodeDifficultyKey, getErrorMessage } from '../../../utils.ts';
 import { LoadCoordinator } from '../../../core/load/coordinator.ts';
 import type { LoadSession } from '../../../core/load/contracts.ts';
 import { MapWorkerClient } from '../../../worker/client.ts';
@@ -6,6 +7,7 @@ import type { IGameplayDiff, IGameplaySelection } from '../../../types/gameplayD
 import type { IBeatmapDto } from '../../../worker/protocol.ts';
 import type { useApp } from '../../context.tsx';
 import { CHARACTERISTIC_LABELS, DIFFICULTY_LABELS } from '../../labels.ts';
+import { selectedBeatmap } from '../../selection.ts';
 
 type ComparisonState =
    | { readonly kind: 'idle' | 'running' }
@@ -17,12 +19,12 @@ type ComparisonState =
         readonly afterLabel: string;
      };
 
-function selectionKey(selection: IGameplaySelection): string {
-   return JSON.stringify([selection.characteristic, selection.difficulty]);
-}
-
 function difficultyLabel(selection: IGameplaySelection): string {
    return `${CHARACTERISTIC_LABELS[selection.characteristic] ?? selection.characteristic} / ${DIFFICULTY_LABELS[selection.difficulty] ?? selection.difficulty}`;
+}
+
+function selectionKey({ characteristic, difficulty }: IGameplaySelection): string {
+   return encodeDifficultyKey(characteristic, difficulty);
 }
 
 export interface IComparisonSide {
@@ -106,13 +108,9 @@ export function createComparison(
    createEffect(
       on(baselineSession, (session, previous) => {
          if (session?.id === previous?.id) return;
-         const beatmaps = session?.map.metadata.beatmaps ?? [];
-         const selected =
-            beatmaps.find(
-               (beatmap) =>
-                  beatmap.info.characteristic === app.selection.characteristic &&
-                  beatmap.info.difficulty === app.selection.difficulty,
-            ) ?? beatmaps[0];
+         const selected = session
+            ? (selectedBeatmap(session.map, app.selection) ?? session.map.metadata.beatmaps[0])
+            : undefined;
          setBaselineKey(selected ? selectionKey(selected.info) : '');
          setTargetKey('');
          if (!session) {
@@ -180,7 +178,7 @@ export function createComparison(
                   ? { kind: 'idle' }
                   : {
                        kind: 'error',
-                       message: error instanceof Error ? error.message : String(error),
+                       message: getErrorMessage(error),
                     },
             );
          }

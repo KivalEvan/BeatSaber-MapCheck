@@ -2,6 +2,7 @@ import { round } from 'bsmap';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { toBeatTime, toRealTime } from '../../../beatmap/timeProcessor.ts';
+import { getErrorMessage } from '../../../utils.ts';
 import type {
    ICheckDefinition,
    INumberControlSpec,
@@ -10,7 +11,7 @@ import type {
    JsonValue,
 } from '../../../types/checks/contracts.ts';
 import { useApp } from '../../context.tsx';
-import { selectedBeatmap } from './selectedBeatmap.ts';
+import { selectedBeatmapInSession } from '../../selection.ts';
 import checkControlsStyles from './CheckControls.module.scss';
 import inputStyles from '../../components/Input.module.scss';
 
@@ -41,7 +42,7 @@ export function CheckControl({
       } catch (error) {
          setFieldError({
             id: input.id,
-            message: error instanceof Error ? error.message : String(error),
+            message: getErrorMessage(error),
          });
       }
    };
@@ -245,7 +246,7 @@ export function CheckControl({
             </>
          );
       case 'tempo': {
-         const beatmap = () => selectedBeatmap(app);
+         const beatmap = () => selectedBeatmapInSession(app.session(), app.selection);
          const reciprocal = definition.id === 'slowSlider' || definition.id === 'speedPause';
          const seconds = () => value() as number;
          const beatValue = () => {

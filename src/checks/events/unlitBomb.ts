@@ -15,7 +15,7 @@ import {
    ICheckResult,
    ILocationRef,
 } from '../../types/checks/contracts';
-import { type IUnlitBombParams, unlitBombDefinition } from './unlitBomb.definition';
+import { type IUnlitBombParams, unlitBombDefinition } from './checks.definition.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { isLightEvent } from '../../beatmap/objects';
 

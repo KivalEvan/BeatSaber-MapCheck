@@ -1,7 +1,7 @@
 import { isBlueNoteColor, isRedNoteColor } from 'bsmap';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { oneSaberDefinition, type IOneSaberParams } from './oneSaber.definition';
+import { oneSaberDefinition, type IOneSaberParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

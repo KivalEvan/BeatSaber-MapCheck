@@ -1,9 +1,8 @@
 import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
+import type { ICheckExecutor, ICheckResult, ICheckArgs } from '../../types/checks/contracts.ts';
 import { runTransitionalNote, type NoteResult } from '../notes/transitionalNoteResults';
-import { wallVisibilityDefinition, type IWallVisibilityParams } from './wallVisibility.definition';
-import type { ICheckArgs } from '../../types';
+import { wallVisibilityDefinition, type IWallVisibilityParams } from './checks.definition.ts';
 
 function candidates(
    args: ICheckArgs,

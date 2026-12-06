@@ -2,7 +2,7 @@ import { createColorNote, createNJSEvent, EaseType } from 'bsmap';
 import { expect, it } from 'vitest';
 import { getAndCompareTimeResult } from '../../utils';
 import { getInput, mutateInputBeatmap, runCheck } from '../../loader';
-import { VNJS_RULE_PARAMETERS, VnjsRules } from '../../../src/checks/others/vnjs.definition';
+import { VNJS_RULE_PARAMETERS, VnjsRules } from '../../../src/checks/others/checks.definition.ts';
 
 it('Very slow vNJS', () => {
    const [checkArgs, expectOutput] = getInput('vnjs');

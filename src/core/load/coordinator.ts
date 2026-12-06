@@ -1,3 +1,4 @@
+import { nearEqual, round } from 'bsmap/utils/math';
 import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../../beatmap/loading/schemaError.ts';
 import type {
    IAppError,
@@ -12,6 +13,7 @@ import type { IPreparedMapDto } from '../../worker/protocol.ts';
 import { MediaResource } from './mediaResources.ts';
 import { resolveMapSource, type MapSourceResolver } from './sourceResolver.ts';
 import { MapWorkerClient } from '../../worker/client.ts';
+import { createAbortError, isAbortError } from '../../utils.ts';
 
 export interface ILoadCoordinatorEvent {
    readonly session: LoadSession;
@@ -47,19 +49,6 @@ const PROGRESS_RANGES = {
    preparing: [80, 85],
    analysing: [85, 100],
 } as const;
-
-const nearEqual = (left: number, right: number, tolerance: number) =>
-   Math.abs(left - right) <= tolerance;
-const round = (value: number, decimals: number) => {
-   const factor = 10 ** decimals;
-   return Math.round(value * factor) / factor;
-};
-
-function isAbortError(error: unknown): boolean {
-   return (
-      typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
-   );
-}
 
 function toAppError(error: unknown): IAppError {
    if (error instanceof Error) {
@@ -302,8 +291,7 @@ export class LoadCoordinator {
    }
 
    private requireCurrent(active: IActiveLoad): void {
-      if (!this.isCurrent(active))
-         throw new DOMException('The operation was aborted.', 'AbortError');
+      if (!this.isCurrent(active)) throw createAbortError();
       if (active.workerError) throw active.workerError;
    }
 

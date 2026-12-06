@@ -1,9 +1,6 @@
 import { DifficultyRanking } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import {
-   timingDifferenceDefinition,
-   type ITimingDifferenceParams,
-} from './timingDifference.definition';
+import { timingDifferenceDefinition, type ITimingDifferenceParams } from './checks.definition.ts';
 
 export const timingDifferenceExecutor: ICheckExecutor<ITimingDifferenceParams> = {
    id: timingDifferenceDefinition.id,

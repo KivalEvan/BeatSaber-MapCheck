@@ -14,8 +14,8 @@ import {
 import { expect, it } from 'vitest';
 import { createBeatmapContainer } from '../../src/beatmap/loading';
 import { hammerHitExecutor } from '../../src/checks/notes/hammerHit';
-import { handclapExecutor } from '../../src/checks/notes/handclap';
-import { hitboxReverseStairExecutor } from '../../src/checks/notes/hitboxReverseStair';
+import { handclapExecutor } from '../../src/checks/notes/nearbyNoteChecks.ts';
+import { hitboxReverseStairExecutor } from '../../src/checks/notes/swingHitboxChecks.ts';
 import { improperArcExecutor } from '../../src/checks/notes/improperArc';
 import { invalidEventBoxExecutor } from '../../src/checks/events/invalidEventBox';
 import { invalidObjectExecutor } from '../../src/checks/others/invalidObject';

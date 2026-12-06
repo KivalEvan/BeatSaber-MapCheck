@@ -8,10 +8,7 @@ import {
 } from 'bsmap';
 import { BasicTrackDefinitions } from 'bsmap/environment';
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import {
-   insufficientLightDefinition,
-   type IInsufficientLightParams,
-} from './insufficientLight.definition';
+import { insufficientLightDefinition, type IInsufficientLightParams } from './checks.definition.ts';
 import { isLightEvent } from '../../beatmap/objects';
 
 function sufficientLight(

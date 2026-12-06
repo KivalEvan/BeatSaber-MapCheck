@@ -4,9 +4,10 @@ import {
    adjustEffectiveBPMParams,
    effectiveBPMDefinition,
    type IEffectiveBPMParams,
-} from '../checks/notes/effectiveBPM.definition.ts';
+} from '../checks/notes/checks.definition.ts';
 import { createParameterSnapshot, editCheckParameter } from '../checks/parameters.ts';
 import { parsePresetName, resolvePresetInput } from '../core/settings/checkPresets.ts';
+import { createAbortError, isAbortError } from '../utils.ts';
 import type { ILoadedMap, ILoadSessionReady, LoadSession } from '../core/load/contracts.ts';
 import type { IInitialAnalysisContext } from '../core/load/coordinator.ts';
 import type { MapWorkerClient } from '../worker/client.ts';
@@ -18,7 +19,12 @@ import type {
    JsonValue,
 } from '../types/checks/contracts.ts';
 import { mergeAnalysis } from './analysisState.ts';
-import { difficultyKey, fallbackSelection, selectedBeatmap } from './selection.ts';
+import {
+   difficultyKey,
+   fallbackSelection,
+   selectedBeatmap,
+   selectedBeatmapInSession,
+} from './selection.ts';
 import type { createAppSettings } from './settings.ts';
 import type { AnalysisRun, IAnalysisRunRunning, ISelectionState } from './state.ts';
 
@@ -53,16 +59,6 @@ interface IAnalysisWork {
    readonly selection: ISelectionState;
    readonly revision: number;
    readonly reportProgress?: IInitialAnalysisContext['reportProgress'];
-}
-
-function abortError(): DOMException {
-   return new DOMException('The operation was aborted.', 'AbortError');
-}
-
-function isAbortError(error: unknown): boolean {
-   return (
-      typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
-   );
 }
 
 function selectionKey(loadId: string, selected: ISelectionState): string {
@@ -128,7 +124,7 @@ export function createMapAnalysis({
    const revisionFor = (scope: AnalysisScope) =>
       scope === 'initial' ? revision : revisions[scope];
    const cancel = (): void => {
-      const error = abortError();
+      const error = createAbortError();
       for (const task of queued.values()) task.reject(error);
       queued.clear();
       active?.controller.abort();
@@ -251,7 +247,7 @@ export function createMapAnalysis({
             queued.delete(key);
             const current = session();
             if (current.kind !== 'ready' || current.id !== task.loadId || current.workerError) {
-               task.reject(abortError());
+               task.reject(createAbortError());
                continue;
             }
             const controller = new AbortController();
@@ -266,7 +262,7 @@ export function createMapAnalysis({
                   selection: task.selection,
                   revision,
                });
-               if (controller.signal.aborted) throw abortError();
+               if (controller.signal.aborted) throw createAbortError();
                task.resolve(snapshot);
             } catch (error) {
                task.reject(error);
@@ -322,10 +318,7 @@ export function createMapAnalysis({
       if (scope !== 'selected') void enqueue(current, 'general', { ...selection }).catch(() => {});
    };
 
-   const currentBeatmap = (): Beatmap | undefined => {
-      const current = session();
-      return current.kind === 'ready' ? selectedBeatmap(current.map, selection) : undefined;
-   };
+   const currentBeatmap = (): Beatmap | undefined => selectedBeatmapInSession(session(), selection);
 
    const requireReady = (): ILoadSessionReady => {
       const current = session();
@@ -394,7 +387,7 @@ export function createMapAnalysis({
          await enqueue(current, scope, selected);
       },
       async refreshSelectedResults(signal: AbortSignal) {
-         if (signal.aborted) throw abortError();
+         if (signal.aborted) throw createAbortError();
          const load = requireReady();
          const beatmap = selectedBeatmap(load.map, selection);
          if (!beatmap)
@@ -406,7 +399,7 @@ export function createMapAnalysis({
             snapshot = await enqueue(load, 'selected', beatmap.info);
             const current = session();
             if (signal.aborted || current.kind !== 'ready' || current.id !== load.id)
-               throw abortError();
+               throw createAbortError();
             if (selectedBeatmap(current.map, selection) !== beatmap)
                throw new Error(
                   'The selected difficulty changed. Export again for the new selection.',

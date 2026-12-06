@@ -1,4 +1,5 @@
-import type { ILoadedMap } from '../core/load/contracts.ts';
+import { encodeDifficultyKey } from '../utils.ts';
+import type { ILoadedMap, LoadSession } from '../core/load/contracts.ts';
 import { CHARACTERISTIC_ORDER } from './labels.ts';
 import type { ISelectionState } from './state.ts';
 
@@ -31,7 +32,7 @@ export function sameSelection(left: ISelectionState, right: ISelectionState): bo
 
 export function difficultyKey(selected: ISelectionState): string | null {
    return selected.characteristic && selected.difficulty
-      ? JSON.stringify([selected.characteristic, selected.difficulty])
+      ? encodeDifficultyKey(selected.characteristic, selected.difficulty)
       : null;
 }
 
@@ -39,9 +40,9 @@ export function selectedBeatmap(
    map: ILoadedMap,
    selected: ISelectionState,
 ): ILoadedMap['metadata']['beatmaps'][number] | undefined {
-   return map.metadata.beatmaps.find(
-      (beatmap) =>
-         beatmap.info.characteristic === selected.characteristic &&
-         beatmap.info.difficulty === selected.difficulty,
-   );
+   return map.metadata.beatmaps.find(({ info }) => sameSelection(info, selected));
+}
+
+export function selectedBeatmapInSession(session: LoadSession, selection: ISelectionState) {
+   return session.kind === 'ready' ? selectedBeatmap(session.map, selection) : undefined;
 }

@@ -1,3 +1,4 @@
+import { encodeDifficultyKey } from '../utils.ts';
 import type { ILoadedMap } from '../core/load/contracts.ts';
 import type { IAnalysisSnapshot } from '../types/checks/contracts.ts';
 import { sameSelection } from './selection.ts';
@@ -13,10 +14,6 @@ type AnalysisScope = 'initial' | 'selected' | 'general';
 export function retainedAnalysis(run: AnalysisRun): IAnalysisRunReady | null {
    if (run.kind === 'ready') return run;
    return run.kind === 'running' ? run.previous : null;
-}
-
-function difficultyKey(characteristic: string, difficulty: string): string {
-   return JSON.stringify([characteristic, difficulty]);
 }
 
 /** Canonical snapshots reserve context zero for general checks. */
@@ -36,7 +33,7 @@ function mergeAvailability(
          general: true,
          difficulties: new Set(
             map.metadata.beatmaps.map(({ info }) =>
-               difficultyKey(info.characteristic, info.difficulty),
+               encodeDifficultyKey(info.characteristic, info.difficulty),
             ),
          ),
       };
@@ -46,7 +43,7 @@ function mergeAvailability(
    const difficulties = new Set(previous?.difficulties);
    if (selectedIndex !== null) {
       const { info } = map.metadata.beatmaps[selectedIndex - 1];
-      difficulties.add(difficultyKey(info.characteristic, info.difficulty));
+      difficulties.add(encodeDifficultyKey(info.characteristic, info.difficulty));
    }
    return {
       general: previous?.general ?? false,

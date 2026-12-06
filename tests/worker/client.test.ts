@@ -8,13 +8,11 @@ import type { IMapPreparationOptions } from '../../src/beatmap/loading/prepare.t
 import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerRequest,
-} from '../../src/worker/analysisProtocol.ts';
-import type { IAnalysisSnapshot } from '../../src/types/checks/contracts.ts';
-import type {
    IMapWorkerLoadRequest,
    IMapWorkerRequest,
    IPreparedMapDto,
 } from '../../src/worker/protocol.ts';
+import type { IAnalysisSnapshot } from '../../src/types/checks/contracts.ts';
 
 type WorkerEventType = 'message' | 'error' | 'messageerror';
 type WorkerListener = (event: Event) => void;

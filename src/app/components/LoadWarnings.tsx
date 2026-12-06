@@ -1,11 +1,11 @@
 import { For, Show } from 'solid-js';
-import panelStatusStyles from './PanelStatus.module.scss';
+import panelStyles from './Panel.module.scss';
 
 export function LoadWarnings(props: { readonly warnings?: readonly string[] | undefined }) {
    return (
       <Show when={props.warnings?.length}>
          {(count) => (
-            <details class={panelStatusStyles['panel-status']}>
+            <details class={panelStyles['panel-status']}>
                <summary>
                   <span role="status">
                      {count()} map {count() === 1 ? 'warning' : 'warnings'}

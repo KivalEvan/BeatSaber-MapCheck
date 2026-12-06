@@ -6,17 +6,15 @@ import {
    type AnalysisWorkerResponse,
    type IAnalysisWorkerRequest,
    type IAnalysisWorkerComplete,
-} from './analysisProtocol.ts';
+   type IMapWorkerLoadRequest,
+   type IMapWorkerPreloadRequest,
+   type IMapWorkerRequest,
+   type MapWorkerResponse,
+   type IPreparedMapDto,
+   type ISerializedWorkerError,
+} from './protocol.ts';
 import { createTimedLocationPacker } from './packedLocations.ts';
 import { analyzePreparedMap, loadAnalysisModules } from './analysisRuntime.ts';
-import type {
-   IMapWorkerLoadRequest,
-   IMapWorkerPreloadRequest,
-   IMapWorkerRequest,
-   MapWorkerResponse,
-   IPreparedMapDto,
-   ISerializedWorkerError,
-} from './protocol.ts';
 import type { IGameplaySelection } from '../types/gameplayDiff.ts';
 import type { IAnalysisProgress } from '../types/checks/contracts.ts';
 import type { ITimeProcessorDto } from '../beatmap/timeProcessor.ts';

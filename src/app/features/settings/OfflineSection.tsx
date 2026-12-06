@@ -1,6 +1,6 @@
 import { SettingsSection } from './SettingsControls.tsx';
 import buttonsStyles from '../../components/Buttons.module.scss';
-import panelStatusStyles from '../../components/PanelStatus.module.scss';
+import panelStyles from '../../components/Panel.module.scss';
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { pwaInstallState, requestPwaInstall, type PwaInstallState } from '../../pwaInstall.ts';
 import {
@@ -8,6 +8,7 @@ import {
    prepareOfflineAssets,
    watchOfflineReadiness,
 } from '../../../core/pwa/offline.ts';
+import { getErrorMessage } from '../../../utils.ts';
 import settingsPanelStyles from './SettingsPanel.module.scss';
 
 type OfflineState = 'checking' | 'available' | 'preparing' | 'ready' | 'unavailable';
@@ -19,7 +20,7 @@ const installStatus: Readonly<Record<PwaInstallState, string>> = {
    unavailable: 'Installation is unavailable in this browser or the app is already installed.',
 };
 
-const errorClass = `${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']}`;
+const errorClass = `${panelStyles['panel-status']} ${panelStyles['panel-status--error']}`;
 
 function OfflineError(props: { readonly message: string | null }) {
    return (
@@ -59,7 +60,7 @@ export function OfflineSection() {
          () => setState('ready'),
          (reason: unknown) => {
             setState('available');
-            setError(reason instanceof Error ? reason.message : String(reason));
+            setError(getErrorMessage(reason));
          },
       );
    };

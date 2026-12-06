@@ -1,12 +1,16 @@
-import { ICheckArgs } from '../../types';
+import { round } from 'bsmap/utils/math';
+import type {
+   ICheckArgs,
+   ICheckExecutor,
+   ICheckResult,
+   IDifficultyCheckContext,
+} from '../../types/checks/contracts.ts';
 import { NoteResult, runTransitionalNote, timedNoteResult } from './transitionalNoteResults';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import type { IDifficultyCheckContext } from '../../types/checks/contracts';
 import {
    adjustEffectiveBPMParams,
    effectiveBPMDefinition,
    type IEffectiveBPMParams,
-} from './effectiveBPM.definition';
+} from './checks.definition.ts';
 
 const SCORE_SABER_SUSTAINED_EBPM = 350;
 const SCORE_SABER_MAXIMUM_EBPM = 425;
@@ -49,7 +53,7 @@ function scoreSaberBurstReview(
             { type: 'text', text: 'Review ScoreSaber burst limits' },
             {
                type: 'text',
-               text: `: Detected swing gaps reach ${Math.round(peak * 10) / 10} EBPM${
+               text: `: Detected swing gaps reach ${round(peak, 1)} EBPM${
                   peak > SCORE_SABER_MAXIMUM_EBPM + EBPM_TOLERANCE
                      ? ', above the 425 EBPM ceiling'
                      : ''

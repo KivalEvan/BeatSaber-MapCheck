@@ -1,4 +1,4 @@
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { NoteDirection, lowestDifferenceMod, vectorDistance } from 'bsmap';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
@@ -9,7 +9,7 @@ import {
    type PreparedColorNote,
 } from '../../beatmap/precalculate';
 import { NoteResult, appendTimedNoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { improperChainDefinition, type IImproperChainParams } from './improperChain.definition';
+import { improperChainDefinition, type IImproperChainParams } from './checks.definition.ts';
 
 function matchesChainHead(note: PreparedColorNote, chain: PreparedChain): boolean {
    const dot = note.direction === NoteDirection.ANY;

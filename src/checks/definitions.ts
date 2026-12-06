@@ -37,15 +37,13 @@ function createDefinitions(definitions: readonly ICheckDefinition<IJsonObject>[]
    return { ordered: Object.freeze(ordered), byId };
 }
 
-// Keep the direct call so Vitest refreshes the glob when check files change.
 const { ordered: checkDefinitions, byId } = createDefinitions(
    Object.values(
-      import.meta.glob('./*/*.definition.ts', {
+      import.meta.glob<readonly ICheckDefinition<IJsonObject>[]>('./*/checks.definition.ts', {
          eager: true,
          import: 'default',
-         query: { checkRegistry: 'definition' },
       }),
-   ),
+   ).flat(),
 );
 
 export { checkDefinitions };

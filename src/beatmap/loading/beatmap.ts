@@ -1,8 +1,13 @@
 import { BeatmapSchemaError } from './schemaError.ts';
-import { IBeatmapContainer, IChainLink } from '../container';
-import { IObjectContainer, ObjectContainerType } from '../container';
-import type { IBeatmapAudio } from '../container';
-import { eventBoxSources } from '../eventBoxGroups.ts';
+import { encodeDifficultyKey, getErrorMessage, isRecord, loadTag } from '../../utils.ts';
+import {
+   eventBoxSources,
+   ObjectContainerType,
+   type IBeatmapAudio,
+   type IBeatmapContainer,
+   type IChainLink,
+   type IObjectContainer,
+} from '../container.ts';
 import {
    ColorScheme,
    colorFrom,
@@ -157,8 +162,7 @@ function resolvePreparationInputs(
 
 function parseDifficultyJson(source: string): SerializedDifficulty {
    const value: unknown = JSON.parse(source);
-   if (typeof value !== 'object' || value === null || Array.isArray(value))
-      throw new Error('Difficulty JSON must contain an object.');
+   if (!isRecord(value)) throw new Error('Difficulty JSON must contain an object.');
    return value as SerializedDifficulty;
 }
 
@@ -202,10 +206,6 @@ function selectBpmChanges(
    }
 }
 
-function tag(name: string) {
-   return ['load', name];
-}
-
 function reportLightshowError(
    logger: ReturnType<typeof getLogger>,
    infoDiff: wrapper.IWrapInfoBeatmap,
@@ -215,7 +215,7 @@ function reportLightshowError(
 ): undefined {
    if (options.dataError) throw error;
    const message = `Could not load lightshow ${infoDiff.lightshowFilename}. ${error}`;
-   logger?.tError(tag('extractLightshow'), message);
+   logger?.tError(loadTag('extractLightshow'), message);
    warn?.(message);
    return undefined;
 }
@@ -230,7 +230,7 @@ function extractLightshowReader(
 ): LightshowReader | undefined {
    const logger = getLogger();
    logger?.tInfo(
-      tag('extractLightshow'),
+      loadTag('extractLightshow'),
       `Loading ${infoDiff.characteristic} ${infoDiff.difficulty} lightshow`,
    );
    try {
@@ -341,12 +341,12 @@ function prepareDifficultyEntries(
       const difficultyFile = zip.file(difficultyPath);
       if (!difficultyFile) {
          const message = `Missing ${infoDiff.filename} for ${infoDiff.characteristic} ${infoDiff.difficulty}.`;
-         logger?.tError(tag('extractBeatmaps'), message);
+         logger?.tError(loadTag('extractBeatmaps'), message);
          warn?.(message);
          return null;
       }
       logger?.tInfo(
-         tag('extractBeatmaps'),
+         loadTag('extractBeatmaps'),
          `Loading ${infoDiff.characteristic} ${infoDiff.difficulty}`,
       );
       const loadedByLightshow = getCached(preparedResources, difficultyPath, () => new Map());
@@ -384,7 +384,7 @@ function prepareDifficultyEntries(
 
             if ('_notes' in jsonDifficulty && 'version' in jsonDifficulty) {
                logger?.tError(
-                  tag('extractBeatmaps'),
+                  loadTag('extractBeatmaps'),
                   `${infoDiff.characteristic} ${infoDiff.difficulty} contains 2 version of the map in the same file, attempting to load v3 instead`,
                );
             }
@@ -485,7 +485,7 @@ export async function extractBeatmaps(
             },
             (error: unknown) => {
                const { characteristic, difficulty } = info.difficulties[index];
-               const reason = error instanceof Error ? error.message : String(error);
+               const reason = getErrorMessage(error);
                const message = `${characteristic} ${difficulty}: ${reason}`;
                const failure =
                   error instanceof BeatmapSchemaError
@@ -493,7 +493,7 @@ export async function extractBeatmaps(
                      : new Error(message, { cause: error });
                if (!parse.dataError) {
                   onWarning?.(`Skipped ${message}`);
-                  logger?.tError(tag('extractBeatmaps'), message);
+                  logger?.tError(loadTag('extractBeatmaps'), message);
                }
                onEntrySettled?.(index, { status: 'rejected', reason: failure });
                if (parse.dataError) throw failure;
@@ -509,7 +509,7 @@ export async function extractBeatmaps(
    for (const beatmap of loaded) {
       if (!beatmap) continue;
       const { characteristic, difficulty } = beatmap.info;
-      const key = JSON.stringify([characteristic, difficulty]);
+      const key = encodeDifficultyKey(characteristic, difficulty);
       if (seen.has(key)) {
          duplicates.add(`${characteristic} ${difficulty}`);
       } else {

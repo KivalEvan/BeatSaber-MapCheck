@@ -6,12 +6,11 @@ import { createComparison, type IComparisonSide } from './comparison.ts';
 import { CompareResults } from './CompareResults.tsx';
 import comparePanelStyles from './ComparePanel.module.scss';
 import buttonsStyles from '../../components/Buttons.module.scss';
-import panelStatusStyles from '../../components/PanelStatus.module.scss';
 
 const compactButtonClass = `${buttonsStyles['action-button']} ${buttonsStyles['action-button--compact']}`;
 const toolbarActionClass = `${compactButtonClass} ${comparePanelStyles['compare__toolbar-action']}`;
-const noticeClass = `${comparePanelStyles.compare__notice} ${panelStatusStyles['panel-status']}`;
-const errorClass = `${noticeClass} ${panelStatusStyles['panel-status--error']}`;
+const noticeClass = `${comparePanelStyles.compare__notice} ${panelStyles['panel-status']}`;
+const errorClass = `${noticeClass} ${panelStyles['panel-status--error']}`;
 
 function CompareSource(props: {
    readonly kind: 'baseline' | 'target';

@@ -1,8 +1,8 @@
+import { round } from 'bsmap/utils/math';
 import type { MapSource } from '../../core/load/contracts.ts';
 import { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import { createMemo, createSignal, Show } from 'solid-js';
 import { isBeatSaverHash } from '../../core/load/beatsaver.ts';
-import audioStyles from './Audio.module.scss';
 import buttonsStyles from './Buttons.module.scss';
 import headerStyles from './Header.module.scss';
 import { useApp } from '../context.tsx';
@@ -16,10 +16,6 @@ function TrackFact(props: { readonly value: string | number | undefined; readonl
    );
 }
 
-const round = (value: number, decimals: number) => {
-   const factor = 10 ** decimals;
-   return Math.round(value * factor) / factor;
-};
 const secToMmssms = (seconds: number) => {
    const minutes = Math.floor(seconds / 60);
    const remaining = seconds - minutes * 60;
@@ -307,7 +303,7 @@ export function Header() {
                      </div>
                   </Show>
                   <audio
-                     class={`${audioStyles.audio} ${headerStyles.header__audio}`}
+                     class={`${headerStyles.audio} ${headerStyles.header__audio}`}
                      controls
                      preload="auto"
                      src={media()?.audioUrl ?? ''}

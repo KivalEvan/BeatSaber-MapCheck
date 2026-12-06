@@ -1,5 +1,4 @@
-import type { IContributorImage, IContributorImageUrl } from '../../beatmap/contributor.ts';
-import type { IImageData } from '../../beatmap/image.ts';
+import type { IContributorImage, IContributorImageUrl, IImageData } from '../../beatmap/media.ts';
 
 export interface IMediaSnapshot {
    readonly audioUrl?: string;

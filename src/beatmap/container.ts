@@ -1,7 +1,6 @@
 import type { ColorArray, EnvironmentName, NoteJumpSpeed, TimeProcessor, wrapper } from 'bsmap';
 import type * as stats from 'bsmap/extensions/stats';
 import type * as swing from 'bsmap/extensions/swing';
-import type { EventBoxCollection } from './eventBoxGroups';
 import type {
    Prepared,
    PreparedArc,
@@ -50,6 +49,15 @@ export interface IBeatmapAudio {
 }
 
 export type IChainLink = Prepared<wrapper.IWrapBaseNote & { chain: PreparedChain }, 'link'>;
+
+export const eventBoxSources = [
+   ['color', 'lightColorEventBoxGroups'],
+   ['rotate', 'lightRotationEventBoxGroups'],
+   ['translate', 'lightTranslationEventBoxGroups'],
+   ['fx', 'fxEventBoxGroups'],
+] as const;
+
+export type EventBoxCollection = (typeof eventBoxSources)[number][1];
 
 interface IBeatmapContainerBase {
    readonly schemaVersion: string;

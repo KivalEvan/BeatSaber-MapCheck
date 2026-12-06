@@ -1,9 +1,9 @@
 import { PosX, PosY } from 'bsmap';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { type IVisionBlockParams, visionBlockDefinition } from './visionBlock.definition';
+import { type IVisionBlockParams, visionBlockDefinition } from './checks.definition.ts';
 
 const difficultyTimes: { [key: string]: { min: number; max: number } } = {
    Easy: { min: 0.025, max: 1.2 },

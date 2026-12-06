@@ -664,3 +664,13 @@
       height: 8em;
    }
 }
+
+.audio {
+   display: block;
+   position: static;
+   height: 2.1rem;
+   width: 100%;
+   margin-top: 1rem;
+   color-scheme: var(--shell-color-scheme);
+   accent-color: var(--shell-accent);
+}

@@ -4,10 +4,7 @@ import {
    IGroupLocationRef,
    ILocationRef,
 } from '../../types/checks/contracts';
-import {
-   outsidePlayableDefinition,
-   type IOutsidePlayableParams,
-} from './outsidePlayable.definition';
+import { outsidePlayableDefinition, type IOutsidePlayableParams } from './checks.definition.ts';
 import {
    PrecalculateKey,
    precalculated,

@@ -1,6 +1,9 @@
 import type { IJsonObject } from '../../types/checks/contracts.ts';
-import { RANKABILITY_RULESET_PARAMS } from '../../checks/others/rankability.definition.ts';
-import { VNJS_RULE_PARAMETERS, VnjsRules } from '../../checks/others/vnjs.definition.ts';
+import {
+   RANKABILITY_RULESET_PARAMS,
+   VNJS_RULE_PARAMETERS,
+   VnjsRules,
+} from '../../checks/others/checks.definition.ts';
 
 export type BuiltInPresetName = 'Default' | 'Beginner' | 'BeatLeader' | 'ScoreSaber';
 export interface ICheckParameterInput {

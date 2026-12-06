@@ -1,3 +1,9 @@
+import {
+   ABORT_ERROR_MESSAGE,
+   ABORT_ERROR_NAME,
+   encodeDifficultyKey,
+   isAbortError,
+} from '../utils.ts';
 import { indexTimingForBatch } from '../beatmap/timingIndex.ts';
 import type {
    IAnalysisFailure,
@@ -62,14 +68,11 @@ type ICheckOutcome =
    | { readonly status: 'completed'; readonly results: readonly ICheckResult[] }
    | { readonly status: 'failed'; readonly name: string; readonly message: string };
 
-function createAbortError(): Error {
-   const error = new Error('The operation was aborted.');
-   error.name = 'AbortError';
-   return error;
-}
-
 function throwIfAborted(signal: AbortSignal): void {
-   if (signal.aborted) throw createAbortError();
+   if (!signal.aborted) return;
+   const error = new Error(ABORT_ERROR_MESSAGE);
+   error.name = ABORT_ERROR_NAME;
+   throw error;
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -148,15 +151,6 @@ function validateContexts(request: IAnalysisRequest): void {
       default:
          throw new Error('Analysis scope is invalid.');
    }
-}
-
-function isAbortError(error: unknown): boolean {
-   return (
-      typeof error === 'object' &&
-      error !== null &&
-      'name' in error &&
-      (error as { readonly name?: unknown }).name === 'AbortError'
-   );
 }
 
 function planChecks(
@@ -350,13 +344,11 @@ function freezeDifficulties(
    copyResult: CopyResult,
    timedBeatmaps?: CheckContext['allDifficulties'],
 ): readonly IDifficultyAnalysisSnapshot[] {
-   const difficultyKey = (characteristic: string, difficulty: string) =>
-      JSON.stringify([characteristic, difficulty]);
    const timings =
       timedBeatmaps &&
       new Map<string, ILocationTiming>(
          timedBeatmaps.map(({ info, timeProcessor }) => [
-            difficultyKey(info.characteristic, info.difficulty),
+            encodeDifficultyKey(info.characteristic, info.difficulty),
             timeProcessor,
          ]),
       );
@@ -364,7 +356,7 @@ function freezeDifficulties(
       cloneAndFreezeResults(
          difficulty.results,
          copyResult,
-         timings?.get(difficultyKey(difficulty.characteristic, difficulty.difficulty)),
+         timings?.get(encodeDifficultyKey(difficulty.characteristic, difficulty.difficulty)),
       );
       Object.freeze(difficulty);
    }

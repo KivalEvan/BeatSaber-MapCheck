@@ -1,5 +1,5 @@
 import type { PreparedArc, PreparedColorNote } from '../../beatmap/precalculate';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import {
    lerp,
@@ -22,7 +22,7 @@ import {
    createNoteExecutor,
    timedNoteResult,
 } from './transitionalNoteResults';
-import { improperArcDefinition, type IImproperArcParams } from './improperArc.definition';
+import { improperArcDefinition, type IImproperArcParams } from './checks.definition.ts';
 
 function unattachedTail(data: PreparedArc['precalculated']): DirectedObject | undefined {
    if (data[PrecalculateKey.TAIL_NOTES].length) return;

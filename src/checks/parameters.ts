@@ -6,13 +6,14 @@ import type {
    JsonPrimitive,
    JsonValue,
 } from '../types/checks/contracts';
+import { isRecord } from '../utils.ts';
 import {
    RANKABILITY_RULESET_PARAMS,
    type IRankabilityParams,
-} from './others/rankability.definition';
-import { VNJS_RULE_PARAMETERS, VnjsRules } from './others/vnjs.definition';
-import type { IVisionBlockParams } from './notes/visionBlock.definition';
-import type { IParityParams } from './notes/parity.definition';
+   VNJS_RULE_PARAMETERS,
+   VnjsRules,
+} from './others/checks.definition.ts';
+import type { IVisionBlockParams, IParityParams } from './notes/checks.definition.ts';
 
 export interface ICheckParameterSnapshotInput {
    readonly [checkId: string]: unknown;
@@ -26,8 +27,8 @@ interface IControlRules {
    readonly positiveIntegerArrayKeys: Set<string>;
 }
 
-function isJsonObject(value: unknown): value is IJsonObject {
-   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+   if (!isRecord(value)) return false;
    const prototype = Object.getPrototypeOf(value);
    return prototype === Object.prototype || prototype === null;
 }
@@ -42,7 +43,7 @@ function validateJsonValue(value: unknown, path: string): asserts value is JsonV
       value.forEach((entry, index) => validateJsonValue(entry, `${path}[${index}]`));
       return;
    }
-   if (isJsonObject(value)) {
+   if (isPlainObject(value)) {
       for (const key of Object.keys(value)) validateJsonValue(value[key], `${path}.${key}`);
       return;
    }
@@ -61,7 +62,7 @@ function matchesJsonShape(value: JsonValue, shape: JsonValue): boolean {
          value.every((entry) => shape.some((expected) => matchesJsonShape(entry, expected)))
       );
    }
-   if (!isJsonObject(shape) || !isJsonObject(value)) return false;
+   if (!isPlainObject(shape) || !isPlainObject(value)) return false;
    const shapeKeys = Object.keys(shape);
    return (
       shapeKeys.length === Object.keys(value).length &&
@@ -83,7 +84,7 @@ function validateJsonShape(
 
 function cloneJsonValue(value: JsonValue): JsonValue {
    if (Array.isArray(value)) return value.map(cloneJsonValue);
-   if (!isJsonObject(value)) return value;
+   if (!isPlainObject(value)) return value;
    const clone = Object.create(null) as IJsonRecord;
    for (const key of Object.keys(value)) clone[key] = cloneJsonValue(value[key]);
    return clone;
@@ -91,7 +92,7 @@ function cloneJsonValue(value: JsonValue): JsonValue {
 
 function deepFreeze<T extends JsonValue>(value: T): T {
    if (Array.isArray(value)) value.forEach(deepFreeze);
-   else if (isJsonObject(value)) Object.keys(value).forEach((key) => deepFreeze(value[key]));
+   else if (isPlainObject(value)) Object.keys(value).forEach((key) => deepFreeze(value[key]));
    if (typeof value === 'object' && value !== null) Object.freeze(value);
    return value;
 }
@@ -186,7 +187,7 @@ function validateControlValues(
 
 function validateDefinition(definition: ICheckDefinition<IJsonObject>): IValidatedDefinition {
    validateJsonValue(definition.defaults, `Defaults for check "${definition.id}"`);
-   if (!isJsonObject(definition.defaults) || !Object.hasOwn(definition.defaults, 'enabled'))
+   if (!isPlainObject(definition.defaults) || !Object.hasOwn(definition.defaults, 'enabled'))
       throw new Error(`Check "${definition.id}" must define an enabled parameter.`);
    if (typeof definition.defaults.enabled !== 'boolean')
       throw new Error(`Check "${definition.id}" must have a boolean enabled parameter.`);
@@ -299,13 +300,13 @@ export function createParameterSnapshot(
    definitions: readonly ICheckDefinition<IJsonObject>[],
    input: ICheckParameterSnapshotInput = Object.create(null),
 ): ICheckParameterSnapshot {
-   if (!isJsonObject(input)) throw new Error('Check parameter snapshot must be an object.');
+   if (!isPlainObject(input)) throw new Error('Check parameter snapshot must be an object.');
 
    const definitionsById = new Map(definitions.map((definition) => [definition.id, definition]));
    for (const checkId of Object.keys(input)) {
       if (!definitionsById.has(checkId))
          throw new Error(`Unknown check parameter ID "${checkId}".`);
-      if (!isJsonObject(input[checkId]))
+      if (!isPlainObject(input[checkId]))
          throw new Error(`Parameters for check "${checkId}" must be an object.`);
    }
 

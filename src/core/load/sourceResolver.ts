@@ -1,6 +1,6 @@
 import { fetchMapFromHash, fetchMapFromId } from './beatsaver.ts';
 import { assertArchiveSize } from '../../beatmap/loading/resourceLimits.ts';
-import { sanitizeBeatSaverId, sanitizeUrl } from '../../utils/web.ts';
+import { createAbortError, sanitizeBeatSaverId, sanitizeUrl } from '../../utils.ts';
 import type { MapSource } from './contracts.ts';
 import { downloadArchive, type IDownloadProgress } from './downloadArchive.ts';
 
@@ -22,7 +22,7 @@ export const resolveMapSource: MapSourceResolver = async (source, signal, onProg
          assertArchiveSize(source.archive.byteLength);
          return { archive: source.archive };
       case 'file':
-         if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+         if (signal.aborted) throw createAbortError();
          if (!source.file.name.endsWith('.zip') && !source.file.name.endsWith('.bsl')) {
             throw new Error('Unsupported file format, please enter zip file');
          }

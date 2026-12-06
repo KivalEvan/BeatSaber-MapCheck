@@ -1,8 +1,9 @@
-import { ICheckArgs, IBeatmapContainer } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
+import type { IBeatmapContainer } from '../../beatmap/container.ts';
 import { isInline, wrapper } from 'bsmap';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { stackedNoteDefinition, type IStackedNoteParams } from './stackedNote.definition';
+import { stackedNoteDefinition, type IStackedNoteParams } from './checks.definition.ts';
 
 function checkNote(map: IBeatmapContainer, signal: AbortSignal) {
    const colorNotes = map.orderedDifficulty.colorNotes;

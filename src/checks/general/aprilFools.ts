@@ -1,5 +1,5 @@
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import { aprilFoolsDefinition, type IAprilFoolsParams } from './aprilFools.definition';
+import { aprilFoolsDefinition, type IAprilFoolsParams } from './checks.definition.ts';
 
 export const aprilFoolsExecutor: ICheckExecutor<IAprilFoolsParams> = {
    id: aprilFoolsDefinition.id,

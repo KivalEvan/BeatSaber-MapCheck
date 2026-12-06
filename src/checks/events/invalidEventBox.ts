@@ -6,10 +6,7 @@ import type {
    IGroupLocationRef,
    ILocationRef,
 } from '../../types/checks/contracts';
-import {
-   invalidEventBoxDefinition,
-   type IInvalidEventBoxParams,
-} from './invalidEventBox.definition';
+import { invalidEventBoxDefinition, type IInvalidEventBoxParams } from './checks.definition.ts';
 
 export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
    id: invalidEventBoxDefinition.id,

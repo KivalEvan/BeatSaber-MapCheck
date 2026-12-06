@@ -7,6 +7,7 @@ import {
    type InferBeatmapSerial,
    type InferBeatmapVersion,
 } from 'bsmap';
+import { isRecord } from '../../utils.ts';
 import { BeatmapSchemaError } from './schemaError.ts';
 
 export interface IMapParseOptions {
@@ -72,11 +73,10 @@ export function checkedSchemaOptions(
 ) {
    const strict = options.dataError || reportError !== undefined;
    const configured = schemaCheckOptions(options, strict);
-   if (!options.dataCheck || !strict || !json || typeof json !== 'object' || Array.isArray(json))
-      return configured;
+   if (!options.dataCheck || !strict || !isRecord(json)) return configured;
 
    // Keep version and object-shape failures with the bsmap loader.
-   const version = checkedVersion(type, json as Record<string, unknown>);
+   const version = checkedVersion(type, json);
    if (version === undefined || !isSupportedMajorVersion(type, version)) return configured;
 
    // Check once so the loader can deserialize the same data even after a schema finding.

@@ -1,10 +1,10 @@
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { IObjectContainerBomb, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection } from 'bsmap';
 import { createTimedNoteExecutor } from './transitionalNoteResults';
-import { hammerHitDefinition } from './hammerHit.definition';
+import { hammerHitDefinition } from './checks.definition.ts';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    if (signal.aborted) return [];

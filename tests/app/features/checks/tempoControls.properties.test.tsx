@@ -4,8 +4,10 @@ import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { expect, it, vi } from 'vitest';
 import { CheckControl } from '../../../../src/app/features/checks/CheckControls.tsx';
-import { inlineAngleDefinition } from '../../../../src/checks/notes/inlineAngle.definition.ts';
-import { slowSliderDefinition } from '../../../../src/checks/notes/slowSlider.definition.ts';
+import {
+   inlineAngleDefinition,
+   slowSliderDefinition,
+} from '../../../../src/checks/notes/checks.definition.ts';
 import type { ITimeProcessorDto } from '../../../../src/beatmap/timeProcessor.ts';
 import type { ICheckParameterSnapshot, JsonValue } from '../../../../src/types/checks/contracts.ts';
 

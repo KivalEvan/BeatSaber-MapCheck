@@ -1,0 +1,141 @@
+// material-symbols:keyboard-arrow-down-rounded via Iconify (Apache-2.0)
+@function select-chevron($fill) {
+   @return url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23#{$fill}' d='M11.625 14.913q-.175-.063-.325-.213l-4.6-4.6q-.275-.275-.275-.7t.275-.7t.7-.275t.7.275l3.9 3.9l3.9-3.9q.275-.275.7-.275t.7.275t.275.7t-.275.7l-4.6 4.6q-.15.15-.325.213t-.375.062t-.375-.062'/%3E%3C/svg%3E");
+}
+
+$dark: (
+   shell-color-scheme: dark,
+   shell-bg: #0a0a0a,
+   shell-surface: #171717,
+   shell-surface-raised: #232323,
+   shell-surface-hover: #223041,
+   shell-control-surface: #1a2330,
+   shell-guidance-surface: #232323,
+   shell-border: #42526a,
+   shell-border-soft: #283547,
+   shell-text: #f5f8fc,
+   shell-text-muted: #b4c0d0,
+   shell-accent: #21d4fd,
+   shell-accent-text: #21d4fd,
+   shell-accent-hover: #72e8ff,
+   shell-accent-soft: #21d4fd26,
+   shell-on-accent: #06131c,
+   shell-select-chevron: select-chevron('c2c8ce'),
+   shell-select-chevron-hover: select-chevron('21d4fd'),
+   shell-success: #45c786,
+   shell-success-soft: #45c78626,
+   shell-success-text: #b0edcc,
+   shell-danger: #ff5a6a,
+   shell-danger-soft: #ff5a6a26,
+   shell-danger-text: #ffb8c0,
+   shell-on-danger: #1a0508,
+   shell-warning: #d9a64a,
+   shell-warning-soft: #d9a64a1f,
+   shell-warning-text: #f2d19a,
+   shell-focus: #72e8ff,
+   shell-shadow: #0008,
+   shell-icon-filter: none,
+   shell-accent-icon-filter: brightness(0) saturate(100%) invert(77%) sepia(93%) saturate(1364%)
+      hue-rotate(157deg) brightness(101%) contrast(98%),
+);
+
+$light: (
+   shell-color-scheme: light,
+   shell-bg: #edf3f8,
+   shell-surface: #ffffff,
+   shell-surface-raised: #e8eef4,
+   shell-control-surface: #e8eef4,
+   shell-surface-hover: #dce7f0,
+   shell-guidance-surface: color-mix(in srgb, var(--shell-accent) 5%, var(--shell-surface-raised)),
+   shell-border: #7f91a3,
+   shell-border-soft: #c7d2de,
+   shell-text: #101820,
+   shell-text-muted: #425466,
+   shell-accent: #007fa8,
+   shell-accent-text: #00698b,
+   shell-accent-hover: #00698b,
+   shell-accent-soft: #007fa81f,
+   shell-on-accent: #ffffff,
+   shell-select-chevron: select-chevron('425466'),
+   shell-select-chevron-hover: select-chevron('00698b'),
+   shell-success: #18733d,
+   shell-success-soft: #18733d1f,
+   shell-success-text: #145c32,
+   shell-danger: #c62c43,
+   shell-danger-soft: #c62c431f,
+   shell-danger-text: #a51f35,
+   shell-on-danger: #ffffff,
+   shell-warning: #9a6800,
+   shell-warning-soft: #d89b001f,
+   shell-warning-text: #6f4b00,
+   shell-focus: #c62c43,
+   shell-shadow: #24384f38,
+   shell-icon-filter: invert(1),
+   shell-accent-icon-filter: brightness(0) saturate(100%) invert(38%) sepia(96%) saturate(844%)
+      hue-rotate(153deg) brightness(88%) contrast(101%),
+);
+
+$monochrome: (
+   shell-color-scheme: dark,
+   shell-bg: #101112,
+   shell-surface: #191a1b,
+   shell-surface-raised: #232425,
+   shell-control-surface: #232425,
+   shell-surface-hover: #2e3032,
+   shell-guidance-surface: color-mix(in srgb, var(--shell-accent) 5%, var(--shell-surface-raised)),
+   shell-border: #626466,
+   shell-border-soft: #3a3c3e,
+   shell-text: #f2f2f2,
+   shell-text-muted: #c3c5c7,
+   shell-accent: #f2f2f2,
+   shell-accent-text: #f2f2f2,
+   shell-accent-hover: #fff,
+   shell-accent-soft: #f2f2f224,
+   shell-on-accent: #081012,
+   shell-select-chevron: select-chevron('c3c5c7'),
+   shell-select-chevron-hover: select-chevron('f2f2f2'),
+   shell-success: #74a781,
+   shell-success-soft: #74a78126,
+   shell-success-text: #bdd9c5,
+   shell-danger: #d4555e,
+   shell-danger-soft: #d4555e26,
+   shell-danger-text: #efb5b9,
+   shell-on-danger: #101112,
+   shell-warning: #a98b52,
+   shell-warning-soft: #a98b5226,
+   shell-warning-text: #dec796,
+   shell-focus: #f2f2f2,
+   shell-shadow: #0008,
+   shell-icon-filter: none,
+   shell-accent-icon-filter: brightness(0) saturate(100%) invert(100%),
+);
+
+@mixin apply($theme) {
+   @each $token, $value in $theme {
+      --#{$token}: #{$value};
+   }
+}
+
+@mixin apply-themes {
+   :root,
+   body,
+   .theme-dark {
+      @include apply($dark);
+   }
+
+   body {
+      --bg-diff-easy: hsl(147, 50%, 47%);
+      --bg-diff-normal: hsl(206, 88%, 65%);
+      --bg-diff-hard: hsl(9, 100%, 64%);
+      --bg-diff-expert: hsl(350, 64%, 46%);
+      --bg-diff-expertplus: hsl(269, 67%, 57%);
+   }
+
+   .theme-light {
+      @include apply($light);
+   }
+
+   .theme-monochrome {
+      @include apply($monochrome);
+   }
+}

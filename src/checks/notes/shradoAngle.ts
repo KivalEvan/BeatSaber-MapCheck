@@ -7,11 +7,11 @@ import {
    wrapper,
 } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { shradoAngleDefinition, type IShradoAngleParams } from './shradoAngle.definition';
+import { shradoAngleDefinition, type IShradoAngleParams } from './checks.definition.ts';
 
 function isShrado(current: PreparedColorNote, previousAngle: number | undefined) {
    return (

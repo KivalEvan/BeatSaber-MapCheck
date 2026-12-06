@@ -11,6 +11,7 @@ import { ARCHIVE_LIMITS } from '../../src/beatmap/loading/resourceLimits';
 import { compareGameplaySnapshots, createGameplaySnapshot } from '../../src/worker/gameplayDiff';
 import { createInformationRows } from '../../src/worker/information';
 import { buildStatsValues } from '../../src/worker/stats';
+import type { IGameplaySnapshot } from '../../src/types/gameplayDiff.ts';
 
 const selection = { characteristic: 'Standard', difficulty: 'Expert' } as const;
 const info = createInfo({ audio: { bpm: 120 } });
@@ -89,4 +90,36 @@ it('bounds recursive custom data processing at the gameplay snapshot boundary', 
    expect(() => createGameplaySnapshot('test', selection, selected)).toThrow(
       'Cannot compare gameplay with deeply nested object custom data.',
    );
+});
+
+it('consumes duplicate matches from the end of the source collection', () => {
+   const before: IGameplaySnapshot = {
+      loadId: 'before',
+      selection: { characteristic: 'Standard', difficulty: 'Expert' },
+      objects: [
+         { kind: 'note', index: 0, beat: 4, fields: { posX: 1 } },
+         { kind: 'note', index: 1, beat: 4, fields: { posX: 1 } },
+      ],
+   };
+   const after: IGameplaySnapshot = {
+      ...before,
+      loadId: 'after',
+      objects: [
+         { kind: 'note', index: 0, beat: 4, fields: { posX: 1 } },
+         { kind: 'note', index: 1, beat: 4, fields: { posX: 2 } },
+      ],
+   };
+
+   const result = compareGameplaySnapshots(before, after);
+   expect(result.counts).toEqual({ unchanged: 1, added: 0, removed: 0, modified: 1 });
+   expect(result.changes).toEqual([
+      {
+         kind: 'note',
+         status: 'modified',
+         beat: 4,
+         before: { index: 0, beat: 4, fields: { posX: 1 } },
+         after: { index: 1, beat: 4, fields: { posX: 2 } },
+         changedFields: ['posX'],
+      },
+   ]);
 });

@@ -4,7 +4,7 @@ import { createBeatmapContainer } from '../../../src/beatmap/loading';
 import { getAndCompareTimeResult } from '../../utils';
 import { getInput, runCheck } from '../../loader';
 import { effectiveBPMExecutor } from '../../../src/checks/notes/effectiveBPM';
-import { effectiveBPMDefinition } from '../../../src/checks/notes/effectiveBPM.definition';
+import { effectiveBPMDefinition } from '../../../src/checks/notes/checks.definition.ts';
 
 it('effectiveBPM', () => {
    const [checkArgs, expectOutput] = getInput('effectiveBPM');

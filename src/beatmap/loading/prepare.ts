@@ -1,7 +1,7 @@
 import { getLogger, type IContributor, type wrapper } from 'bsmap';
 import type { IBeatmapAudio, IBeatmapContainer } from '../container.ts';
-import type { IContributorImage } from '../contributor.ts';
-import type { IImageData } from '../image.ts';
+import type { IContributorImage, IImageData } from '../media.ts';
+import { getErrorMessage } from '../../utils.ts';
 import {
    isInfoFile,
    loadArchive,
@@ -249,7 +249,7 @@ export async function prepareMapArchive(
    const audioInfoPromise = extractBpmInfo(info, zip, path)
       .catch((error): null => {
          logger?.tError(tag('extractBPMInfo'), error);
-         warnings.push(error instanceof Error ? error.message : String(error));
+         warnings.push(getErrorMessage(error));
          return null;
       })
       .finally(() => reportItem('audio/BPM data'));

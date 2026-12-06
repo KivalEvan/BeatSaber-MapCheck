@@ -1,6 +1,6 @@
 import { DifficultyRename, round } from 'bsmap';
 import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import { progressionDefinition, type IProgressionParams } from './progression.definition';
+import { progressionDefinition, type IProgressionParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult';
 
 const SPS_TOLERANCE = 1e-9;

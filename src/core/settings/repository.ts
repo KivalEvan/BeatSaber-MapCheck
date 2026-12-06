@@ -1,7 +1,7 @@
 import { EXPECTED_CHECK_IDS } from '../../types/checks/order.ts';
 import type { ISettingsProps } from '../../types/settings.ts';
 import type { IJsonObject, JsonValue } from '../../types/checks/contracts.ts';
-import { isJsonObject, isNonNegativeInteger } from '../../utils/json.ts';
+import { isJsonObject, isNonNegativeInteger } from '../../utils.ts';
 import { parsePresetName, type ICheckParameterInput } from './checkPresets.ts';
 
 export const SETTINGS_STORAGE_KEY = 'map-check:settings:v1';

@@ -1,9 +1,9 @@
 import { isSlantedWindow, NoteColor, NoteDirection, wrapper } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { createTimedNoteExecutor } from './transitionalNoteResults';
-import { improperWindowDefinition } from './improperWindow.definition';
+import { improperWindowDefinition } from './checks.definition.ts';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    const { timeProcessor, noteContainer } = args.beatmap;

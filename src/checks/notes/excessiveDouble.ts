@@ -1,10 +1,7 @@
 import { NoteColor, round } from 'bsmap';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
-import {
-   excessiveDoubleDefinition,
-   type IExcessiveDoubleParams,
-} from './excessiveDouble.definition';
+import { excessiveDoubleDefinition, type IExcessiveDoubleParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

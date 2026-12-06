@@ -1,8 +1,8 @@
 import { NoteDirection, wrapper } from 'bsmap';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { angleOffsetDefinition, type IAngleOffsetParams } from './angleOffset.definition';
+import { angleOffsetDefinition, type IAngleOffsetParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

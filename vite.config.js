@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -10,22 +9,6 @@ import {
 } from './src/core/pwa/workerAssets.mts';
 
 const base = '/BeatSaber-MapCheck/';
-
-function checkRegistryPlugin() {
-   return {
-      name: 'check-registry',
-      load(id) {
-         const [path, query] = id.split('?');
-         if (!query || !path.endsWith('.definition.ts')) return;
-         const kind = new URLSearchParams(query).get('checkRegistry');
-         if (kind !== 'definition' && kind !== 'executor') return;
-         const name = basename(path, '.definition.ts');
-         return kind === 'definition'
-            ? `export { ${name}Definition as default } from ${JSON.stringify('./' + name + '.definition.ts')};`
-            : `export { ${name}Executor as default } from ${JSON.stringify('./' + name + '.ts')};`;
-      },
-   };
-}
 
 function offlineWorkerAssetsPlugin() {
    return {
@@ -59,7 +42,6 @@ function offlineWorkerAssetsPlugin() {
 export default defineConfig(({ command }) => ({
    test: { environment: 'node' },
    plugins: [
-      checkRegistryPlugin(),
       solid(),
       VitePWA({
          base,
@@ -126,6 +108,6 @@ export default defineConfig(({ command }) => ({
       },
       preprocessorOptions: { scss: { charset: false } },
    },
-   worker: { format: 'es', plugins: () => [checkRegistryPlugin(), offlineWorkerAssetsPlugin()] },
+   worker: { format: 'es', plugins: () => [offlineWorkerAssetsPlugin()] },
    base,
 }));

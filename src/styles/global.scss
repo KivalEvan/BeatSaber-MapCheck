@@ -1,3 +1,159 @@
-@use 'base';
-@use 'layout';
 @use 'themes';
+
+// Unmodified Teko v23 subsets from Google Fonts; license: public/fonts/teko-OFL.txt.
+@font-face {
+   font-family: 'Teko';
+   font-style: normal;
+   font-weight: 400;
+   src: url('./fonts/teko-devanagari.woff2?no-inline') format('woff2');
+   unicode-range:
+      U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839,
+      U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+   font-family: 'Teko';
+   font-style: normal;
+   font-weight: 400;
+   src: url('./fonts/teko-latin-ext.woff2?no-inline') format('woff2');
+   unicode-range:
+      U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+      U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+      U+A720-A7FF;
+}
+
+@font-face {
+   font-family: 'Teko';
+   font-style: normal;
+   font-weight: 400;
+   src: url('./fonts/teko-latin.woff2?no-inline') format('woff2');
+   unicode-range:
+      U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+      U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+$font-monospace: Monaco, monospace;
+$font-sans-serif: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+$font-display: Teko, Impact, 'Arial Narrow Bold', sans-serif;
+
+* {
+   margin: 0;
+   box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+   font: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+   color: var(--shell-text-muted);
+   opacity: 1;
+}
+
+button,
+select {
+   color: inherit;
+}
+
+button {
+   cursor: pointer;
+}
+
+:root {
+   --font-monospace: #{$font-monospace};
+   --font-sans-serif: #{$font-sans-serif};
+   --font-display: #{$font-display};
+   --type-compact: 0.75rem;
+   --type-caption: 0.8125rem;
+   --type-support: 0.875rem;
+   --type-body: 1rem;
+   --type-label: 1rem;
+   --type-control: 1rem;
+   --type-input: 1.125rem;
+   --type-card-title: 1.25rem;
+   --type-section-title: 1.375rem;
+   --type-display: 3.1rem;
+   --type-empty-display: 2.25rem;
+}
+.visually-hidden {
+   position: absolute !important;
+   width: 1px !important;
+   height: 1px !important;
+   padding: 0 !important;
+   margin: -1px !important;
+   overflow: hidden !important;
+   clip: rect(0, 0, 0, 0) !important;
+   white-space: nowrap !important;
+   border: 0 !important;
+}
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+   outline: 2px solid var(--shell-focus, currentColor);
+   outline-offset: 3px;
+}
+
+[hidden] {
+   display: none !important;
+}
+.hidden {
+   display: none;
+}
+.unselectable {
+   -webkit-touch-callout: none;
+   -webkit-user-select: none;
+   -khtml-user-select: none;
+   -moz-user-select: none;
+   -ms-user-select: none;
+   user-select: none;
+}
+
+.link {
+   padding: 0.125rem 0.25rem;
+   font-size: var(--type-body);
+   text-decoration: underline;
+   text-decoration-thickness: 0.08em;
+   text-underline-offset: 0.18em;
+   color: var(--shell-accent-text);
+   transition: color ease 0.125s;
+   &:hover {
+      color: var(--shell-accent-text);
+   }
+   &:focus-visible {
+      text-decoration: underline;
+   }
+}
+
+a.link {
+   padding-inline: 0;
+}
+
+html {
+   min-height: 100%;
+   font-size: var(--type-body);
+   font-family: var(--font-sans-serif);
+   background: var(--shell-bg);
+}
+
+body {
+   position: relative;
+   min-width: 18rem;
+   min-height: 100vh;
+   isolation: isolate;
+   margin: 0;
+   color: var(--shell-text);
+   background: var(--shell-bg);
+   color-scheme: var(--shell-color-scheme);
+   font-size: var(--type-body);
+   line-height: 1.5;
+
+   @media (max-width: 760px) {
+      padding-top: env(safe-area-inset-top);
+      padding-right: env(safe-area-inset-right);
+      padding-left: env(safe-area-inset-left);
+   }
+}
+
+@include themes.apply-themes;

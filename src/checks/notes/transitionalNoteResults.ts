@@ -1,10 +1,12 @@
-import { ICheckArgs, CheckContext, ICheckResult } from '../../types';
 import type {
+   ICheckArgs,
+   CheckContext,
+   ICheckResult,
    ICheckDefinition,
    ICheckExecutor,
    IJsonObject,
    ILocationRef,
-} from '../../types/checks/contracts';
+} from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 export interface INoteResultTime {

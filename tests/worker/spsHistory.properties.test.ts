@@ -1,7 +1,7 @@
 import { createInfo, createInfoBeatmap, NoteDirection, type DifficultyName, type v3 } from 'bsmap';
 import { expect, it } from 'vitest';
 import { prepareSerializedBeatmap } from '../prepareSerializedBeatmap';
-import { progressionDefinition } from '../../src/checks/general/progression.definition';
+import { progressionDefinition } from '../../src/checks/general/checks.definition.ts';
 import { progressionExecutor } from '../../src/checks/general/progression';
 import { buildStatsValues } from '../../src/worker/stats';
 

@@ -1,10 +1,14 @@
-import { isJsonValue, isNonNegativeInteger } from '../utils/json.ts';
+import { createAbortError, isJsonValue, isNonNegativeInteger } from '../utils.ts';
 import { BEATMAP_SCHEMA_ERROR, BeatmapSchemaError } from '../beatmap/loading/schemaError.ts';
-import type {
-   IMapWorkerRequest,
-   MapWorkerResponse,
-   IPreparedMapDto,
-   ISerializedWorkerError,
+import {
+   type IMapWorkerRequest,
+   type MapWorkerResponse,
+   type IPreparedMapDto,
+   type ISerializedWorkerError,
+   PACKED_LOCATION_TRANSPORT,
+   type AnalysisWorkerRequest,
+   type AnalysisWorkerResponse,
+   type IAnalysisWorkerRequest,
 } from './protocol.ts';
 import type {
    IGameplayDiff,
@@ -13,12 +17,6 @@ import type {
    IGameplaySnapshotRequest,
 } from '../types/gameplayDiff.ts';
 import type { IMapPreparationOptions } from '../beatmap/loading/prepare.ts';
-import {
-   PACKED_LOCATION_TRANSPORT,
-   type AnalysisWorkerRequest,
-   type AnalysisWorkerResponse,
-   type IAnalysisWorkerRequest,
-} from './analysisProtocol.ts';
 import { readAnalysisSnapshot } from './packedLocations.ts';
 import type { IAnalysisProgress, IAnalysisSnapshot } from '../types/checks/contracts.ts';
 import type { IInformationData, IInformationRequest } from '../types/information.ts';
@@ -53,10 +51,6 @@ let requestSequence = 0;
 const WORKER_REQUEST_TIMEOUT_MS = 120_000;
 
 type IWorkerMessageShape = Record<string, unknown>;
-
-function createAbortError(): DOMException {
-   return new DOMException('The operation was aborted.', 'AbortError');
-}
 
 function createWorkerTimeoutError(): Error {
    return new Error('Worker timed out.');

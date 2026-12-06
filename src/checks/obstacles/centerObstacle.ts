@@ -1,6 +1,6 @@
 import { PosX, PosY } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import { centerObstacleDefinition, type ICenterObstacleParams } from './centerObstacle.definition';
+import { centerObstacleDefinition, type ICenterObstacleParams } from './checks.definition.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 export const centerObstacleExecutor: ICheckExecutor<ICenterObstacleParams> = {

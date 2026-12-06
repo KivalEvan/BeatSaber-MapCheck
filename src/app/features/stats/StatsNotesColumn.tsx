@@ -1,3 +1,4 @@
+import { round } from 'bsmap/utils/math';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import statsPanelStyles from './StatsPanel.module.scss';
 import {
@@ -55,11 +56,6 @@ const noteColorRows = ['Red', 'Blue'].map((label) => {
       cells: cellsByKind(color, true),
    };
 });
-
-const round = (value: number, decimals = 0) => {
-   const factor = 10 ** decimals;
-   return Math.round(value * factor) / factor;
-};
 
 export function StatsNotesColumn() {
    const model = useStatsModel();

@@ -1,4 +1,5 @@
 import { assertArchiveSize } from '../../beatmap/loading/resourceLimits.ts';
+import { createAbortError } from '../../utils.ts';
 
 export interface IDownloadProgress {
    readonly loaded: number;
@@ -24,10 +25,10 @@ function requestMapData<T>(
          complete();
       };
       const fail = (reason: unknown) => settle(() => reject(reason));
-      const abortError = () => fail(new DOMException('The operation was aborted.', 'AbortError'));
+      const rejectAsAborted = () => fail(createAbortError());
       const abort = (): void => {
          xhr.abort();
-         abortError();
+         rejectAsAborted();
       };
 
       xhr.open('GET', url, true);
@@ -69,7 +70,7 @@ function requestMapData<T>(
       };
       xhr.onerror = () => fail('Error downloading');
       xhr.ontimeout = () => fail('Connection timeout');
-      xhr.onabort = abortError;
+      xhr.onabort = rejectAsAborted;
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
       else xhr.send();

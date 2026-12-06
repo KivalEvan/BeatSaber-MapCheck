@@ -1,10 +1,10 @@
 import { NoteColor, PosX, wrapper } from 'bsmap';
 import * as parity from 'bsmap/extensions/parity';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
-import { ICheckArgs } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { parityDefinition, type IParityParams } from './parity.definition';
+import { parityDefinition, type IParityParams } from './checks.definition.ts';
 
 export function runLegacy(
    args: ICheckArgs,

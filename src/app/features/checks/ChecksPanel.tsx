@@ -2,21 +2,20 @@ import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { checkDefinitions, getCheckDefinition } from '../../../checks/definitions.ts';
 import type { ControlSpec, IToggleControlSpec } from '../../../types/checks/contracts.ts';
 import type { ILoadSessionReady } from '../../../core/load/contracts.ts';
+import { ABORT_ERROR_NAME, getErrorMessage } from '../../../utils.ts';
 import type { IBeatmapCounts } from '../../../worker/protocol.ts';
 import { useApp } from '../../context.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { createBookmarkSet, downloadBookmarkSet, randomBookmarkColor } from './bookmark.ts';
 import { CheckControl, checkControlId, controlPartClass } from './CheckControls.tsx';
 import checkControlsStyles from './CheckControls.module.scss';
-import { OutputBox } from './CheckResults.tsx';
-import { selectedBeatmap } from './selectedBeatmap.ts';
-import { isCheckVisibleInUi } from './visibility.ts';
+import { isCheckVisibleInUi, OutputBox } from './CheckResults.tsx';
+import { selectedBeatmapInSession } from '../../selection.ts';
 import { handleTabListKeyDown } from '../../components/tabKeyboard.ts';
 import checksPanelStyles from './ChecksPanel.module.scss';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import tabsStyles from '../../components/Tabs.module.scss';
 import panelStyles from '../../components/Panel.module.scss';
-import panelStatusStyles from '../../components/PanelStatus.module.scss';
 
 const PRESETS = ['Default', 'Beginner', 'ScoreSaber', 'BeatLeader', 'Custom'] as const;
 const DIFFICULTY_COLORS: Readonly<Record<string, string>> = Object.freeze({
@@ -124,7 +123,8 @@ export function ChecksPanel() {
       return session.kind === 'ready' && !!session.workerError;
    };
    const checkEnabled = (id: string) => app.checkParameters()[id]?.enabled === true;
-   const counts = createMemo(() => selectedBeatmap(app)?.counts);
+   const selectedMap = () => selectedBeatmapInSession(app.session(), app.selection);
+   const counts = createMemo(() => selectedMap()?.counts);
    const statCount = (key: keyof IBeatmapCounts) => counts()?.[key] ?? 0;
    const labelLineLimit = () => {
       const session = app.session();
@@ -171,11 +171,11 @@ export function ChecksPanel() {
    const reportActionError = (session: ILoadSessionReady, error: unknown) => {
       const current = app.session();
       if (actions.signal.aborted || current.kind !== 'ready' || current.id !== session.id) return;
-      if (error instanceof Error && error.name === 'AbortError') return;
+      if (error instanceof Error && error.name === ABORT_ERROR_NAME) return;
       setActionFeedback({
          loadId: session.id,
          kind: 'error',
-         message: error instanceof Error ? error.message : String(error),
+         message: getErrorMessage(error),
       });
    };
    const run = (scope: 'selected' | 'general') => {
@@ -187,7 +187,7 @@ export function ChecksPanel() {
    const exportBookmarks = async () => {
       if (exporting()) return;
       const session = app.session();
-      if (!selectedBeatmap(app) || session.kind !== 'ready') return;
+      if (!selectedMap() || session.kind !== 'ready') return;
       setActionFeedback(undefined);
       setExporting(true);
       try {
@@ -264,9 +264,9 @@ export function ChecksPanel() {
          <Show when={currentFeedback()}>
             {(feedback) => (
                <div
-                  class={`${checksPanelStyles['checks__action-error']} ${panelStatusStyles['panel-status']}`}
+                  class={`${checksPanelStyles['checks__action-error']} ${panelStyles['panel-status']}`}
                   classList={{
-                     [panelStatusStyles['panel-status--error']]: feedback().kind === 'error',
+                     [panelStyles['panel-status--error']]: feedback().kind === 'error',
                   }}
                   role={feedback().kind === 'error' ? 'alert' : 'status'}
                >
@@ -440,7 +440,7 @@ export function ChecksPanel() {
                         class={checksPanelStyles.checks__results}
                         aria-label="Analysis results"
                      >
-                        <p class={panelStatusStyles['panel-status']} role="status">
+                        <p class={panelStyles['panel-status']} role="status">
                            Load a map to run checks.
                         </p>
                      </section>
@@ -492,7 +492,7 @@ export function ChecksPanel() {
                            value={exporting() ? 'Exporting…' : 'Selected'}
                            aria-label="Export selected results to Official Editor bookmark"
                            aria-busy={exporting()}
-                           disabled={workerUnavailable() || exporting() || !selectedBeatmap(app)}
+                           disabled={workerUnavailable() || exporting() || !selectedMap()}
                            onClick={exportBookmarks}
                         />
                      </div>

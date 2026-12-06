@@ -1,8 +1,9 @@
 import { ColorArray, wrapper, deltaE00, round } from 'bsmap';
-import { ICheckArgs, IObjectContainer, ObjectContainerType } from '../../types';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
+import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { colorCheckDefinition, type IColorCheckParams } from './colorCheck.definition';
+import { colorCheckDefinition, type IColorCheckParams } from './checks.definition.ts';
 
 const arrowColor: ColorArray = [1, 1, 1];
 const deltaELevels = [

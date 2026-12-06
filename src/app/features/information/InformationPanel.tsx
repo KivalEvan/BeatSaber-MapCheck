@@ -1,13 +1,13 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import type { IInformationData } from '../../../types/information.ts';
+import { getErrorMessage, isAbortError } from '../../../utils.ts';
 import { useApp } from '../../context.tsx';
 import panelStyles from '../../components/Panel.module.scss';
-import panelStatusStyles from '../../components/PanelStatus.module.scss';
 import { InformationTable } from './InformationTable.tsx';
 import informationPanelStyles from './InformationPanel.module.scss';
 
-const statusClass = `${panelStatusStyles['panel-status']} ${informationPanelStyles['info__status']}`;
-const errorStatusClass = `${panelStatusStyles['panel-status']} ${panelStatusStyles['panel-status--error']} ${informationPanelStyles['info__status']}`;
+const statusClass = `${panelStyles['panel-status']} ${informationPanelStyles['info__status']}`;
+const errorStatusClass = `${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${informationPanelStyles['info__status']}`;
 
 type InformationRequestState =
    | { readonly kind: 'idle' }
@@ -18,16 +18,6 @@ interface IInformationState {
    readonly sessionId: string | null;
    readonly cached: { readonly key: string; readonly data: IInformationData } | null;
    readonly request: InformationRequestState;
-}
-
-function isAbortError(error: unknown): boolean {
-   return (
-      (error instanceof DOMException && error.name === 'AbortError') ||
-      (typeof error === 'object' &&
-         error !== null &&
-         'name' in error &&
-         error.name === 'AbortError')
-   );
 }
 
 export function InformationPanel() {
@@ -117,7 +107,7 @@ export function InformationPanel() {
             },
             (error: unknown) => {
                if (!isCurrentRequest() || isAbortError(error)) return;
-               const message = error instanceof Error ? error.message : String(error);
+               const message = getErrorMessage(error);
                setInformation({
                   sessionId,
                   cached: null,

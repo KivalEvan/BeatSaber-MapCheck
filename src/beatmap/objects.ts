@@ -21,7 +21,7 @@ import {
    type DirectedObject,
    type PreparedArc,
 } from './precalculate';
-import { vectorRotate } from '../utils/vector';
+import { vectorRotate } from '../utils.ts';
 
 /** Returns Euclidean distance in prepared grid units; accepts synthetic position-only geometry. */
 export function noteDistance(note: PositionedObject, target: PositionedObject): number {

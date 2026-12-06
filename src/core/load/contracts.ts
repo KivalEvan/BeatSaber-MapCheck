@@ -1,5 +1,5 @@
 import type { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
-import type { IContributorImageUrl } from '../../beatmap/contributor.ts';
+import type { IContributorImageUrl } from '../../beatmap/media.ts';
 import type { IMapPreparationOptions } from '../../beatmap/loading/prepare.ts';
 import type { IBeatmapDto, IPreparedMapDto } from '../../worker/protocol.ts';
 import type { IMediaSnapshot } from './mediaResources.ts';

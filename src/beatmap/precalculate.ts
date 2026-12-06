@@ -1,6 +1,5 @@
 import type { ColorArray, Vector2, Vector3, wrapper } from 'bsmap';
-import type { IChainLink } from './container';
-import type { EventBoxCollection } from './eventBoxGroups';
+import type { EventBoxCollection, IChainLink } from './container';
 
 export const enum PrecalculateKey {
    SECOND_TIME = '__mc_st',

@@ -15,22 +15,20 @@ import {
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IAnalysisRequest } from '../../src/checks/analysisService';
-import { insufficientLightDefinition } from '../../src/checks/events/insufficientLight.definition';
+import { insufficientLightDefinition } from '../../src/checks/events/checks.definition.ts';
 import { readAnalysisSnapshot } from '../../src/worker/packedLocations';
 import type {
    AnalysisWorkerRequest,
    IAnalysisWorkerComplete,
    IAnalysisWorkerError,
    IAnalysisWorkerRequest,
-} from '../../src/worker/analysisProtocol';
-import type {
    IMapWorkerAudio,
    IMapWorkerError,
    IMapWorkerLoadRequest,
    IMapWorkerRequest,
    IMapWorkerPrepared,
    MapWorkerResponse,
-} from '../../src/worker/protocol';
+} from '../../src/worker/protocol.ts';
 import type { IAnalysisProgress, IAnalysisSnapshot } from '../../src/types/checks/contracts';
 import { fallbackSelection } from '../../src/app/selection';
 import { resolveMapSource } from '../../src/core/load/sourceResolver.ts';

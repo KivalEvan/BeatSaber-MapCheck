@@ -1,7 +1,9 @@
+import { round } from 'bsmap/utils/math';
 import { createContext, createMemo, useContext, type Accessor } from 'solid-js';
 import type { ILoadedMap } from '../../../core/load/contracts.ts';
 import type { IBeatmapDto } from '../../../worker/protocol.ts';
 import type { useApp } from '../../context.tsx';
+import { selectedBeatmap } from '../../selection.ts';
 
 interface ISelected {
    readonly map: ILoadedMap;
@@ -26,12 +28,7 @@ function selected(app: ReturnType<typeof useApp>): ISelected | null {
    return session.kind === 'ready'
       ? {
            map: session.map,
-           beatmap:
-              session.map.metadata.beatmaps.find(
-                 (item) =>
-                    item.info.characteristic === app.selection.characteristic &&
-                    item.info.difficulty === app.selection.difficulty,
-              ) ?? null,
+           beatmap: selectedBeatmap(session.map, app.selection) ?? null,
         }
       : null;
 }
@@ -46,7 +43,7 @@ export function createStatsModel(app: ReturnType<typeof useApp>): Accessor<IStat
          current,
          values: {
             ...current.beatmap.statsValues,
-            'stats__table-nps-overall': nps === null ? 'N/A' : String(Math.round(nps * 100) / 100),
+            'stats__table-nps-overall': nps === null ? 'N/A' : String(round(nps, 2)),
          },
       };
    });
