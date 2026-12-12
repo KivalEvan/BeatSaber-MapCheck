@@ -2,6 +2,8 @@ name: Github Pages CI
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [dev, main]
 jobs:
   build:
     name: Build
@@ -22,6 +24,9 @@ jobs:
       - name: Check types
         run: npm run check
 
+      - name: Lint source
+        run: npm run lint
+
       - name: Run tests
         run: npm test -- --run
 
@@ -29,6 +34,7 @@ jobs:
         run: npm run build
 
       - name: Upload production-ready build files
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v6
         with:
           name: production-files
@@ -38,7 +44,7 @@ jobs:
     name: Deploy
     needs: build
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Download artifact

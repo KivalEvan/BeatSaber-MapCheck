@@ -61,13 +61,17 @@ function environmentLabel(name: string): string {
       : `Unknown (${name})`;
 }
 
-const strings = (input: unknown): string[] =>
-   Array.isArray(input) ? input.filter((item): item is string => typeof item === 'string') : [];
+function strings(input: unknown): string[] {
+   return Array.isArray(input)
+      ? input.filter((item): item is string => typeof item === 'string')
+      : [];
+}
 
-const colorComponentHex = (value: number): string =>
-   Math.round(Math.max(0, Math.min(255, value <= 1 ? value * 255 : value)))
+function colorComponentHex(value: number): string {
+   return Math.round(Math.max(0, Math.min(255, value <= 1 ? value * 255 : value)))
       .toString(16)
       .padStart(2, '0');
+}
 
 function colorHex(color: unknown): string | null {
    if (typeof color === 'string') {

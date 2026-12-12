@@ -294,15 +294,17 @@ function messageFor<T extends { type: string; requestId: string }>(
       matchesType(message) && message.requestId === requestId;
 }
 
-const preparedFor = (requestId: string) => messageFor<IMapWorkerPrepared>('prepared', requestId);
+function preparedFor(requestId: string) {
+   return messageFor<IMapWorkerPrepared>('prepared', requestId);
+}
 
-const responseFor =
-   (requestId: string) =>
-   (message: unknown): message is MapWorkerResponse =>
+function responseFor(requestId: string) {
+   return (message: unknown): message is MapWorkerResponse =>
       typeof message === 'object' &&
       message !== null &&
       'requestId' in message &&
       message.requestId === requestId;
+}
 
 function audioTiming(seconds: number): Uint8Array {
    return jsonBytes({
@@ -1189,7 +1191,12 @@ describe('map worker lifecycle', () => {
          const lawless = {
             _beatmapCharacteristicName: 'Lawless',
             _difficultyBeatmaps: [
-               { ...easy, _difficulty: 'Expert', _difficultyRank: 7, _beatmapFilename: 'Lawless.dat' },
+               {
+                  ...easy,
+                  _difficulty: 'Expert',
+                  _difficultyRank: 7,
+                  _beatmapFilename: 'Lawless.dat',
+               },
                { ...easy, _beatmapFilename: 'Lawless.dat' },
             ],
          };

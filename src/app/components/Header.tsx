@@ -21,13 +21,15 @@ function TrackFact(props: { readonly value: string | number | undefined; readonl
    );
 }
 
-const secToMmssms = (seconds: number) => {
+function secToMmssms(seconds: number) {
    const minutes = Math.floor(seconds / 60);
    const remaining = seconds - minutes * 60;
    return `${minutes}:${remaining.toFixed(3).padStart(6, '0')}`;
-};
+}
 
-const imagePath = (name: string) => `${import.meta.env.BASE_URL}img/${name}`;
+function imagePath(name: string) {
+   return `${import.meta.env.BASE_URL}img/${name}`;
+}
 
 function parseMapInput(text: string): MapSource | undefined {
    const input = text.trim();

@@ -30,10 +30,7 @@ export function isBeatSaverHash(input: string): boolean {
 }
 
 export async function fetchMapFromId(id: string, signal?: AbortSignal): Promise<string> {
-   const response = await requestMapJson(
-      `https://api.beatsaver.com/maps/id/${id}`,
-      signal,
-   );
+   const response = await requestMapJson(`https://api.beatsaver.com/maps/id/${id}`, signal);
    return downloadUrl(mapVersions(response).at(-1));
 }
 

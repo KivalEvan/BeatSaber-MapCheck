@@ -116,9 +116,9 @@ it.each([2, 3] as const)('honors disabled validation for v%i gameplay', async (v
       const parsed = await extractInfo(source, '', config);
       const [loaded] = await extractBeatmaps(parsed, source, { parse: config, audioInfo });
       expect(loaded?.data.difficulty.colorNotes.map((note) => note.posX)).toEqual([posX]);
-      await expect(
-         extractBeatmaps(parsed, source, { parse: strict, audioInfo }),
-      ).rejects.toThrow(/_lineIndex|colorNotes/);
+      await expect(extractBeatmaps(parsed, source, { parse: strict, audioInfo })).rejects.toThrow(
+         /_lineIndex|colorNotes/,
+      );
    }
 });
 

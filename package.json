@@ -10,8 +10,9 @@
       "preview": "vite preview",
       "serve": "vite preview --port 8080",
       "check": "tsc",
+      "lint": "node scripts/lintSource.mjs && prettier --check src tests scripts vite.config.js",
       "test": "vitest",
-      "format": "prettier --write ./src && prettier --write ./tests"
+      "format": "prettier --write src tests scripts vite.config.js"
    },
    "repository": {
       "type": "git",
@@ -29,6 +30,7 @@
       "solid-js": "^1.9.20"
    },
    "devDependencies": {
+      "@babel/parser": "^7.29.15",
       "@types/node": "^26.6.11",
       "@vitest/coverage-v8": "^5.0.5",
       "fflate": "^0.8.3",

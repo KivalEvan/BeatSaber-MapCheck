@@ -16,7 +16,11 @@ export type MapSourceResolver = (
    onProgress: (progress: IDownloadProgress) => void,
 ) => Promise<IResolvedMapSource>;
 
-export const resolveMapSource: MapSourceResolver = async (source, signal, onProgress) => {
+export async function resolveMapSource(
+   source: MapSource,
+   signal: AbortSignal,
+   onProgress: (progress: IDownloadProgress) => void,
+): Promise<IResolvedMapSource> {
    switch (source.kind) {
       case 'arrayBuffer':
          assertArchiveSize(source.archive.byteLength);
@@ -53,4 +57,4 @@ export const resolveMapSource: MapSourceResolver = async (source, signal, onProg
          };
       }
    }
-};
+}

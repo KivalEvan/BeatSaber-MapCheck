@@ -9,9 +9,9 @@ if (!mount) {
 }
 
 const dispose = render(() => <App />, mount);
-const handlePageHide = (event: PageTransitionEvent) => {
+function handlePageHide(event: PageTransitionEvent) {
    if (event.persisted) return;
    window.removeEventListener('pagehide', handlePageHide);
    dispose();
-};
+}
 window.addEventListener('pagehide', handlePageHide);

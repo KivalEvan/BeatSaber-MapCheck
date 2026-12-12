@@ -2,7 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { MapSource } from '../../../src/core/load/contracts.ts';
 import { resolveMapSource } from '../../../src/core/load/sourceResolver.ts';
 
-function mockDownloads(responses: ReadonlyMap<string, unknown>) {
+type DownloadProgress = Pick<ProgressEvent, 'loaded' | 'total' | 'lengthComputable'>;
+
+function mockDownloads(
+   responses: ReadonlyMap<string, unknown>,
+   progressByUrl?: ReadonlyMap<string, DownloadProgress>,
+) {
    const routes: string[] = [];
    class MapRequest {
       private url = '';
@@ -11,7 +16,7 @@ function mockDownloads(responses: ReadonlyMap<string, unknown>) {
       response: unknown;
       onabort?: () => void;
       onload?: () => void;
-      onprogress?: (progress: { loaded: number; total: number; lengthComputable: boolean }) => void;
+      onprogress?: (progress: DownloadProgress) => void;
 
       open(_: string, url: string) {
          this.url = url;
@@ -28,7 +33,13 @@ function mockDownloads(responses: ReadonlyMap<string, unknown>) {
          this.response = responses.get(this.url);
          if (this.response instanceof ArrayBuffer) {
             const size = this.response.byteLength;
-            this.onprogress?.({ loaded: size, total: size, lengthComputable: true });
+            this.onprogress?.(
+               progressByUrl?.get(this.url) ?? {
+                  loaded: size,
+                  total: size,
+                  lengthComputable: true,
+               },
+            );
          }
          if (!this.aborted) this.onload?.();
       }
@@ -150,4 +161,24 @@ it('accepts a 100 MB download and rejects a download one byte larger', async () 
       resolveMapSource({ kind: 'url', url: overLimit }, signal, onProgress),
    ).rejects.toThrow('Map archive exceeds the 100 MB limit.');
    expect(onProgress).not.toHaveBeenCalled();
+});
+
+it('only uses a computable progress total to reject an unfinished download', async () => {
+   const url = 'https://archives.example.test/map.zip';
+   const requestUrl = `https://cors.bsmg.dev/${url}`;
+   const archive = new Uint8Array([1]).buffer;
+   const signal = new AbortController().signal;
+   const source = { kind: 'url', url } as const;
+   const onProgress = vi.fn();
+   const progress = { loaded: 1, total: 100_000_001, lengthComputable: false };
+   const responses = new Map([[requestUrl, archive]]);
+   mockDownloads(responses, new Map([[requestUrl, progress]]));
+
+   await expect(resolveMapSource(source, signal, onProgress)).resolves.toMatchObject({ archive });
+
+   mockDownloads(responses, new Map([[requestUrl, { ...progress, lengthComputable: true }]]));
+   await expect(resolveMapSource(source, signal, onProgress)).rejects.toThrow(
+      'Map archive exceeds the 100 MB limit.',
+   );
+   expect(onProgress).toHaveBeenCalledExactlyOnceWith({ loaded: 1, total: 100_000_001 });
 });

@@ -45,9 +45,38 @@ function offlineWorkerAssetsPlugin() {
    };
 }
 
+function appWorkerBoundaryPlugin() {
+   const sharedWorkerModules = new Set(['client.ts', 'packedLocations.ts', 'protocol.ts']);
+   return {
+      name: 'app-worker-boundary',
+      apply: 'build',
+      generateBundle(_options, bundle) {
+         for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== 'chunk') continue;
+            for (const id of chunk.moduleIds) {
+               const path = id.replaceAll('\\', '/');
+               if (path.includes('?')) continue;
+               const workerModule = path.match(/\/src\/worker\/(.+)$/)?.[1];
+               const checkModule = path.match(/\/src\/checks\/(.+)$/)?.[1];
+               const workerOnlyCheck =
+                  checkModule === 'analysisService.ts' ||
+                  checkModule === 'workerRegistry.ts' ||
+                  (checkModule?.includes('/') && !checkModule.endsWith('.definition.ts'));
+               if ((workerModule && !sharedWorkerModules.has(workerModule)) || workerOnlyCheck) {
+                  this.error(
+                     `Worker-only module ${path} reached the page chunk ${chunk.fileName}.`,
+                  );
+               }
+            }
+         }
+      },
+   };
+}
+
 export default defineConfig(({ command }) => ({
    test: { environment: 'node' },
    plugins: [
+      appWorkerBoundaryPlugin(),
       solid(),
       VitePWA({
          base,

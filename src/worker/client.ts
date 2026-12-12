@@ -297,8 +297,9 @@ function isAnalysisWorkerResponse(
    }
 }
 
-const defaultWorkerFactory: MapWorkerFactory = () =>
-   new Worker(new URL('./map.worker.ts', import.meta.url), { type: 'module' });
+function defaultWorkerFactory(): IWorkerLike {
+   return new Worker(new URL('./map.worker.ts', import.meta.url), { type: 'module' });
+}
 
 type MapWorkerCommand = {
    [Request in IMapWorkerRequest as Request['type']]: Omit<Request, 'requestId'>;

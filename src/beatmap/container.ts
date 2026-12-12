@@ -24,15 +24,20 @@ export interface IObjectContainerBase {
    readonly data: wrapper.IWrapBaseObject;
 }
 
-interface TypedObjectContainer<Type extends ObjectContainerType, Data extends wrapper.IWrapBaseObject>
-   extends IObjectContainerBase {
+interface TypedObjectContainer<
+   Type extends ObjectContainerType,
+   Data extends wrapper.IWrapBaseObject,
+> extends IObjectContainerBase {
    readonly type: Type;
    readonly data: Data;
 }
 
 export type IObjectContainerArc = TypedObjectContainer<ObjectContainerType.ARC, PreparedArc>;
 export type IObjectContainerBomb = TypedObjectContainer<ObjectContainerType.BOMB, PreparedBombNote>;
-export type IObjectContainerColor = TypedObjectContainer<ObjectContainerType.COLOR, PreparedColorNote>;
+export type IObjectContainerColor = TypedObjectContainer<
+   ObjectContainerType.COLOR,
+   PreparedColorNote
+>;
 export type IObjectContainerChain = TypedObjectContainer<ObjectContainerType.CHAIN, PreparedChain>;
 export type IObjectContainerLink = TypedObjectContainer<ObjectContainerType.LINK, IChainLink>;
 
