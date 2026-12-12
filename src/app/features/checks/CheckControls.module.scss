@@ -67,6 +67,7 @@
    min-height: 2.25rem;
    align-items: center;
    gap: 0.45rem;
+   margin-inline: -0.25rem;
    padding-inline: 0.25rem;
    @include form.switch;
 }
@@ -81,7 +82,8 @@
    text-align: right;
 
    label {
-      color: var(--shell-text-muted);
+      @include form.field-label;
+      font-weight: 500;
    }
 
    br {
@@ -101,7 +103,6 @@
       color: var(--shell-text-muted);
       border: 1px solid var(--shell-border-soft);
       background: var(--shell-surface);
-      clip-path: polygon(0.3rem 0, 100% 0, calc(100% - 0.3rem) 100%, 0 100%);
       cursor: pointer;
       font-family: var(--font-display);
       font-size: var(--type-control);
@@ -128,6 +129,7 @@
    input[type='number'],
    input[type='text'] {
       width: 4.25rem;
+      padding-inline: 0.4rem;
       text-align: center;
    }
 
@@ -187,10 +189,6 @@
    text-align: start;
 }
 
-.checks__control-fields input[aria-invalid='true'] {
-   border-color: var(--shell-danger);
-}
-
 .checks__control-list {
    display: grid;
    gap: 0.55rem;
@@ -210,9 +208,12 @@
       text-align: left;
    }
 
-   .checks__control-part,
-   .checks__control-part > div:not(.checks__tempo-pair) {
-      justify-content: flex-start;
+   .checks__control-fields .checks__toggle {
+      flex: 1;
+   }
+
+   .checks__control-fields :is(input[type='number'], input[type='text'], select, i) {
+      margin-inline-start: auto;
    }
 
    .checks__tempo-pair {
@@ -237,10 +238,7 @@
 
 @media (max-width: 760px) {
    .checks__toggle,
-   .checks__control-fields input[type='radio'] + label,
-   .checks__control-fields input[type='number'],
-   .checks__control-fields input[type='text'],
-   .checks__control-fields select.input-toggle {
+   .checks__control-fields input[type='radio'] + label {
       min-height: 2.75rem;
    }
 }

@@ -7,6 +7,7 @@ import type { IGameplayDiff, IGameplaySelection } from '../../../types/gameplayD
 import type { IBeatmapDto } from '../../../worker/protocol.ts';
 import type { useApp } from '../../context.tsx';
 import { CHARACTERISTIC_LABELS, DIFFICULTY_LABELS } from '../../labels.ts';
+import { loadErrorMessage } from '../../loadError.ts';
 import { mapParseOptions } from '../../settings.ts';
 import { selectedBeatmap } from '../../selection.ts';
 
@@ -86,7 +87,10 @@ function createComparisonUpload(app: ComparisonApp, source: () => ComparisonSour
       return {
          kind: session.kind,
          filename: filename(),
-         error: showingUpload && session.kind === 'error' ? session.error.message : undefined,
+         error:
+            showingUpload && session.kind === 'error'
+               ? loadErrorMessage(session.error, 'file')
+               : undefined,
          warnings:
             showingUpload && session.kind === 'ready' ? session.map.metadata.warnings : undefined,
          workerUnavailable: showingUpload && session.kind === 'ready' && !!session.workerError,

@@ -7,8 +7,7 @@
       min-height: 3.9rem;
       padding: 0.6rem clamp(1rem, 4vw, 3.5rem);
       background: color-mix(in srgb, var(--shell-surface) 92%, transparent);
-      border-bottom: 1px solid var(--shell-border-soft);
-      box-shadow: 0 0.8rem 2.5rem var(--shell-shadow);
+      border-bottom: 1px solid transparent;
    }
 }
 
@@ -51,9 +50,7 @@
       padding: 0.5rem;
       color: var(--shell-text-muted);
       border: 0;
-      border-radius: 0;
-      background: transparent;
-      clip-path: polygon(0.55rem 0, 100% 0, calc(100% - 0.55rem) 100%, 0 100%);
+      background: var(--shell-surface);
       font-family: var(--font-display);
       font-size: var(--type-card-title);
       font-style: italic;
@@ -81,17 +78,8 @@
       &[aria-selected='true'] {
          color: var(--shell-accent-text);
          background: var(--shell-surface-raised);
-         box-shadow: inset 0 -2px 0 var(--shell-accent);
+         box-shadow: inset 0 -0.18rem var(--shell-accent);
          filter: none;
-      }
-
-      &[aria-selected='true']:hover {
-         color: var(--shell-accent-text);
-         background: var(--shell-surface-hover);
-      }
-
-      &[aria-selected='true'] svg {
-         color: inherit;
       }
    }
 
@@ -105,7 +93,6 @@
       .nav-item svg {
          width: 1.4rem;
          height: 1.4rem;
-         transform: translateY(-0.0625rem);
       }
    }
 }
@@ -121,8 +108,8 @@
          min-height: 0;
          padding: 0.45rem 0.75rem max(0.45rem, env(safe-area-inset-bottom));
          border-top: 1px solid var(--shell-border);
+         background: var(--shell-bg);
          border-bottom: 0;
-         box-shadow: 0 -0.8rem 2.5rem var(--shell-shadow);
       }
    }
 
@@ -142,8 +129,7 @@
          min-height: 3.25rem;
          flex-direction: column;
          gap: 0.08rem;
-         padding: 0.25rem 0.2rem 0.4rem;
-         clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
+         padding: 0.25rem 0.2rem;
       }
 
       .nav-item svg {

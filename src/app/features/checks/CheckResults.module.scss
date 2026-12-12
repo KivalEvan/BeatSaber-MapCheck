@@ -138,7 +138,6 @@
          padding: 0.12rem 0.4rem;
          color: var(--shell-text);
          border: 1px solid var(--shell-border);
-         border-radius: 0;
          background: var(--shell-surface-hover);
          font-family: var(--font-display);
          font-size: var(--type-control);
@@ -146,7 +145,6 @@
          font-weight: 600;
          letter-spacing: 0.04em;
          text-transform: uppercase;
-         clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
       }
    }
 
@@ -179,7 +177,6 @@
       max-width: 100%;
       padding: 0.12em 0.4em;
       border: 1px solid var(--shell-border);
-      border-radius: 0.1rem;
       background: color-mix(in srgb, var(--shell-text) 5%, transparent);
       font-size: var(--type-support);
       font-weight: 500;
@@ -229,7 +226,6 @@
    max-width: min(28rem, calc(100% - 1rem));
    padding: 0.4rem 0.6rem;
    border: 1px solid var(--shell-border);
-   border-radius: 0.15rem;
    color: var(--shell-text);
    background: var(--shell-surface-raised);
    box-shadow: 0 0.3rem 0.75rem var(--shell-shadow);

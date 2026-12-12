@@ -153,6 +153,7 @@
 
    &__selector-option {
       display: inline-flex;
+      min-width: 6rem;
       min-height: 2rem;
       align-items: center;
       gap: 0.2rem;
@@ -189,7 +190,6 @@
    &__selector-option--red,
    &__selector-option--blue {
       --switch-accent: var(--note-signal);
-      --switch-glow: color-mix(in srgb, var(--note-signal) 28%, transparent);
    }
 
    :is(&__note-row--red, &__note-row--blue) > :is(&__table-header, &__table-element) {
@@ -374,6 +374,7 @@
       }
 
       &__selector-option {
+         min-width: 6.5rem;
          min-height: 2.75rem;
          justify-content: space-between;
          gap: 0.4rem;

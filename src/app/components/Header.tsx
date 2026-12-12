@@ -1,16 +1,12 @@
 import { round } from 'bsmap/utils/math';
-import type {
-   ILoadedMapMetadata,
-   ILoadSessionError,
-   LoadSession,
-   MapSource,
-} from '../../core/load/contracts.ts';
+import type { ILoadedMapMetadata, LoadSession, MapSource } from '../../core/load/contracts.ts';
 import { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
 import { createMemo, createSignal, Show } from 'solid-js';
 import { isBeatSaverHash } from '../../core/load/beatsaver.ts';
 import buttonsStyles from './Buttons.module.scss';
 import headerStyles from './Header.module.scss';
 import { useApp } from '../context.tsx';
+import { loadErrorMessage } from '../loadError.ts';
 import { Icon } from './Icon.tsx';
 
 function TrackFact(props: { readonly value: string | number | undefined; readonly label: string }) {
@@ -40,27 +36,14 @@ function parseMapInput(text: string): MapSource | undefined {
    return { kind: 'url', url: input };
 }
 
-function loadErrorMessage(error: ILoadSessionError['error'], fileSource: boolean): string {
-   const { message } = error;
-   const sentence = /[.!?]$/.test(message) ? message : `${message}.`;
-   if (error.code === BEATMAP_SCHEMA_ERROR) return sentence;
-   if (/^invalid url$/i.test(message))
-      return 'Invalid URL. Enter a BeatSaver URL, map ID, hash, or !bsr command.';
-   if (/unsupported file format/i.test(message))
-      return 'Unsupported file format. Choose a ZIP or BSL file.';
-   const retry = fileSource
-      ? 'Choose another ZIP or BSL file.'
-      : 'Check the map source and try again.';
-   return `${sentence} ${retry}`;
-}
-
 function describeLoadError(session: LoadSession) {
    if (session.kind !== 'error') return null;
-   const fileSource = session.sourceKind === 'file' || session.sourceKind === 'arrayBuffer';
+   const target =
+      session.sourceKind === 'file' || session.sourceKind === 'arrayBuffer' ? 'file' : 'map';
    return {
-      id: fileSource ? 'input__file-error' : 'input__map-error',
-      target: fileSource ? 'file' : 'map',
-      message: loadErrorMessage(session.error, fileSource),
+      id: `input__${target}-error`,
+      target,
+      message: loadErrorMessage(session.error, target),
       schemaError: session.error.code === BEATMAP_SCHEMA_ERROR,
    } as const;
 }
@@ -89,6 +72,7 @@ function MapSourceForm(props: {
 }) {
    const app = useApp();
    const [mapInput, setMapInput] = createSignal('');
+   const [draggingFile, setDraggingFile] = createSignal(false);
    const loading = () => app.session().kind === 'loading';
    const loadError = createMemo(() => describeLoadError(app.session()));
    const errorId = (target: 'file' | 'map') => {
@@ -128,11 +112,13 @@ function MapSourceForm(props: {
                </p>
                <div class={headerStyles.intro__fields}>
                   <label for="input__intro-map">
-                     Map URL, ID, hash, or !bsr
+                     <span class={headerStyles.intro__label}>
+                        Beatmap <span>URL, ID, hash, or !bsr</span>
+                     </span>
                      <input
                         id="input__intro-map"
                         type="text"
-                        placeholder="https://beatsaver.com/maps/53137 or !bsr 53137"
+                        placeholder="e.g. !bsr 53137"
                         value={mapInput()}
                         aria-invalid={errorId('map') ? 'true' : undefined}
                         aria-describedby={errorId('map')}
@@ -149,6 +135,7 @@ function MapSourceForm(props: {
                      type="submit"
                      aria-disabled={loading() || undefined}
                   >
+                     <Icon name="download" />
                      Fetch map
                   </button>
                </div>
@@ -173,16 +160,22 @@ function MapSourceForm(props: {
                <label
                   class={headerStyles['input__file-zone']}
                   for="input__file"
+                  data-dragging={draggingFile() && !loading() ? '' : undefined}
+                  onDragEnter={(event) =>
+                     setDraggingFile(event.dataTransfer?.types.includes('Files') ?? false)
+                  }
                   onDragOver={(event) => event.preventDefault()}
+                  onDragLeave={() => setDraggingFile(false)}
                   onDrop={(event) => {
                      event.preventDefault();
+                     setDraggingFile(false);
                      loadFile(event.dataTransfer?.files[0]);
                   }}
                >
                   <span class={headerStyles['input__file-zone-span']}>
                      <Icon name="upload" />
                      <strong>Choose ZIP or BSL</strong>
-                     <small>or drop a beatmap file here</small>
+                     <small>or drop a beatmap here</small>
                   </span>
                </label>
             </div>
@@ -329,9 +322,6 @@ export function Header() {
       >
          <h1 class="visually-hidden">Beat Saber Map Check</h1>
          <Show when={showMetadata()}>
-            <div class={headerStyles['map-header__mobile-cover']} aria-hidden="true">
-               <img src={media()?.coverUrl ?? imagePath('unknown.jpg')} alt="" />
-            </div>
             <div class={headerStyles.cover}>
                <img
                   src={media()?.coverUrl ?? imagePath('unknown.jpg')}

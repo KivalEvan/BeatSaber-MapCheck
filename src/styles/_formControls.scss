@@ -1,33 +1,83 @@
-@mixin control {
-   min-height: 2.25rem;
-   padding: 0.2rem 0.4rem;
+@mixin field-label {
    color: var(--shell-text);
-   border: 1px solid var(--shell-border);
-   border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
-   border-radius: 0;
-   background-color: var(--shell-control-surface);
-   clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
+   font-size: var(--type-support);
+   font-weight: 600;
+   line-height: 1.4;
+}
+
+@mixin field-surface {
+   --field-line: color-mix(in srgb, var(--shell-border), var(--shell-text-muted) 50%);
+
+   border: 0;
+   background-color: var(--shell-surface-raised);
+   box-shadow: inset 0 -1px var(--field-line);
+
+   &:where(:hover:not(:disabled)) {
+      --field-line: var(--shell-text-muted);
+   }
+
+   @media (forced-colors: active) {
+      border: 1px solid ButtonText;
+   }
+}
+
+@mixin field-focus {
+   --field-line: var(--shell-accent);
+
+   outline: 2px solid transparent;
+   outline-offset: 1px;
+   box-shadow: inset 0 -3px var(--field-line);
+
+   @media (forced-colors: active) {
+      outline-color: Highlight;
+   }
+}
+
+@mixin control {
+   @include field-surface;
+   min-width: 0;
+   min-height: 2.25rem;
+   padding: 0.2rem 0.6rem;
+   color: var(--shell-text);
+   caret-color: var(--shell-accent-text);
    font-family: var(--font-sans-serif);
    font-size: var(--type-control);
    font-weight: 500;
+   font-variant-numeric: tabular-nums;
    line-height: 1.25;
-   transition:
-      background-color 0.12s ease,
-      border-color 0.12s ease,
-      box-shadow 0.12s ease;
 
-   &:hover:not(:disabled),
-   &:focus-visible {
-      background-color: var(--shell-surface-hover);
-      border-color: var(--shell-accent);
-      box-shadow:
-         inset 0 -2px var(--shell-accent),
-         0 0 0.65rem var(--shell-accent-soft);
+   &:focus {
+      @include field-focus;
+   }
+
+   &[aria-invalid='true'] {
+      --field-line: var(--shell-danger);
    }
 
    &:disabled {
       cursor: default;
       opacity: 0.5;
+   }
+
+   @media (max-width: 760px) {
+      min-height: 2.75rem;
+   }
+}
+
+// The native picker remains focusable. Its adjacent label draws the visible field.
+@mixin file-control {
+   & + label {
+      @include field-surface;
+      cursor: pointer;
+   }
+
+   &:focus + label,
+   & + label[data-dragging] {
+      @include field-focus;
+   }
+
+   &[aria-invalid='true'] + label:not([data-dragging]) {
+      --field-line: var(--shell-danger);
    }
 }
 
@@ -42,9 +92,14 @@
    text-align: left;
    appearance: none;
 
-   &:hover:not(:disabled),
-   &:focus-visible {
+   &:where(:hover:not(:disabled), :focus) {
       background-image: var(--shell-select-chevron-hover);
+   }
+
+   @media (forced-colors: active) {
+      appearance: auto;
+      background-image: none;
+      padding-right: 0.4rem;
    }
 
    option {
@@ -65,20 +120,22 @@
    outline-offset: -2px;
 }
 
-// The label owns the hit area and focus ring. The angled indicator fits inside it.
+// The label owns the hit area. The mark and thumb each occupy half the track.
 @mixin switch($compact: false) {
    $width: 4.25rem;
    $height: 1.75rem;
-   $thumb-width: 1.65rem;
-   $thumb-inset: 0.2rem;
-   $symbol-size: var(--type-card-title);
+   $thumb-padding: 0.125rem 0.1875rem;
+   $mark-width: 0.5625rem;
+   $mark-height: 0.75rem;
+   $stem-width: 0.1875rem;
 
    @if $compact {
-      $width: 2.1rem;
-      $height: 1.3rem;
-      $thumb-width: 0.78rem;
-      $thumb-inset: 0.16rem;
-      $symbol-size: var(--type-label);
+      $width: 2.125rem;
+      $height: 1.25rem;
+      $thumb-padding: 0.125rem;
+      $mark-width: 0.5rem;
+      $mark-height: 0.625rem;
+      $stem-width: 0.125rem;
    }
 
    position: relative;
@@ -89,45 +146,39 @@
    }
 
    > input[type='checkbox'] + i {
-      position: relative;
-      display: inline-block;
+      display: inline-grid;
+      grid-template-columns: repeat(2, 1fr);
       width: $width;
       height: $height;
       flex: 0 0 auto;
       border: 1px solid var(--shell-border);
-      border-bottom-color: color-mix(in srgb, var(--shell-accent) 45%, var(--shell-border));
-      border-radius: 0.12rem;
-      background: var(--shell-control-surface);
-      clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
+      background: var(--shell-surface-raised);
 
       &::before {
-         position: absolute;
-         inset: 0 0 0 $thumb-width;
-         display: grid;
-         place-items: center;
-         color: var(--shell-text-muted);
-         content: 'O';
-         font-family: var(--font-display);
-         font-size: $symbol-size;
-         font-style: italic;
-         font-weight: 700;
-         line-height: 1;
-         transform: skew(-8deg);
+         grid-area: 1 / 2;
+         place-self: center;
+         box-sizing: border-box;
+         width: $mark-width;
+         height: $mark-height;
+         border: 0.125rem solid var(--shell-text-muted);
+         content: '';
       }
 
       &::after {
-         position: absolute;
-         inset: 0.12rem auto 0.12rem $thumb-inset;
-         width: $thumb-width;
-         border-radius: 0.2rem;
-         background: var(--shell-border);
-         clip-path: polygon(0.22rem 0, 100% 0, calc(100% - 0.22rem) 100%, 0 100%);
-         box-shadow: 0 0.12rem 0.3rem var(--shell-shadow);
+         grid-area: 1 / 1;
+         padding: $thumb-padding;
+         background-color: var(--shell-border);
+         background-clip: content-box;
          content: '';
-         transition:
-            background 0.125s ease,
-            box-shadow 0.125s ease,
-            transform 0.125s ease;
+
+         @media (prefers-reduced-motion: no-preference) {
+            transition: transform 0.125s ease;
+         }
+
+         @media (forced-colors: active) {
+            forced-color-adjust: none;
+            background-color: ButtonText;
+         }
       }
    }
 
@@ -135,18 +186,19 @@
       border-color: var(--switch-accent, var(--shell-accent));
 
       &::before {
-         right: $thumb-width;
-         left: 0;
-         color: var(--shell-text);
-         content: 'I';
+         grid-column: 1;
+         width: 0;
+         border: 0;
+         border-left: $stem-width solid var(--shell-text);
       }
 
       &::after {
-         background: var(--switch-accent, var(--shell-accent));
-         box-shadow:
-            0 0 0.55rem var(--switch-glow, var(--shell-accent-soft)),
-            0 0.12rem 0.3rem var(--shell-shadow);
-         transform: translateX($width - $thumb-width - 2 * $thumb-inset);
+         background-color: var(--switch-accent, var(--shell-accent));
+         transform: translateX(100%);
+
+         @media (forced-colors: active) {
+            background-color: Highlight;
+         }
       }
    }
 

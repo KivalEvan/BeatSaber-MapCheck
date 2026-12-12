@@ -111,7 +111,6 @@ footer:where(.footer) {
          border: 1px solid var(--shell-border-soft);
          border-bottom-color: var(--shell-border);
          background: var(--shell-surface-raised);
-         clip-path: polygon(0.28rem 0, 100% 0, calc(100% - 0.28rem) 100%, 0 100%);
          font-family: var(--font-display);
          font-size: var(--type-control);
          font-style: italic;

@@ -35,9 +35,8 @@
       justify-content: center;
       min-height: 2.25rem;
    }
-   &__upload-control:focus-within {
-      outline: 2px solid var(--shell-focus);
-      outline-offset: 2px;
+   &__upload-control input {
+      @include controls.file-control;
    }
    &__filename {
       flex: 1 1 8rem;
@@ -80,12 +79,12 @@
       margin: 0;
    }
    &__field {
+      @include controls.field-label;
       display: flex;
       min-width: 0;
       flex-direction: column;
       gap: 0.4rem;
       margin: 0.9rem 0;
-      font-size: var(--type-support);
    }
    select {
       @include controls.control;
@@ -295,7 +294,6 @@
       &__filters &__field {
          flex: 1 1 8rem;
       }
-      select,
       &__toolbar .compare__toolbar-action {
          min-height: 2.75rem;
       }

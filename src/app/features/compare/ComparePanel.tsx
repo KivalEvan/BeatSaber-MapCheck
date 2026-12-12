@@ -113,6 +113,7 @@ export function ComparePanel() {
                         aria-label="Comparison map ZIP or BSL"
                         aria-describedby={model.upload().filename ? 'compare-filename' : undefined}
                         aria-invalid={model.upload().error ? 'true' : undefined}
+                        aria-errormessage={model.upload().error ? 'compare-file-error' : undefined}
                         onChange={(event) => {
                            void model.loadUpload(event.currentTarget.files?.[0]);
                            event.currentTarget.value = '';
@@ -149,8 +150,8 @@ export function ComparePanel() {
                </Show>
             </div>
             <Show when={model.upload().error}>
-               <p class={errorClass} role="alert">
-                  {model.upload().error} Choose another file.
+               <p id="compare-file-error" class={errorClass} role="alert">
+                  {model.upload().error}
                </p>
             </Show>
             <LoadWarnings warnings={model.upload().warnings} />

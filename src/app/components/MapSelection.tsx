@@ -34,7 +34,7 @@ function SelectionOption(props: ISelectionOptionProps) {
             onChange={props.onChange}
          />
          <label
-            class={`${tabsStyles.tabs__label} ${mapSelectionStyles.selection__label} unselectable ${filename() ? mapSelectionStyles['selection__label--with-icon'] : ''}`}
+            class={`${tabsStyles.tabs__label} ${mapSelectionStyles.selection__label} unselectable`}
             for={props.id}
          >
             <Show when={filename()}>
@@ -78,7 +78,8 @@ function SelectionGroup<T>(props: {
                each={props.options}
                fallback={
                   <div class={mapSelectionStyles.selection__content}>
-                     <span>Not loaded</span>
+                     <span aria-hidden="true">{props.legend}</span>
+                     <span class="visually-hidden">Not loaded</span>
                   </div>
                }
             >

@@ -5,6 +5,7 @@ import iconStyles from './Icon.module.scss';
 export type IconName =
    | 'check-circle'
    | 'compare'
+   | 'download'
    | 'fact-check'
    | 'hourglass'
    | 'info'
@@ -19,6 +20,8 @@ export type IconName =
 const ICON_PATHS: Readonly<Record<IconName, string>> = {
    // Paired arrows drawn on the same 24px grid as the Material Symbols icons.
    compare: 'M3 6h13V3l5 4-5 4V8H3zm18 12H8v3l-5-4 5-4v3h13z',
+   download:
+      'M11 3h2v10l3.5-3.5L18 11l-6 6-6-6 1.5-1.5L11 13zM4 16h2v3h12v-3h2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
    'check-circle':
       'm10.6 13.8l-2.15-2.15q-.275-.275-.7-.275t-.7.275t-.275.7t.275.7L9.9 15.9q.3.3.7.3t.7-.3l5.65-5.65q.275-.275.275-.7t-.275-.7t-.7-.275t-.7.275zM12 22q-2.075 0-3.9-.788t-3.175-2.137T2.788 15.9T2 12t.788-3.9t2.137-3.175T8.1 2.788T12 2t3.9.788t3.175 2.137T21.213 8.1T22 12t-.788 3.9t-2.137 3.175t-3.175 2.138T12 22',
    'fact-check':

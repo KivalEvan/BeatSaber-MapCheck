@@ -20,14 +20,10 @@
       border-bottom: 1px solid var(--shell-border-soft);
    }
 
-   &__check > span,
+   &__check,
    &__field > label {
+      @include form.field-label;
       min-width: 0;
-      font-family: var(--font-sans-serif);
-      font-size: var(--type-label);
-      font-style: normal;
-      font-weight: 700;
-      letter-spacing: 0;
    }
 
    &__check,
@@ -57,7 +53,6 @@
          padding: 0.45rem 0.75rem;
          border: 1px solid var(--shell-border-soft);
          background: var(--shell-surface);
-         clip-path: polygon(0.35rem 0, 100% 0, calc(100% - 0.35rem) 100%, 0 100%);
          transition:
             color 0.125s ease,
             border-color 0.125s ease,
@@ -85,18 +80,12 @@
 
    &__field {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) 10.25rem;
 
-      > label {
-         color: var(--shell-text);
-      }
-
-      > input:not([type='checkbox']):not([type='radio']),
+      > input,
       > select {
-         width: auto;
-         min-width: 7.5rem;
-         text-align: center;
          @include form.control;
+         width: 100%;
       }
 
       > select {
@@ -104,9 +93,8 @@
       }
 
       > input[type='number'] {
-         width: 5rem;
-         min-width: 5rem;
          @include form.number-without-steppers;
+         text-align: center;
       }
 
       &:last-child {
@@ -115,11 +103,19 @@
    }
 
    &__field--check {
-      display: block;
       min-height: 0;
 
       .settings__check {
-         min-height: 3.8rem;
+         grid-column: 1 / -1;
+
+         @media (min-width: 481px) {
+            display: grid;
+            grid-template-columns: inherit;
+
+            > i {
+               justify-self: center;
+            }
+         }
       }
    }
 
@@ -176,11 +172,6 @@
       &__offline-option {
          align-items: stretch;
       }
-
-      &__field > input:not([type='checkbox']):not([type='radio']),
-      &__field > select {
-         min-height: 2.75rem;
-      }
    }
 
    @media (max-width: 480px) {
@@ -189,11 +180,6 @@
          grid-template-columns: minmax(0, 1fr);
          gap: 0.35rem;
          padding: 0.8rem 0;
-
-         > input:not([type='checkbox']):not([type='radio']),
-         > select {
-            width: 100%;
-         }
       }
 
       &__field--check {

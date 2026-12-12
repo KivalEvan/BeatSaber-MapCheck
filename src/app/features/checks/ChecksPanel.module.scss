@@ -14,6 +14,7 @@
    &__settings-toggle {
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 0.4rem;
       color: var(--shell-text-muted);
       white-space: nowrap;
@@ -58,10 +59,7 @@
    &__preset-field > span,
    &__search-field > span,
    &__sort-field > span {
-      color: var(--shell-text-muted);
-      font-size: var(--type-support);
-      font-weight: 600;
-      line-height: 1.25;
+      @include form.field-label;
    }
 
    &__action-error {
@@ -84,7 +82,6 @@
    &__settings,
    &__results {
       border: 1px solid var(--shell-border);
-      border-radius: 0.2rem;
       background: var(--shell-surface);
    }
 
@@ -136,10 +133,10 @@
       width: 100%;
       min-width: 0;
       min-height: 2.65rem;
-      padding: 0.65rem 0.2rem 0.75rem;
+      padding: 0.65rem 0.2rem;
       color: var(--shell-text-muted);
       border: 0;
-      border-bottom: 2px solid transparent;
+      border-block: 2px solid transparent;
       background: transparent;
       font-family: var(--font-display);
       font-size: var(--type-label);
@@ -235,7 +232,6 @@
       min-width: 0;
       overflow: hidden;
       border: 1px solid var(--shell-border);
-      border-radius: 0.2rem;
       background: var(--shell-surface-raised);
    }
 
@@ -328,12 +324,6 @@
       &__layout,
       &__layout--settings-hidden {
          grid-template-columns: minmax(0, 1fr);
-      }
-
-      &__search-field input,
-      &__sort-field select,
-      &__preset {
-         min-height: 2.75rem;
       }
 
       &__category-tabs .checks__category-tab {
