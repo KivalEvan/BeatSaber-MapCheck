@@ -1,4 +1,3 @@
-import { strFromU8 } from 'fflate';
 import { Inflate, Z_BUF_ERROR, type ZStream } from 'pako';
 import {
    readArchiveDirectory,
@@ -49,6 +48,7 @@ const UNZIP_INPUT_CHUNK_SIZE = 64 * 1024;
 const UNZIP_OUTPUT_CHUNK_SIZE = 64 * 1024;
 const AUDIO_BUFFER_MIN_SIZE = 512 * 1024;
 const AUDIO_BUFFER_MAX_EXPANSION = 9 / 8;
+const utf8 = new TextDecoder();
 
 let crcSlices: Uint32Array | undefined;
 
@@ -165,14 +165,11 @@ export function isInfoFile(path: string): boolean {
    return segments.length <= 2 && INFO_FILE_NAMES.some((filename) => filename === segments.at(-1));
 }
 
-/** Loads an archive with optional CRC and JSON structure checks, disabled by default. */
-export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): IMapArchive {
-   const safetyChecks = options.safetyChecks ?? false;
-   assertArchiveSize(data.byteLength);
-   const source = new Uint8Array(data);
-   const directory = readArchiveDirectory(source);
+function indexArchiveEntries(
+   source: Uint8Array,
+   directory: ReturnType<typeof readArchiveDirectory>,
+) {
    const metadata = new Map<string, (typeof directory.entries)[number]>();
-   let ranges: ReadonlyMap<string, IArchiveEntryRange> | undefined;
    let declaredCompressedSize = 0;
    let declaredExpandedSize = 0;
 
@@ -204,9 +201,7 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
       declaredExpandedSize = addExpandedSize(declaredExpandedSize, entry.originalSize);
       if (
          entry.originalSize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio ||
-         (declaredCompressedSize === 0
-            ? declaredExpandedSize > 0
-            : declaredExpandedSize > declaredCompressedSize * ARCHIVE_LIMITS.expansionRatio)
+         declaredExpandedSize > declaredCompressedSize * ARCHIVE_LIMITS.expansionRatio
       ) {
          throw new Error('Archive exceeds the 50x expansion-ratio limit.');
       }
@@ -214,15 +209,134 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
       metadata.set(entry.name, entry);
    }
 
+   return metadata;
+}
+
+const enum ZipCompression {
+   Stored = 0,
+   Deflate = 8,
+}
+
+function readEntryChunks(
+   source: Uint8Array,
+   entry: IArchiveEntryRange,
+   onChunk: (data: Uint8Array) => void,
+): void {
+   if (
+      entry.compression !== ZipCompression.Stored &&
+      entry.compression !== ZipCompression.Deflate
+   ) {
+      throw new Error(`Unknown archive compression type ${entry.compression}.`);
+   }
+   let stream: ZStream | undefined;
+   const inflate =
+      entry.compression === ZipCompression.Deflate
+         ? new Inflate({ raw: true, chunkSize: UNZIP_OUTPUT_CHUNK_SIZE })
+         : undefined;
+   if (inflate) {
+      inflate.onData = onChunk;
+      inflate.onStart = (state) => {
+         stream = state;
+      };
+   }
+   // Declared budgets already cover a stored entry whose byte counts agree.
+   // Keep bounded accounting for mismatched lengths and inflated output.
+   const inputSize =
+      !inflate && entry.compressedSize === entry.originalSize
+         ? entry.originalSize
+         : UNZIP_INPUT_CHUNK_SIZE;
+   let offset = entry.dataStart;
+   do {
+      const end = Math.min(offset + inputSize, entry.dataEnd);
+      const final = end === entry.dataEnd;
+      const chunk = source.subarray(offset, end);
+      if (inflate) {
+         if (!inflate.push(chunk, final)) {
+            throw new Error(
+               inflate.err === Z_BUF_ERROR
+                  ? 'unexpected EOF'
+                  : inflate.msg || 'Archive extraction failed.',
+            );
+         }
+         assertInflateBoundary(inflate, stream!.avail_in, final);
+      } else {
+         onChunk(chunk);
+      }
+      offset = end;
+   } while (offset < entry.dataEnd);
+}
+
+interface IExtractionTotals {
+   expanded: number;
+   json: number;
+}
+
+function extractEntry(
+   source: Uint8Array,
+   entry: IArchiveEntryRange,
+   kind: ArchiveResourceKind,
+   totals: IExtractionTotals,
+   safetyChecks: boolean,
+): IExtractedArchiveEntry {
+   // Large audio normally expands little. Its prechecked length is close to the
+   // actual compressed bytes, so avoid retaining another full set of output blocks.
+   const audioBuffer =
+      kind === 'audio' &&
+      entry.compression === ZipCompression.Deflate &&
+      entry.originalSize >= AUDIO_BUFFER_MIN_SIZE &&
+      entry.originalSize <= entry.compressedSize * AUDIO_BUFFER_MAX_EXPANSION
+         ? new Uint8Array(entry.originalSize)
+         : undefined;
+   const chunks: Uint8Array[] = [];
+   let entrySize = 0;
+   let crc = -1;
+   readEntryChunks(source, entry, (chunk) => {
+      entrySize = addExpandedSize(entrySize, chunk.byteLength);
+      assertResourceSize(kind, entrySize);
+      totals.expanded = addExpandedSize(totals.expanded, chunk.byteLength);
+      if (kind === 'json') {
+         totals.json = addJsonSize(totals.json, chunk.byteLength);
+      }
+      if (entrySize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio) {
+         throw new Error('Archive entry exceeds the 50x expansion-ratio limit.');
+      }
+      if (totals.expanded > source.byteLength * ARCHIVE_LIMITS.expansionRatio) {
+         throw new Error('Archive exceeds the 50x expansion-ratio limit.');
+      }
+      if (safetyChecks) crc = updateCrc(crc, chunk);
+      if (!audioBuffer) chunks.push(chunk);
+      else if (entrySize <= audioBuffer.length) {
+         audioBuffer.set(chunk, entrySize - chunk.byteLength);
+      }
+   });
+   if (entrySize !== entry.originalSize || (safetyChecks && (crc ^ -1) >>> 0 !== entry.crc)) {
+      throw new Error('Archive contains invalid file metadata.');
+   }
+   const output = audioBuffer ?? new Uint8Array(entrySize);
+   let outputOffset = 0;
+   for (const current of chunks) {
+      output.set(current, outputOffset);
+      outputOffset += current.byteLength;
+   }
+   return { data: output, kind };
+}
+
+/** Loads an archive with optional CRC and JSON structure checks, disabled by default. */
+export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): IMapArchive {
+   const safetyChecks = options.safetyChecks ?? false;
+   assertArchiveSize(data.byteLength);
+   const source = new Uint8Array(data);
+   const directory = readArchiveDirectory(source);
+   const metadata = indexArchiveEntries(source, directory);
+   let ranges: ReadonlyMap<string, IArchiveEntryRange> | undefined;
    const paths = [...metadata.keys()];
    const entries = new Map<string, IExtractedArchiveEntry>();
-   let extractedSize = 0;
-   let extractedJsonSize = 0;
+   let totals: IExtractionTotals = { expanded: 0, json: 0 };
    let scannedJsonValueCount = 0;
 
    const assertSelectedMetadata = (requested: ReadonlyMap<string, ArchiveResourceKind>): void => {
-      let selectedSize = extractedSize;
-      let selectedJsonSize = extractedJsonSize;
+      let selectedSize = totals.expanded;
+      let selectedJsonSize = totals.json;
       for (const [path, kind] of requested) {
          const entry = metadata.get(path);
          if (!entry || entries.has(path)) continue;
@@ -251,94 +365,12 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
       ranges ??= validateArchiveLayout(source, directory, isSafePath);
 
       const staged = new Map<string, IExtractedArchiveEntry>();
-      let actualSize = extractedSize;
-      let actualJsonSize = extractedJsonSize;
+      // Publish the new entries and their budget together only after the entire batch succeeds.
+      const nextTotals = { ...totals };
       try {
          for (const [path, kind] of requested) {
             const entry = ranges.get(path)!;
-            // Large audio normally expands little. Its prechecked length is close to the
-            // actual compressed bytes, so avoid retaining another full set of output blocks.
-            const audioBuffer =
-               kind === 'audio' &&
-               entry.compression === 8 &&
-               entry.originalSize >= AUDIO_BUFFER_MIN_SIZE &&
-               entry.originalSize <= entry.compressedSize * AUDIO_BUFFER_MAX_EXPANSION
-                  ? new Uint8Array(entry.originalSize)
-                  : undefined;
-            const chunks: Uint8Array[] = [];
-            let entrySize = 0;
-            let crc = -1;
-            const ondata = (chunk: Uint8Array): void => {
-               entrySize = addExpandedSize(entrySize, chunk.byteLength);
-               assertResourceSize(kind, entrySize);
-               actualSize = addExpandedSize(actualSize, chunk.byteLength);
-               if (kind === 'json') {
-                  actualJsonSize = addJsonSize(actualJsonSize, chunk.byteLength);
-               }
-               if (entrySize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio) {
-                  throw new Error('Archive entry exceeds the 50x expansion-ratio limit.');
-               }
-               if (actualSize > source.byteLength * ARCHIVE_LIMITS.expansionRatio) {
-                  throw new Error('Archive exceeds the 50x expansion-ratio limit.');
-               }
-               if (safetyChecks) crc = updateCrc(crc, chunk);
-               if (!audioBuffer) chunks.push(chunk);
-               else if (entrySize <= audioBuffer.length) {
-                  audioBuffer.set(chunk, entrySize - chunk.byteLength);
-               }
-            };
-            if (entry.compression !== 0 && entry.compression !== 8) {
-               throw new Error(`Unknown archive compression type ${entry.compression}.`);
-            }
-            let stream: ZStream | undefined;
-            const inflate =
-               entry.compression === 8
-                  ? new Inflate({ raw: true, chunkSize: UNZIP_OUTPUT_CHUNK_SIZE })
-                  : undefined;
-            if (inflate) {
-               inflate.onData = ondata;
-               inflate.onStart = (state) => {
-                  stream = state;
-               };
-            }
-            // Declared budgets already cover a stored entry whose byte counts agree.
-            // Keep bounded accounting for mismatched lengths and inflated output.
-            const inputSize =
-               !inflate && entry.compressedSize === entry.originalSize
-                  ? entry.originalSize
-                  : UNZIP_INPUT_CHUNK_SIZE;
-            let offset = entry.dataStart;
-            do {
-               const end = Math.min(offset + inputSize, entry.dataEnd);
-               const final = end === entry.dataEnd;
-               const chunk = source.subarray(offset, end);
-               if (inflate) {
-                  if (!inflate.push(chunk, final)) {
-                     throw new Error(
-                        inflate.err === Z_BUF_ERROR
-                           ? 'unexpected EOF'
-                           : inflate.msg || 'Archive extraction failed.',
-                     );
-                  }
-                  assertInflateBoundary(inflate, stream!.avail_in, final);
-               } else {
-                  ondata(chunk);
-               }
-               offset = end;
-            } while (offset < entry.dataEnd);
-            if (
-               entrySize !== entry.originalSize ||
-               (safetyChecks && (crc ^ -1) >>> 0 !== entry.crc)
-            ) {
-               throw new Error('Archive contains invalid file metadata.');
-            }
-            const output = audioBuffer ?? new Uint8Array(entrySize);
-            let outputOffset = 0;
-            for (const current of chunks) {
-               output.set(current, outputOffset);
-               outputOffset += current.byteLength;
-            }
-            staged.set(path, { data: output, kind });
+            staged.set(path, extractEntry(source, entry, kind, nextTotals, safetyChecks));
          }
       } catch (streamError) {
          throw toError(streamError, 'Archive extraction failed.');
@@ -346,9 +378,24 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
       for (const [path, entry] of staged) {
          entries.set(path, entry);
       }
-      extractedSize = actualSize;
-      extractedJsonSize = actualJsonSize;
+      totals = nextTotals;
    };
+
+   function entryText(entry: IExtractedArchiveEntry): string {
+      const text = entry.text ?? utf8.decode(entry.data);
+      if (safetyChecks && entry.kind === 'json' && !entry.jsonScanned) {
+         const structure = scanJsonStructure(text, {
+            fileValueLimit: ARCHIVE_LIMITS.jsonValuesFile,
+            totalValueLimit: ARCHIVE_LIMITS.jsonValuesTotal,
+            previousValueCount: scannedJsonValueCount,
+            nestingLimit: ARCHIVE_LIMITS.jsonNesting,
+         });
+         scannedJsonValueCount += structure.valueCount;
+         entry.jsonScanned = true;
+      }
+      entry.text ??= text;
+      return text;
+   }
 
    extract(paths.filter(isInfoFile).map((path) => ({ path, kind: 'json' })));
    return {
@@ -361,21 +408,7 @@ export function loadArchive(data: ArrayBuffer, options: IArchiveOptions = {}): I
          const entry = entries.get(path);
          if (!entry) return undefined;
          return {
-            text: () => {
-               const text = entry.text ?? strFromU8(entry.data);
-               if (safetyChecks && entry.kind === 'json' && !entry.jsonScanned) {
-                  const structure = scanJsonStructure(text, {
-                     fileValueLimit: ARCHIVE_LIMITS.jsonValuesFile,
-                     totalValueLimit: ARCHIVE_LIMITS.jsonValuesTotal,
-                     previousValueCount: scannedJsonValueCount,
-                     nestingLimit: ARCHIVE_LIMITS.jsonNesting,
-                  });
-                  scannedJsonValueCount += structure.valueCount;
-                  entry.jsonScanned = true;
-               }
-               entry.text ??= text;
-               return text;
-            },
+            text: () => entryText(entry),
             arrayBuffer: () => toArrayBuffer(entry.data),
          };
       },

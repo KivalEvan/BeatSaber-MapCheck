@@ -6,6 +6,7 @@ import { getErrorMessage } from '../../../utils.ts';
 import type {
    ICheckDefinition,
    INumberControlSpec,
+   ITempoInputControlSpec,
    ControlSpec,
    IJsonObject,
    JsonValue,
@@ -13,7 +14,6 @@ import type {
 import { useApp } from '../../context.tsx';
 import { selectedBeatmapInSession } from '../../selection.ts';
 import checkControlsStyles from './CheckControls.module.scss';
-import inputStyles from '../../components/Input.module.scss';
 
 export function controlPartClass(type: ControlSpec['type']): string {
    return `${checkControlsStyles['checks__control-part']} ${checkControlsStyles[`checks__control-part--${type}`] ?? ''}`;
@@ -23,17 +23,47 @@ export function checkControlId(checkId: string, type: ControlSpec['type'], key: 
    return `checks__control-${checkId}-${type}-${key}`;
 }
 
-export function CheckControl({
-   definition,
-   control,
-}: {
-   definition: ICheckDefinition<IJsonObject>;
-   control: ControlSpec;
-}) {
+function parseNumberField(text: string, control: INumberControlSpec): number | undefined {
+   const parsed = control.integer ? Number.parseInt(text, 10) : Number.parseFloat(text);
+   if (!Number.isFinite(parsed)) return;
+   const normalized = control.absolute ? Math.abs(parsed) : parsed;
+   const rounded =
+      control.decimals === undefined ? normalized : round(normalized, control.decimals);
+   return control.clampMin && control.min !== undefined ? Math.max(rounded, control.min) : rounded;
+}
+
+function parsePositiveIntegers(text: string): number[] {
+   return text
+      .trim()
+      .split(/\s+/)
+      .map((item) => Number.parseInt(item, 10))
+      .filter((item) => Number.isInteger(item) && item > 0);
+}
+
+function createField(
+   definition: ICheckDefinition<IJsonObject>,
+   control: Exclude<ControlSpec, { type: 'group' }>,
+) {
    const app = useApp();
-   const key = 'key' in control ? control.key : '';
+   const { key } = control;
    const id = (suffix: string) => checkControlId(definition.id, control.type, suffix);
    const setValue = (next: JsonValue) => app.updateCheckParameter(definition.id, key, next);
+   const value = createMemo(() => app.checkParameters()[definition.id]?.[key] ?? null);
+   const accessibleName = (label: string, unit?: string) =>
+      `${definition.title}: ${label.trim().replace(/:$/, '') || key}${unit ? ` (${unit})` : ''}`;
+   const labelClass = (label: string) =>
+      label.replace(/\W/g, '').toLowerCase() === definition.title.replace(/\W/g, '').toLowerCase()
+         ? 'visually-hidden'
+         : undefined;
+
+   return { id, value, setValue, accessibleName, labelClass };
+}
+
+function numericFields(
+   checkId: string,
+   control: INumberControlSpec | ITempoInputControlSpec,
+   { id, value, setValue, accessibleName, labelClass }: ReturnType<typeof createField>,
+) {
    const [fieldError, setFieldError] = createSignal<{ id: string; message: string }>();
    const commitNumber = (input: HTMLInputElement, next: number) => {
       try {
@@ -63,14 +93,6 @@ export function CheckControl({
          )}
       </Show>
    );
-   const value = createMemo(() => app.checkParameters()[definition.id]?.[key] ?? null);
-   const accessibleName = (label: string, key: string, unit?: string) =>
-      `${definition.title}: ${label.trim().replace(/:$/, '') || key}${unit ? ` (${unit})` : ''}`;
-   const labelClass = (label: string) =>
-      label.replace(/\W/g, '').toLowerCase() === definition.title.replace(/\W/g, '').toLowerCase()
-         ? 'visually-hidden'
-         : undefined;
-
    const numberField = (field: {
       suffix: string;
       label: string;
@@ -90,10 +112,9 @@ export function CheckControl({
                {field.label}
             </label>
             <input
-               class={inputStyles['input--small']}
                id={inputId}
                type="number"
-               aria-label={accessibleName(field.label, key, field.unit)}
+               aria-label={accessibleName(field.label, field.unit)}
                aria-invalid={invalid(inputId) || undefined}
                aria-describedby={invalid(inputId) ? inputId + '-error' : undefined}
                min={field.limits.min}
@@ -109,6 +130,98 @@ export function CheckControl({
       );
    };
 
+   if (control.type === 'number') {
+      return (
+         <>
+            <Show when={control.breakBefore}>
+               <br />
+            </Show>
+            {numberField({
+               suffix: control.key,
+               label: control.label,
+               limits: control,
+               value: () => value() as number,
+               change: (input) => {
+                  const next = parseNumberField(input.value, control);
+                  if (next !== undefined) commitNumber(input, next);
+               },
+            })}
+         </>
+      );
+   }
+   const app = useApp();
+   const beatmap = () => selectedBeatmapInSession(app.session(), app.selection);
+   const reciprocal = checkId === 'slowSlider' || checkId === 'speedPause';
+   const seconds = () => value() as number;
+   const beatValue = () => {
+      const current = beatmap();
+      if (!current) return 0;
+      const beats = toBeatTime(current.timeProcessor, seconds(), false);
+      return round(reciprocal ? 1 / beats : beats, 2);
+   };
+   const commitMilliseconds = (input: HTMLInputElement, next: number) => {
+      if (!Number.isFinite(next)) return;
+      const secondsValue = (control.absolute === false ? next : Math.abs(next)) / 1000;
+      commitNumber(input, secondsValue);
+   };
+   return (
+      <div class={checkControlsStyles['checks__tempo-pair']}>
+         {numberField({
+            suffix: control.key + '-ms',
+            label: control.label,
+            limits: control,
+            unit: 'milliseconds',
+            value: () => round(seconds() * 1000, control.decimals ?? 1),
+            change: (input) => commitMilliseconds(input, Number.parseFloat(input.value)),
+         })}
+         {numberField({
+            suffix: control.key + '-beat',
+            label: control.beatLabel,
+            limits: { min: control.beatMin, max: control.beatMax, step: control.beatStep },
+            unit: 'beats',
+            value: beatValue,
+            disabled: () => !beatmap(),
+            change: (input) => {
+               const current = beatmap();
+               const beats = Math.abs(Number.parseFloat(input.value));
+               if (!current || !Number.isFinite(beats) || beats <= 0) return;
+               const next = toRealTime(
+                  current.timeProcessor,
+                  reciprocal ? 1 / beats : beats,
+                  false,
+               );
+               commitMilliseconds(input, next * 1000);
+            },
+         })}
+      </div>
+   );
+}
+
+export function CheckControl({
+   definition,
+   control,
+}: {
+   definition: ICheckDefinition<IJsonObject>;
+   control: ControlSpec;
+}) {
+   if (control.type === 'group') {
+      const list = control.container === 'list';
+      const parts = (
+         <For each={control.controls}>
+            {(child) => (
+               <Dynamic component={list ? 'li' : 'div'} class={controlPartClass(child.type)}>
+                  <CheckControl definition={definition} control={child} />
+               </Dynamic>
+            )}
+         </For>
+      );
+      return list ? <ul class={checkControlsStyles['checks__control-list']}>{parts}</ul> : parts;
+   }
+
+   const field = createField(definition, control);
+   if (control.type === 'number' || control.type === 'tempo')
+      return numericFields(definition.id, control, field);
+   const { id, value, setValue, accessibleName, labelClass } = field;
    switch (control.type) {
       case 'toggle': {
          const enable = control.key === 'enabled';
@@ -124,7 +237,7 @@ export function CheckControl({
                <input
                   id={id(control.key)}
                   type="checkbox"
-                  aria-label={enable ? undefined : accessibleName(control.label, control.key)}
+                  aria-label={enable ? undefined : accessibleName(control.label)}
                   aria-labelledby={enable ? `checks__control-title-${definition.id}` : undefined}
                   checked={value() === true}
                   onChange={(event) => setValue(event.currentTarget.checked)}
@@ -134,36 +247,6 @@ export function CheckControl({
          );
          return control.container === 'block' ? <div>{toggle}</div> : toggle;
       }
-      case 'number':
-         return (
-            <>
-               <Show when={control.breakBefore}>
-                  <br />
-               </Show>
-               {numberField({
-                  suffix: control.key,
-                  label: control.label,
-                  limits: control,
-                  value: () => value() as number,
-                  change: (input) => {
-                     const parsed = control.integer
-                        ? Number.parseInt(input.value, 10)
-                        : Number.parseFloat(input.value);
-                     if (!Number.isFinite(parsed)) return;
-                     const normalized = control.absolute ? Math.abs(parsed) : parsed;
-                     const rounded =
-                        control.decimals === undefined
-                           ? normalized
-                           : round(normalized, control.decimals);
-                     const next =
-                        control.clampMin && control.min !== undefined
-                           ? Math.max(rounded, control.min)
-                           : rounded;
-                     commitNumber(input, next);
-                  },
-               })}
-            </>
-         );
       case 'text':
          return (
             <>
@@ -171,25 +254,19 @@ export function CheckControl({
                   {control.label}
                </label>
                <input
-                  class={inputStyles['input--small']}
                   id={id(control.key)}
                   type="text"
-                  aria-label={accessibleName(control.label, control.key)}
+                  aria-label={accessibleName(control.label)}
                   value={
                      Array.isArray(value())
                         ? (value() as number[]).join(' ')
                         : String(value() ?? '')
                   }
                   onChange={(event) => {
-                     const next =
-                        control.parse === 'positive-integers'
-                           ? event.currentTarget.value
-                                .trim()
-                                .split(/\s+/)
-                                .map((item) => Number.parseInt(item, 10))
-                                .filter((item) => Number.isInteger(item) && item > 0)
-                           : event.currentTarget.value;
-                     setValue(next);
+                     const text = event.currentTarget.value;
+                     setValue(
+                        control.parse === 'positive-integers' ? parsePositiveIntegers(text) : text,
+                     );
                   }}
                />
             </>
@@ -204,7 +281,7 @@ export function CheckControl({
                   class={checkControlsStyles['input-toggle']}
                   id={id(control.key)}
                   value={String(value())}
-                  aria-label={accessibleName(control.label, control.key)}
+                  aria-label={accessibleName(control.label)}
                   onChange={(event) => {
                      const option = control.options.find(
                         (candidate) => String(candidate.value) === event.currentTarget.value,
@@ -233,7 +310,7 @@ export function CheckControl({
                               id={optionId}
                               name={`checks__${definition.id}-${control.group}`}
                               type="radio"
-                              aria-label={accessibleName(option.label, control.key)}
+                              aria-label={accessibleName(option.label)}
                               value={String(option.value)}
                               checked={value() === option.value}
                               onChange={() => setValue(option.value)}
@@ -245,65 +322,5 @@ export function CheckControl({
                </For>
             </>
          );
-      case 'tempo': {
-         const beatmap = () => selectedBeatmapInSession(app.session(), app.selection);
-         const reciprocal = definition.id === 'slowSlider' || definition.id === 'speedPause';
-         const seconds = () => value() as number;
-         const beatValue = () => {
-            const current = beatmap();
-            if (!current) return 0;
-            const beats = toBeatTime(current.timeProcessor, seconds(), false);
-            return round(reciprocal ? 1 / beats : beats, 2);
-         };
-         const updateSeconds = (input: HTMLInputElement, next: number) => {
-            if (!Number.isFinite(next)) return;
-            const secondsValue = (control.absolute === false ? next : Math.abs(next)) / 1000;
-            commitNumber(input, secondsValue);
-         };
-         return (
-            <div class={checkControlsStyles['checks__tempo-pair']}>
-               {numberField({
-                  suffix: control.key + '-ms',
-                  label: control.label,
-                  limits: control,
-                  unit: 'milliseconds',
-                  value: () => round(seconds() * 1000, control.decimals ?? 1),
-                  change: (input) => updateSeconds(input, Number.parseFloat(input.value)),
-               })}
-               {numberField({
-                  suffix: control.key + '-beat',
-                  label: control.beatLabel,
-                  limits: { min: control.beatMin, max: control.beatMax, step: control.beatStep },
-                  unit: 'beats',
-                  value: beatValue,
-                  disabled: () => !beatmap(),
-                  change: (input) => {
-                     const current = beatmap();
-                     const beats = Math.abs(Number.parseFloat(input.value));
-                     if (!current || !Number.isFinite(beats) || beats <= 0) return;
-                     const next = toRealTime(
-                        current.timeProcessor,
-                        reciprocal ? 1 / beats : beats,
-                        false,
-                     );
-                     updateSeconds(input, next * 1000);
-                  },
-               })}
-            </div>
-         );
-      }
-      case 'group': {
-         const list = control.container === 'list';
-         const parts = (
-            <For each={control.controls}>
-               {(child) => (
-                  <Dynamic component={list ? 'li' : 'div'} class={controlPartClass(child.type)}>
-                     <CheckControl definition={definition} control={child} />
-                  </Dynamic>
-               )}
-            </For>
-         );
-         return list ? <ul class={checkControlsStyles['checks__control-list']}>{parts}</ul> : parts;
-      }
    }
 }

@@ -6,10 +6,10 @@ import type {
    IGroupLocationRef,
    ILocationRef,
 } from '../../types/checks/contracts';
-import { invalidEventBoxDefinition, type IInvalidEventBoxParams } from './checks.definition.ts';
+import type { IInvalidEventBoxParams } from './checks.definition.ts';
 
 export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
-   id: invalidEventBoxDefinition.id,
+   id: 'invalidEventBox',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('Invalid Event Box requires a difficulty beatmap.');
@@ -61,7 +61,7 @@ export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
       if (invalidIds.length) {
          results.push({
             id: 'invalidEventBox.group-id',
-            checkId: invalidEventBoxDefinition.id,
+            checkId: invalidEventBoxExecutor.id,
             code: 'invalid-group-id',
             severity: 'error',
             message: [{ type: 'text', text: 'Invalid event box group ID' }],
@@ -71,7 +71,7 @@ export const invalidEventBoxExecutor: ICheckExecutor<IInvalidEventBoxParams> = {
       if (invalidFilters.length) {
          results.push({
             id: 'invalidEventBox.filter',
-            checkId: invalidEventBoxDefinition.id,
+            checkId: invalidEventBoxExecutor.id,
             code: 'invalid-filter',
             severity: 'error',
             message: [{ type: 'text', text: 'Invalid event box filter' }],

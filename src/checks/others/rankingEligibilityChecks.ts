@@ -1,11 +1,6 @@
 import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import {
-   rankabilityDefinition,
-   type IRankabilityParams,
-   difficultyLabelDefinition,
-   DifficultyLabelRules,
-   type IDifficultyLabelParams,
-} from './checks.definition.ts';
+import type { IRankabilityParams, IDifficultyLabelParams } from './checks.definition.ts';
+import { DifficultyLabelRules } from '../sharedRules.ts';
 import { textCheckResult } from '../textCheckResult';
 
 function rankabilityResult(
@@ -15,7 +10,7 @@ function rankabilityResult(
 ): ICheckResult {
    return {
       id: `rankability.${code}`,
-      checkId: rankabilityDefinition.id,
+      checkId: rankabilityExecutor.id,
       code,
       severity,
       message: [{ type: 'text', text }],
@@ -23,7 +18,7 @@ function rankabilityResult(
 }
 
 export const rankabilityExecutor: ICheckExecutor<IRankabilityParams> = {
-   id: rankabilityDefinition.id,
+   id: 'rankability',
    run(context, params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.target !== 'difficulty')
@@ -113,7 +108,7 @@ export const rankabilityExecutor: ICheckExecutor<IRankabilityParams> = {
 };
 
 export const difficultyLabelExecutor: ICheckExecutor<IDifficultyLabelParams> = {
-   id: difficultyLabelDefinition.id,
+   id: 'difficultyLabel',
    run(context, params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.target !== 'difficulty')
@@ -122,7 +117,7 @@ export const difficultyLabelExecutor: ICheckExecutor<IDifficultyLabelParams> = {
       const value = context.beatmap.info.customData._difficultyLabel;
       return value && value.length > params.maxCharacters
          ? [
-              textCheckResult(difficultyLabelDefinition.id, 'too-long', 'rank', [
+              textCheckResult(difficultyLabelExecutor.id, 'too-long', 'rank', [
                  `Difficulty label is too long (${value.length} characters)`,
                  `Maximum: ${params.maxCharacters} characters.`,
               ]),

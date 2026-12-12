@@ -74,7 +74,7 @@ const outputOrder = [
 ] as const;
 
 export const EXPECTED_CHECK_IDS = Object.freeze(outputOrder.filter((id) => id !== null));
-type CheckId = (typeof EXPECTED_CHECK_IDS)[number];
+export type CheckId = (typeof EXPECTED_CHECK_IDS)[number];
 
 const inputPositions = new Map<string | null, number>(inputOrder.map((id, input) => [id, input]));
 

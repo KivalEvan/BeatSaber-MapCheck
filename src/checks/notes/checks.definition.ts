@@ -12,7 +12,9 @@ import {
    type IToggleCheckParams,
 } from '../../types/checks/order';
 import type { IJsonObject } from '../../types/checks/contracts';
-import { round } from 'bsmap/utils/math';
+import type { IEffectiveBPMParams } from '../sharedRules.ts';
+
+export { adjustEffectiveBPMParams, type IEffectiveBPMParams } from '../sharedRules.ts';
 
 export const acceptablePrecDefinition = defineCheck({
    id: 'acceptablePrec',
@@ -97,26 +99,6 @@ export const doubleDirectionalDefinition = defineToggleCheck({
    title: 'Double-directional',
    description: 'Check double-directional note swing (this may not mean parity break).',
 });
-
-export interface IEffectiveBPMParams extends IJsonObject {
-   readonly enabled: boolean;
-   readonly adjustToBpm: boolean;
-   scoreSaberBursts: boolean;
-   ebpmThres: number;
-   ebpmsThres: number;
-}
-
-export function adjustEffectiveBPMParams(
-   params: IEffectiveBPMParams,
-   bpm: number,
-): IEffectiveBPMParams {
-   return {
-      ...params,
-      adjustToBpm: false,
-      ebpmThres: round(Math.min(450, bpm * 2 * 1.285714), 1),
-      ebpmsThres: round(Math.min(350, bpm * 2), 1),
-   };
-}
 
 export const effectiveBPMDefinition = defineCheck<IEffectiveBPMParams>({
    id: 'effectiveBPM',

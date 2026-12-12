@@ -1,268 +1,276 @@
-import * as placement from 'bsmap/extensions/placement';
+import {
+   degToRad,
+   isInline,
+   NoteColor,
+   NoteDirection,
+   NoteDirectionSpace,
+   type TimeProcessor,
+   type Vector2,
+   vectorDistance,
+} from 'bsmap';
+import { isEndNote } from 'bsmap/extensions/placement';
+import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container.ts';
+import { nextNoteSwing } from '../../beatmap/noteSwing.ts';
+import { isNotePointing, noteDistance } from '../../beatmap/objects.ts';
 import {
    type PreparedColorNote,
    PrecalculateKey,
    precalculated,
 } from '../../beatmap/precalculate.ts';
-import {
-   isInline,
-   NoteColor,
-   degToRad,
-   NoteDirection,
-   NoteDirectionSpace,
-   Vector2,
-   vectorDistance,
-   wrapper,
-} from 'bsmap';
-import { nextNoteSwing } from '../../beatmap/noteSwing.ts';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { createTimedNoteExecutor } from './transitionalNoteResults.ts';
-import {
-   hitboxInlineDefinition,
-   hitboxStairDefinition,
-   hitboxReverseStairDefinition,
-} from './checks.definition.ts';
-import { ObjectContainerType } from '../../beatmap/container.ts';
-import { isNotePointing, noteDistance } from '../../beatmap/objects.ts';
 
-const constant = 0;
+const SWING_REACH = 1.425; // Saber length plus the hitbox.
+const REVERSE_STAIR_OFFSET_SECONDS = 0.03414823529;
+const REVERSE_STAIR_GAP_SECONDS = 0.01;
+const STAIR_OVERLAP_SECONDS = 0.15;
+const DOUBLE_GAP_BEATS = 0.01;
+
+function otherColor(color: number) {
+   return color === NoteColor.RED ? NoteColor.BLUE : NoteColor.RED;
+}
+
+function withinReach(njs: number, elapsed: number, offsetSeconds = 0) {
+   return njs < SWING_REACH / (elapsed + offsetSeconds);
+}
+
+function appendToSwing(
+   swing: PreparedColorNote[],
+   note: PreparedColorNote,
+   timeProcessor: TimeProcessor,
+): boolean {
+   const previous = swing.at(-1);
+   const startsSwing = !previous || nextNoteSwing(note, previous, timeProcessor, swing);
+   if (startsSwing) swing.length = 0;
+   swing.push(note);
+   return startsSwing;
+}
 
 function checkInlineHitbox(args: ICheckArgs, signal: AbortSignal) {
-   const { timeProcessor, njs } = args.beatmap;
-
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const swingNoteArray: { [key: number]: PreparedColorNote[] } = {
+   const { timeProcessor, njs, orderedDifficulty } = args.beatmap;
+   const swings: Record<number, PreparedColorNote[]> = {
       [NoteColor.RED]: [],
       [NoteColor.BLUE]: [],
    };
-
-   const arr: PreparedColorNote[] = [];
-   for (let i = 0, len = args.beatmap.orderedDifficulty.colorNotes.length; i < len; i++) {
+   const result: PreparedColorNote[] = [];
+   for (const note of orderedDifficulty.colorNotes) {
       if (signal.aborted) return [];
-      const note = args.beatmap.orderedDifficulty.colorNotes[i];
-      if (lastNote[note.color]) {
-         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
-            swingNoteArray[note.color] = [];
-         }
-      }
-      for (const other of swingNoteArray[(note.color + 1) % 2]) {
+      appendToSwing(swings[note.color], note, timeProcessor);
+      const time = precalculated(note)[PrecalculateKey.SECOND_TIME];
+      for (const other of swings[otherColor(note.color)]) {
          if (signal.aborted) return [];
-         // magic number 1.425 from saber length + good/bad hitbox
-         // i wished i remembered what this was
-         if (
-            njs.value <
-               1.425 /
-                  (precalculated(note)[PrecalculateKey.SECOND_TIME] -
-                     precalculated(other)[PrecalculateKey.SECOND_TIME] +
-                     constant) &&
-            isInline(note, other)
-         ) {
-            arr.push(note);
+         const elapsed = time - precalculated(other)[PrecalculateKey.SECOND_TIME];
+         if (withinReach(njs.value, elapsed) && isInline(note, other)) {
+            result.push(note);
             break;
          }
       }
-      lastNote[note.color] = note;
-      swingNoteArray[note.color].push(note);
    }
-   return arr;
+   return result;
 }
 
 export const hitboxInlineExecutor = createTimedNoteExecutor(
-   hitboxInlineDefinition,
+   'hitboxInline',
    'rank',
    'hitbox-inline',
    'Hitbox inline',
    checkInlineHitbox,
 );
 
-function isDouble(
-   note: PreparedColorNote,
-   nc: PreparedColorNote[],
-   index: number,
-   signal: AbortSignal,
-): boolean {
-   for (let i = index, len = nc.length; i < len; i++) {
-      if (signal.aborted) return false;
-      if (nc[i].time < note.time + 0.01 && nc[i].color !== note.color) return true;
-      if (nc[i].time > note.time + 0.01) return false;
+function isDouble(notes: readonly PreparedColorNote[], index: number, signal: AbortSignal) {
+   const note = notes[index];
+   const cutoff = note.time + DOUBLE_GAP_BEATS;
+   for (let i = index + 1; i < notes.length; i++) {
+      if (signal.aborted || notes[i].time > cutoff) return false;
+      if (notes[i].time < cutoff && notes[i].color !== note.color) return true;
    }
    return false;
 }
 
+interface StairHand {
+   swing: PreparedColorNote[];
+   direction: number;
+   occupied: Vector2;
+   swingGap?: number;
+}
+
+const UNPROJECTED = -999;
+const gridSteps: Partial<Record<number, Readonly<Vector2>>> = NoteDirectionSpace;
+
+function createStairHand(): StairHand {
+   return { swing: [], direction: NoteDirection.ANY, occupied: [UNPROJECTED, UNPROJECTED] };
+}
+
+function projectStairHitbox(hand: StairHand, note: PreparedColorNote, startsSwing: boolean) {
+   const dot = note.direction === NoteDirection.ANY;
+   if (startsSwing || !dot) hand.direction = note.direction;
+   if (startsSwing && dot) {
+      hand.occupied[0] = UNPROJECTED;
+      hand.occupied[1] = UNPROJECTED;
+      return;
+   }
+   const [x, y] = precalculated(note)[PrecalculateKey.POSITION];
+   if (dot) {
+      // A trailing dot inherits the last grid direction. Extended directions have no grid step.
+      const step = gridSteps[hand.direction];
+      hand.occupied[0] = x + (step?.[0] ?? 0);
+      hand.occupied[1] = y + (step?.[1] ?? 0);
+   } else {
+      const angle = degToRad(precalculated(note)[PrecalculateKey.ANGLE] + 90);
+      hand.occupied[0] = x - Math.cos(angle);
+      hand.occupied[1] = y - Math.sin(angle);
+   }
+}
+
+function overlapsStairHitbox(note: PreparedColorNote, other: StairHand) {
+   const blocker = other.swing.at(-1);
+   if (!blocker || other.swingGap === undefined) return false;
+   const elapsed =
+      precalculated(note)[PrecalculateKey.SECOND_TIME] -
+      precalculated(blocker)[PrecalculateKey.SECOND_TIME];
+   return (
+      elapsed !== 0 &&
+      elapsed < Math.min(STAIR_OVERLAP_SECONDS, other.swingGap) &&
+      vectorDistance(precalculated(note)[PrecalculateKey.POSITION], other.occupied) < 0.5
+   );
+}
+
 function checkStaircaseHitbox(args: ICheckArgs, signal: AbortSignal) {
-   const { timeProcessor } = args.beatmap;
-   const notes = args.beatmap.orderedDifficulty.colorNotes;
-   const hitboxTime = 0.15;
-
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const lastNoteDirection: { [key: number]: number } = {};
-   const lastSpeed: { [key: number]: number } = {};
-   const swingNoteArray: { [key: number]: PreparedColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
+   const { timeProcessor, orderedDifficulty } = args.beatmap;
+   const notes = orderedDifficulty.colorNotes;
+   const hands: Record<number, StairHand> = {
+      [NoteColor.RED]: createStairHand(),
+      [NoteColor.BLUE]: createStairHand(),
    };
-   const noteOccupiedSpace: { [key: number]: Vector2 } = {
-      [NoteColor.RED]: [-999, -999],
-      [NoteColor.BLUE]: [-999, -999],
-   };
-
-   const result: wrapper.IWrapColorNote[] = [];
-   for (let i = 0, len = notes.length; i < len; i++) {
+   const result: PreparedColorNote[] = [];
+   for (let index = 0; index < notes.length; index++) {
       if (signal.aborted) return [];
-      const note = notes[i];
-      const color = note.color;
-      const previous = lastNote[color];
-      const startsSwing =
-         !previous || nextNoteSwing(note, previous, timeProcessor, swingNoteArray[color]);
+      const note = notes[index];
+      const hand = hands[note.color];
+      const previous = hand.swing.at(-1);
+      const startsSwing = !previous || nextNoteSwing(note, previous, timeProcessor, hand.swing);
       if (startsSwing && previous) {
-         lastSpeed[color] =
+         hand.swingGap =
             precalculated(note)[PrecalculateKey.SECOND_TIME] -
             precalculated(previous)[PrecalculateKey.SECOND_TIME];
-         swingNoteArray[color] = [];
+         hand.swing.length = 0;
       }
-      if (startsSwing || placement.isEndNote(note, previous, lastNoteDirection[color])) {
-         const dot = note.direction === NoteDirection.ANY;
-         const occupied = noteOccupiedSpace[color];
-         if (dot && startsSwing) {
-            occupied[0] = -999;
-            occupied[1] = -999;
-         } else {
-            const [x, y] = precalculated(note)[PrecalculateKey.POSITION];
-            if (dot) {
-               const space = NoteDirectionSpace[lastNoteDirection[color] as 0];
-               occupied[0] = x + (space?.[0] || 0);
-               occupied[1] = y + (space?.[1] || 0);
-            } else {
-               const [dx, dy] = getOccupiedSpace(note);
-               occupied[0] = x + dx;
-               occupied[1] = y + dy;
-            }
-         }
-         if (startsSwing || !dot) lastNoteDirection[color] = note.direction;
-      }
-      const otherColor = (color + 1) % 2;
-      const other = lastNote[otherColor];
-      if (previous && other) {
-         const elapsed =
-            precalculated(note)[PrecalculateKey.SECOND_TIME] -
-            precalculated(other)[PrecalculateKey.SECOND_TIME];
-         if (
-            elapsed !== 0 &&
-            elapsed < Math.min(hitboxTime, lastSpeed[otherColor]) &&
-            vectorDistance(
-               precalculated(note)[PrecalculateKey.POSITION],
-               noteOccupiedSpace[otherColor],
-            ) < 0.5 &&
-            !isDouble(note, notes, i, signal)
-         ) {
-            result.push(note);
-         }
-      }
-      lastNote[color] = note;
-      swingNoteArray[color].push(note);
+      if (startsSwing || isEndNote(note, previous, hand.direction))
+         projectStairHitbox(hand, note, startsSwing);
+      if (
+         previous &&
+         overlapsStairHitbox(note, hands[otherColor(note.color)]) &&
+         !isDouble(notes, index, signal)
+      )
+         result.push(note);
+      hand.swing.push(note);
    }
    return result;
 }
 
-function getOccupiedSpace(note: PreparedColorNote): Vector2 {
-   const angle = degToRad(precalculated(note)[PrecalculateKey.ANGLE] + 90);
-   return [-Math.cos(angle), -Math.sin(angle)];
-}
 export const hitboxStairExecutor = createTimedNoteExecutor(
-   hitboxStairDefinition,
+   'hitboxStair',
    'rank',
    'hitbox-staircase',
    'Hitbox staircase',
    checkStaircaseHitbox,
 );
 
-const swingTimeOffset = 0.03414823529;
-const swingReach = 1.425; // Saber length plus the hitbox.
-const minimumWindowNoteCount = 5000;
-const minimumSwingWindowLength = 8;
+const MINIMUM_WINDOW_NOTE_COUNT = 5000;
+const MINIMUM_SWING_WINDOW_LENGTH = 8;
 
-function hasFiniteMonotonicSecondTimes(noteContainer: ICheckArgs['beatmap']['noteContainer']) {
+interface ReverseStairHand {
+   swing: PreparedColorNote[];
+   windowStart: number;
+}
+
+function hasOrderedNoteTimes(objects: readonly IObjectContainer[]) {
    let previousTime = -Infinity;
-   for (const note of noteContainer) {
-      if (note.type !== ObjectContainerType.COLOR) continue;
-      const secondTime = precalculated(note.data)[PrecalculateKey.SECOND_TIME];
-      if (!Number.isFinite(secondTime) || secondTime < previousTime) return false;
-      previousTime = secondTime;
+   for (const object of objects) {
+      if (object.type !== ObjectContainerType.COLOR) continue;
+      const time = precalculated(object.data)[PrecalculateKey.SECOND_TIME];
+      if (!Number.isFinite(time) || time < previousTime) return false;
+      previousTime = time;
    }
    return true;
 }
 
-function withinReach(njs: number, time: number, otherTime: number): boolean {
-   return njs < swingReach / (time - otherTime + swingTimeOffset);
+// Only ordered times let us permanently discard the unreachable prefix of a swing.
+function advanceReverseWindow(
+   hand: ReverseStairHand,
+   time: number,
+   njs: number,
+   signal: AbortSignal,
+) {
+   while (hand.windowStart < hand.swing.length) {
+      if (signal.aborted) return;
+      const other = hand.swing[hand.windowStart];
+      if (other.direction !== NoteDirection.ANY) {
+         const otherTime = precalculated(other)[PrecalculateKey.SECOND_TIME];
+         if (
+            time <= otherTime + REVERSE_STAIR_GAP_SECONDS ||
+            withinReach(njs, time - otherTime, REVERSE_STAIR_OFFSET_SECONDS)
+         )
+            break;
+      }
+      hand.windowStart++;
+   }
+}
+
+function findReverseStairHit(
+   note: PreparedColorNote,
+   otherHand: ReverseStairHand,
+   njs: number,
+   useWindow: boolean,
+   signal: AbortSignal,
+): PreparedColorNote | undefined {
+   const time = precalculated(note)[PrecalculateKey.SECOND_TIME];
+   if (useWindow) advanceReverseWindow(otherHand, time, njs, signal);
+   for (let index = otherHand.windowStart; index < otherHand.swing.length; index++) {
+      if (signal.aborted) return;
+      const other = otherHand.swing[index];
+      if (other.direction === NoteDirection.ANY) continue;
+      const otherTime = precalculated(other)[PrecalculateKey.SECOND_TIME];
+      if (!(time > otherTime + REVERSE_STAIR_GAP_SECONDS)) {
+         if (useWindow) break;
+         continue;
+      }
+      if (
+         withinReach(njs, time - otherTime, REVERSE_STAIR_OFFSET_SECONDS) &&
+         noteDistance(note, other) <= 1.5 &&
+         isNotePointing(note, other, 15)
+      )
+         return other;
+   }
+   return undefined;
 }
 
 function checkReverseStaircaseHitbox(args: ICheckArgs, signal: AbortSignal) {
    if (signal.aborted) return [];
    const { timeProcessor, njs, noteContainer } = args.beatmap;
-   const useWindow =
-      noteContainer.length >= minimumWindowNoteCount &&
-      hasFiniteMonotonicSecondTimes(noteContainer);
-
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const swings: { [key: number]: PreparedColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
+   const orderedWindow =
+      noteContainer.length >= MINIMUM_WINDOW_NOTE_COUNT && hasOrderedNoteTimes(noteContainer);
+   const hands: Record<number, ReverseStairHand> = {
+      [NoteColor.RED]: { swing: [], windowStart: 0 },
+      [NoteColor.BLUE]: { swing: [], windowStart: 0 },
    };
-   const windowStarts = [0, 0];
    const result: PreparedColorNote[] = [];
    for (const object of noteContainer) {
       if (signal.aborted) return [];
       if (object.type !== ObjectContainerType.COLOR) continue;
       const note = object.data;
-      const color = note.color;
-      if (lastNote[color] && nextNoteSwing(note, lastNote[color], timeProcessor, swings[color])) {
-         swings[color] = [];
-         windowStarts[color] = 0;
-      }
-      const otherColor = (color + 1) % 2;
-      const otherNotes = swings[otherColor];
-      const currentTime = precalculated(note)[PrecalculateKey.SECOND_TIME];
-      const useSwingWindow = useWindow && otherNotes.length >= minimumSwingWindowLength;
-      let start = useSwingWindow ? windowStarts[otherColor] : 0;
-      if (useSwingWindow) {
-         while (start < otherNotes.length) {
-            if (signal.aborted) return [];
-            const other = otherNotes[start];
-            if (other.direction !== NoteDirection.ANY) {
-               const time = precalculated(other)[PrecalculateKey.SECOND_TIME];
-               if (!(currentTime > time + 0.01) || withinReach(njs.value, currentTime, time)) break;
-            }
-            start++;
-         }
-         windowStarts[otherColor] = start;
-      }
-      for (let index = start; index < otherNotes.length; index++) {
-         if (signal.aborted) return [];
-         const other = otherNotes[index];
-         if (!useSwingWindow && other.direction === NoteDirection.ANY) continue;
-         const time = precalculated(other)[PrecalculateKey.SECOND_TIME];
-         if (!(currentTime > time + 0.01)) {
-            if (useSwingWindow) break;
-            continue;
-         }
-         if (
-            other.direction !== NoteDirection.ANY &&
-            withinReach(njs.value, currentTime, time) &&
-            noteDistance(note, other) <= 1.5 &&
-            isNotePointing(note, other, 15)
-         ) {
-            result.push(other);
-            break;
-         }
-      }
-      lastNote[color] = note;
-      swings[color].push(note);
+      const hand = hands[note.color];
+      if (appendToSwing(hand.swing, note, timeProcessor)) hand.windowStart = 0;
+      const other = hands[otherColor(note.color)];
+      const useWindow = orderedWindow && other.swing.length >= MINIMUM_SWING_WINDOW_LENGTH;
+      const hit = findReverseStairHit(note, other, njs.value, useWindow, signal);
+      if (hit) result.push(hit);
    }
    return result;
 }
 
 export const hitboxReverseStairExecutor = createTimedNoteExecutor(
-   hitboxReverseStairDefinition,
+   'hitboxReverseStair',
    'rank',
    'hitbox-reverse-staircase',
    'Hitbox reverse staircase',

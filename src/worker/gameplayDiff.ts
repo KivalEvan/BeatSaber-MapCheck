@@ -2,18 +2,17 @@ import type { wrapper } from 'bsmap';
 import type { JsonValue } from '../types/checks/contracts.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
 import { ARCHIVE_LIMITS } from '../beatmap/loading/resourceLimits.ts';
-import type {
-   GameplayChangeStatus,
-   GameplayObjectKind,
-   IGameplayChange,
-   IGameplayDiff,
-   IGameplayObjectSnapshot,
-   IGameplaySelection,
-   IGameplaySnapshot,
-   IGameplaySnapshotEntry,
+import {
+   GAMEPLAY_CHANGE_DETAIL_LIMIT,
+   type GameplayChangeStatus,
+   type GameplayObjectKind,
+   type IGameplayChange,
+   type IGameplayDiff,
+   type IGameplayObjectSnapshot,
+   type IGameplaySelection,
+   type IGameplaySnapshot,
+   type IGameplaySnapshotEntry,
 } from '../types/gameplayDiff.ts';
-
-const CHANGE_DETAIL_LIMIT = 1_000;
 
 type GameplayObjects = {
    note: wrapper.IWrapColorNote;
@@ -189,7 +188,7 @@ function compareDetailOrder(
 // Each retained beat represents a change, so keeping the ties at the cutoff
 // lets the existing detail ordering choose the exact prefix.
 function detailBeatCutoff(groups: ReadonlyMap<number, unknown>): number {
-   if (groups.size < 2 * CHANGE_DETAIL_LIMIT) return Infinity;
+   if (groups.size < 2 * GAMEPLAY_CHANGE_DETAIL_LIMIT) return Infinity;
    const candidates: number[] = [];
    let cutoff = Infinity;
    for (const beat of groups.keys()) {
@@ -197,34 +196,32 @@ function detailBeatCutoff(groups: ReadonlyMap<number, unknown>): number {
       if (!Number.isFinite(beat)) return Infinity;
       if (beat > cutoff) continue;
       candidates.push(beat);
-      if (candidates.length === 2 * CHANGE_DETAIL_LIMIT) {
+      if (candidates.length === 2 * GAMEPLAY_CHANGE_DETAIL_LIMIT) {
          candidates.sort((left, right) => left - right);
-         candidates.length = CHANGE_DETAIL_LIMIT;
-         cutoff = candidates[CHANGE_DETAIL_LIMIT - 1];
+         candidates.length = GAMEPLAY_CHANGE_DETAIL_LIMIT;
+         cutoff = candidates[GAMEPLAY_CHANGE_DETAIL_LIMIT - 1];
       }
    }
    return cutoff;
 }
 
-/**
- * Compares normalized gameplay snapshots. Exact duplicates are consumed as a multiset before
- * unambiguous same-kind, same-beat pairs are classified as modifications. Same-beat NJS writes
- * are matched by sequence position because later writes can change the effective target.
- * Detail records are
- * capped after deterministic chronological ordering; counts always cover the complete diff.
- */
-export function compareGameplaySnapshots(
-   beforeSnapshot: IGameplaySnapshot,
-   afterSnapshot: IGameplaySnapshot,
-): IGameplayDiff {
+const BEAT_SLOT_COUNT = 8192; // Power of two for the bit mask in slotFor.
+const BEAT_HASH_MULTIPLIER = 7919;
+
+interface IChangeGroup {
+   status: GameplayChangeStatus;
+   objectChanges: number;
+}
+
+function matchGameplayObjects(beforeSnapshot: IGameplaySnapshot, afterSnapshot: IGameplaySnapshot) {
    const beforeSequence = njsSequence(beforeSnapshot);
    const afterSequence = njsSequence(afterSnapshot);
    // Equal numeric beats always share a slot. Hash collisions only cause extra comparisons.
-   const beatSlots = new Uint8Array(8192);
+   const beatSlots = new Uint8Array(BEAT_SLOT_COUNT);
    const afterSlot = 1;
    const beforeSlot = 2;
    // Keep fractional beats useful and put nonfinite beats in one slot, as JSON does.
-   const slotFor = (beat: number) => (beat * 7919) & (beatSlots.length - 1);
+   const slotFor = (beat: number) => (beat * BEAT_HASH_MULTIPLIER) & (beatSlots.length - 1);
    let afterBeatsAreNumeric = true;
    let beforeBeatsAreNumeric = true;
    for (const { beat } of afterSnapshot.objects) {
@@ -271,6 +268,8 @@ export function compareGameplaySnapshots(
    }
    const beforeRemaining = beforeSnapshot.objects.filter((_, index) => previous[index] !== matched);
 
+   // Only pair unambiguous leftovers. Multiple unmatched objects on either side
+   // of the same beat remain separate additions and removals.
    const beforeByBeat = uniqueEntriesByBeat(beforeRemaining, beforeSequence);
    const afterByBeat = uniqueEntriesByBeat(afterRemaining, afterSequence);
    const modifiedAfter = new Set<IGameplaySnapshotEntry>();
@@ -282,12 +281,18 @@ export function compareGameplaySnapshots(
       modificationPairs.set(oldEntry, newEntry);
    }
 
-   const modified = modificationPairs.size;
-   const removed = beforeRemaining.length - modified;
-   const added = afterRemaining.length - modified;
-   const totalChanges = added + removed + modified;
+   return { unchanged, beforeRemaining, afterRemaining, modificationPairs, modifiedAfter };
+}
 
-   const groups = new Map<number, { status: GameplayChangeStatus; objectChanges: number }>();
+type GameplayMatches = ReturnType<typeof matchGameplayObjects>;
+
+function groupChangesByBeat({
+   beforeRemaining,
+   afterRemaining,
+   modificationPairs,
+   modifiedAfter,
+}: GameplayMatches) {
+   const groups = new Map<number, IChangeGroup>();
    const recordGroupChange = (beat: number, status: GameplayChangeStatus) => {
       const group = groups.get(beat);
       if (!group) {
@@ -305,7 +310,13 @@ export function compareGameplaySnapshots(
    const groupCounts = { added: 0, removed: 0, modified: 0 };
    for (const group of groups.values()) groupCounts[group.status]++;
 
-   const cutoff = detailBeatCutoff(groups);
+   return { groups, groupCounts };
+}
+
+function collectChangeDetails(
+   { beforeRemaining, afterRemaining, modificationPairs, modifiedAfter }: GameplayMatches,
+   cutoff: number,
+): IGameplayChange[] {
    const beforeDetails = Number.isFinite(cutoff)
       ? beforeRemaining.filter((entry) => entry.beat <= cutoff)
       : beforeRemaining;
@@ -330,7 +341,7 @@ export function compareGameplaySnapshots(
       while (modifiedAfter.has(afterDetails[afterIndex])) afterIndex++;
       return afterDetails[afterIndex];
    };
-   while (changes.length < CHANGE_DETAIL_LIMIT) {
+   while (changes.length < GAMEPLAY_CHANGE_DETAIL_LIMIT) {
       const oldEntry = beforeDetails[beforeIndex];
       const newEntry = nextAddition();
       const oldStatus = oldEntry && modificationPairs.has(oldEntry) ? 'modified' : 'removed';
@@ -370,9 +381,43 @@ export function compareGameplaySnapshots(
       );
       beforeIndex++;
    }
+   return changes;
+}
+
+function displayedTimeGroups(
+   changes: readonly IGameplayChange[],
+   groups: ReadonlyMap<number, IChangeGroup>,
+): IGameplayDiff['timeGroups'] {
    const displayedByBeat = new Map<number, number>();
    for (const change of changes)
       displayedByBeat.set(change.beat, (displayedByBeat.get(change.beat) ?? 0) + 1);
+   return [...displayedByBeat]
+      .sort(([left], [right]) => left - right)
+      .map(([beat, displayed]) => {
+         const group = groups.get(beat)!;
+         return { beat, status: group.status, omittedChanges: group.objectChanges - displayed };
+      });
+}
+
+/**
+ * Compares normalized gameplay snapshots. Exact duplicates are consumed as a multiset before
+ * unambiguous same-kind, same-beat pairs are classified as modifications. Same-beat NJS writes
+ * are matched by sequence position because later writes can change the effective target.
+ * Only the chronologically first changes are displayed. Counts cover the entire diff.
+ */
+export function compareGameplaySnapshots(
+   beforeSnapshot: IGameplaySnapshot,
+   afterSnapshot: IGameplaySnapshot,
+): IGameplayDiff {
+   const matches = matchGameplayObjects(beforeSnapshot, afterSnapshot);
+   const { unchanged, beforeRemaining, afterRemaining, modificationPairs } = matches;
+   const modified = modificationPairs.size;
+   const removed = beforeRemaining.length - modified;
+   const added = afterRemaining.length - modified;
+   const totalChanges = added + removed + modified;
+
+   const { groups, groupCounts } = groupChangesByBeat(matches);
+   const changes = collectChangeDetails(matches, detailBeatCutoff(groups));
    return {
       counts: {
          added,
@@ -384,12 +429,7 @@ export function compareGameplaySnapshots(
       afterCount: afterSnapshot.objects.length,
       changes,
       groupCounts,
-      timeGroups: [...displayedByBeat]
-         .sort(([left], [right]) => left - right)
-         .map(([beat, displayed]) => {
-            const group = groups.get(beat)!;
-            return { beat, status: group.status, omittedChanges: group.objectChanges - displayed };
-         }),
+      timeGroups: displayedTimeGroups(changes, groups),
       omittedChanges: Math.max(0, totalChanges - changes.length),
    };
 }

@@ -7,8 +7,13 @@ import {
    round,
 } from 'bsmap';
 import { BasicTrackDefinitions } from 'bsmap/environment';
-import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import { insufficientLightDefinition, type IInsufficientLightParams } from './checks.definition.ts';
+import { textCheckResult } from '../textCheckResult.ts';
+import type {
+   IDifficultyCheckContext,
+   ICheckExecutor,
+   ICheckResult,
+} from '../../types/checks/contracts';
+import type { IInsufficientLightParams } from './checks.definition.ts';
 import { isLightEvent } from '../../beatmap/objects';
 
 function sufficientLight(
@@ -26,112 +31,101 @@ function sufficientLight(
    return count >= minEvents;
 }
 
+function checkLightDensity(
+   { beatmap, audioDuration }: IDifficultyCheckContext,
+   minEventsPerBeat: number,
+   signal: AbortSignal,
+): ICheckResult[] {
+   const { environment, originalEnvironment, timeProcessor } = beatmap;
+   const lightshow = beatmap.data.lightshow;
+   const tracks =
+      originalEnvironment === environment ? BasicTrackDefinitions[environment] : undefined;
+   if (!audioDuration || !tracks || lightshow.lightColorEventBoxGroups.length) {
+      const reason = !audioDuration
+         ? 'Load the audio to measure the song length in beats.'
+         : 'GLS light distribution or an unsupported environment requires manual review.';
+      return [
+         textCheckResult(insufficientLightExecutor.id, 'density-manual', 'warning', [
+            'Check light-event density manually',
+            reason,
+         ]),
+      ];
+   }
+   const startBeat = timeProcessor.toBeatTime(0);
+   const endBeat = timeProcessor.toBeatTime(audioDuration);
+   const beats = endBeat - startBeat;
+   let count = 0;
+   // Density includes off events, but only on known light tracks within the song.
+   for (const event of lightshow.basicEvents) {
+      if (signal.aborted) return [];
+      if (
+         tracks[event.type]?.type === EventKind.Light &&
+         event.time >= startBeat &&
+         event.time <= endBeat
+      )
+         count++;
+   }
+   if (count < beats * minEventsPerBeat) {
+      return [
+         textCheckResult(insufficientLightExecutor.id, 'low-density', 'rank', [
+            `Light-event density below ${minEventsPerBeat} events per beat`,
+            `${count} basic light events across ${round(beats, 2)} beats.`,
+         ]),
+      ];
+   }
+   return [];
+}
+
+function checkEventCount({ beatmap }: IDifficultyCheckContext, minEvents: number): ICheckResult[] {
+   const { environment, originalEnvironment } = beatmap;
+   if (originalEnvironment !== environment)
+      return [
+         {
+            id: 'insufficientLight.unknown',
+            checkId: insufficientLightExecutor.id,
+            code: 'unknown-light',
+            severity: 'warning',
+            message: [
+               { type: 'text', text: 'Check lighting manually for the selected environment' },
+            ],
+         },
+      ];
+   if (sufficientLight(beatmap.data.lightshow.basicEvents, environment, minEvents)) return [];
+   if (isV2Environment(environment) || environment === 'GlassDesertEnvironment') {
+      return [
+         {
+            id: 'insufficientLight.insufficient',
+            checkId: insufficientLightExecutor.id,
+            code: 'insufficient-light',
+            severity: 'rank',
+            message: [{ type: 'text', text: 'Insufficient light event' }],
+         },
+      ];
+   }
+   return [
+      {
+         id: 'insufficientLight.unknown',
+         checkId: insufficientLightExecutor.id,
+         code: 'unknown-light',
+         severity: 'rank',
+         message: [
+            { type: 'text', text: 'Unknown light event' },
+            { type: 'text', text: 'v3 environment light should be manually checked' },
+         ],
+      },
+   ];
+}
+
 export const insufficientLightExecutor: ICheckExecutor<IInsufficientLightParams> = {
-   id: insufficientLightDefinition.id,
+   id: 'insufficientLight',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('Insufficient Lighting Event requires a difficulty beatmap.');
       }
       if (signal.aborted) return [];
 
-      const { environment, originalEnvironment } = context.beatmap;
-      if (params.rule === 'beatleader') {
-         const duration = context.audioDuration;
-         const lightshow = context.beatmap.data.lightshow;
-         const tracks =
-            originalEnvironment === environment ? BasicTrackDefinitions[environment] : undefined;
-         if (!duration || !tracks || lightshow.lightColorEventBoxGroups.length) {
-            return [
-               {
-                  id: 'insufficientLight.density-manual',
-                  checkId: insufficientLightDefinition.id,
-                  code: 'density-manual',
-                  severity: 'warning',
-                  message: [
-                     { type: 'text', text: 'Check light-event density manually' },
-                     {
-                        type: 'text',
-                        text: !duration
-                           ? 'Load the audio to measure the song length in beats.'
-                           : 'GLS light distribution or an unsupported environment requires manual review.',
-                     },
-                  ],
-               },
-            ];
-         }
-         const time = context.beatmap.timeProcessor;
-         const startBeat = time.toBeatTime(0);
-         const endBeat = time.toBeatTime(duration);
-         const beats = endBeat - startBeat;
-         let count = 0;
-         for (const event of lightshow.basicEvents) {
-            if (signal.aborted) return [];
-            if (
-               tracks[event.type]?.type === EventKind.Light &&
-               event.time >= startBeat &&
-               event.time <= endBeat
-            )
-               count++;
-         }
-         return count < beats * params.minEventsPerBeat
-            ? [
-                 {
-                    id: 'insufficientLight.low-density',
-                    checkId: insufficientLightDefinition.id,
-                    code: 'low-density',
-                    severity: 'rank',
-                    message: [
-                       {
-                          type: 'text',
-                          text: `Light-event density below ${params.minEventsPerBeat} events per beat`,
-                       },
-                       {
-                          type: 'text',
-                          text: `${count} basic light events across ${round(beats, 2)} beats.`,
-                       },
-                    ],
-                 },
-              ]
-            : [];
-      }
-      if (originalEnvironment !== environment)
-         return [
-            {
-               id: 'insufficientLight.unknown',
-               checkId: insufficientLightDefinition.id,
-               code: 'unknown-light',
-               severity: 'warning',
-               message: [
-                  { type: 'text', text: 'Check lighting manually for the selected environment' },
-               ],
-            },
-         ];
-      if (
-         sufficientLight(context.beatmap.data.lightshow.basicEvents, environment, params.minEvents)
-      )
-         return [];
-      if (isV2Environment(environment) || environment === 'GlassDesertEnvironment') {
-         return [
-            {
-               id: 'insufficientLight.insufficient',
-               checkId: insufficientLightDefinition.id,
-               code: 'insufficient-light',
-               severity: 'rank',
-               message: [{ type: 'text', text: 'Insufficient light event' }],
-            },
-         ];
-      }
-      return [
-         {
-            id: 'insufficientLight.unknown',
-            checkId: insufficientLightDefinition.id,
-            code: 'unknown-light',
-            severity: 'rank',
-            message: [
-               { type: 'text', text: 'Unknown light event' },
-               { type: 'text', text: 'v3 environment light should be manually checked' },
-            ],
-         },
-      ];
+      return params.rule === 'beatleader'
+         ? checkLightDensity(context, params.minEventsPerBeat, signal)
+         : checkEventCount(context, params.minEvents);
    },
 };

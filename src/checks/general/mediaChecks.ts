@@ -1,22 +1,15 @@
 import { secToMmss } from 'bsmap';
 import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts.ts';
-import {
-   audioDefinition,
-   type IAudioParams,
-   coverImageDefinition,
-   type ICoverImageParams,
-   previewTimeDefinition,
-   type IPreviewTimeParams,
-} from './checks.definition.ts';
+import type { IAudioParams, ICoverImageParams, IPreviewTimeParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult.ts';
 
 export const audioExecutor: ICheckExecutor<IAudioParams> = {
-   id: audioDefinition.id,
+   id: 'audio',
    run(context, _params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.audioDuration && context.audioDuration < 20) {
          return [
-            textCheckResult(audioDefinition.id, 'unrankable-length', 'rank', [
+            textCheckResult(audioExecutor.id, 'unrankable-length', 'rank', [
                'Unrankable audio length',
                `too short (${secToMmss(context.audioDuration)}s)`,
             ]),
@@ -26,7 +19,7 @@ export const audioExecutor: ICheckExecutor<IAudioParams> = {
          return [
             {
                id: 'audio.no-audio',
-               checkId: audioDefinition.id,
+               checkId: audioExecutor.id,
                code: 'no-audio',
                message: [
                   { type: 'text', text: 'No audio' },
@@ -45,7 +38,7 @@ export const audioExecutor: ICheckExecutor<IAudioParams> = {
 };
 
 export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
-   id: coverImageDefinition.id,
+   id: 'coverImage',
    run(context, _params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       const cover = context.load.cover;
@@ -53,7 +46,7 @@ export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
          return [
             {
                id: 'coverImage.no-cover',
-               checkId: coverImageDefinition.id,
+               checkId: coverImageExecutor.id,
                code: 'no-cover',
                message: [
                   { type: 'text', text: 'No cover image' },
@@ -73,7 +66,7 @@ export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
       if (!dimensions) return results;
       if (dimensions.width !== dimensions.height) {
          results.push(
-            textCheckResult(coverImageDefinition.id, 'not-square', 'error', [
+            textCheckResult(coverImageExecutor.id, 'not-square', 'error', [
                'Cover image is not square',
                'resize to fit square',
             ]),
@@ -82,7 +75,7 @@ export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
       if (signal.aborted) return [];
       if (dimensions.width < 256 || dimensions.height < 256) {
          results.push(
-            textCheckResult(coverImageDefinition.id, 'too-small', 'error', [
+            textCheckResult(coverImageExecutor.id, 'too-small', 'error', [
                'Cover image is too small',
                'require at least 256x256',
             ]),
@@ -93,13 +86,13 @@ export const coverImageExecutor: ICheckExecutor<ICoverImageParams> = {
 };
 
 export const previewTimeExecutor: ICheckExecutor<IPreviewTimeParams> = {
-   id: previewTimeDefinition.id,
+   id: 'previewTime',
    run(context, _params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       const { previewStartTime, previewDuration } = context.info.audio;
       return previewStartTime === 12 && previewDuration === 10
          ? [
-              textCheckResult(previewTimeDefinition.id, 'default-preview', 'info', [
+              textCheckResult(previewTimeExecutor.id, 'default-preview', 'info', [
                  'Default preview time',
                  "strongly recommended to set for audience's 1st impression",
               ]),

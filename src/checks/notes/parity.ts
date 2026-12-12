@@ -1,96 +1,85 @@
 import { NoteColor, PosX, wrapper } from 'bsmap';
-import * as parity from 'bsmap/extensions/parity';
+import { Parity } from 'bsmap/extensions/parity';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { parityDefinition, type IParityParams } from './checks.definition.ts';
+import { NoteResult, createNoteExecutor, appendTimedNoteResult } from './transitionalNoteResults';
+import type { IParityParams } from './checks.definition.ts';
 
-export function runLegacy(
-   args: ICheckArgs,
-   params: IParityParams,
-   signal: AbortSignal,
-): NoteResult[] {
-   const last: { [key: number]: wrapper.IWrapColorNote } = {};
-   const swings: { [key: number]: wrapper.IWrapColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
-   };
-   const bombs: { [key: number]: wrapper.IWrapBombNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
-   };
-   const lastBombs: { [key: number]: wrapper.IWrapBombNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
-   };
-   const bombNotes = args.beatmap.orderedDifficulty.bombNotes;
-   const checks: { [key: number]: parity.Parity<wrapper.IWrapColorNote, wrapper.IWrapBombNote> } = {
-      [NoteColor.RED]: new parity.Parity(
-         args.beatmap.orderedDifficulty.colorNotes,
-         bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_LEFT),
-         0,
-         params.warningThres,
-         params.errorThres,
-         params.allowedRot,
-      ),
-      [NoteColor.BLUE]: new parity.Parity(
-         args.beatmap.orderedDifficulty.colorNotes,
-         bombNotes.filter(({ posX }) => posX === PosX.MIDDLE_RIGHT),
-         1,
-         params.warningThres,
-         params.errorThres,
-         params.allowedRot,
-      ),
-   };
-   const warning: wrapper.IWrapColorNote[] = [];
-   const error: wrapper.IWrapColorNote[] = [];
-   const add = (color: number, status: string | undefined) => {
-      if (status === 'warning') warning.push(swings[color][0]);
-      if (status === 'error') error.push(swings[color][0]);
-   };
-   // Same-beat bombs follow color notes in the container. The analyzer applies its reset cutoff.
-   const getSwingBombs = (color: number) =>
-      bombs[color].length ? lastBombs[color].concat(bombs[color]) : lastBombs[color];
-   for (const item of args.beatmap.noteContainer) {
-      if (signal.aborted) return [];
-      if (item.type === ObjectContainerType.COLOR && last[item.data.color]) {
-         if (
-            nextNoteSwing(
-               item.data,
-               last[item.data.color],
-               args.beatmap.timeProcessor,
-               swings[item.data.color],
-            )
-         ) {
-            const color = item.data.color;
-            const swingBombs = getSwingBombs(color);
-            add(color, checks[color].check(swings[color], swingBombs));
-            checks[color].next(swings[color], swingBombs);
-            lastBombs[color] = bombs[color];
-            bombs[color] = [];
-            swings[color] = [];
-         }
-      }
-      if (item.type === ObjectContainerType.BOMB) {
-         bombs[NoteColor.RED].push(item.data);
-         bombs[NoteColor.BLUE].push(item.data);
-      }
-      if (item.type === ObjectContainerType.COLOR) {
-         last[item.data.color] = item.data;
-         swings[item.data.color].push(item.data);
-      }
-   }
-   for (let color = 0; color < 2; color++) {
-      if (signal.aborted) return [];
-      if (last[color]) {
-         add(color, checks[color].check(swings[color], getSwingBombs(color)));
-      }
-   }
-   const output: NoteResult[] = [];
-   if (warning.length)
-      output.push(timedNoteResult('warning', 'parity-warning', 'Parity warning', warning));
-   if (error.length) output.push(timedNoteResult('error', 'parity-error', 'Parity error', error));
-   return output;
+interface ParityHand {
+   analyzer: Parity<wrapper.IWrapColorNote, wrapper.IWrapBombNote>;
+   swing: wrapper.IWrapColorNote[];
+   bombs: wrapper.IWrapBombNote[];
+   previousBombs: wrapper.IWrapBombNote[];
 }
-export const parityExecutor = createNoteExecutor(parityDefinition, runLegacy);
+
+function checkParity(args: ICheckArgs, params: IParityParams, signal: AbortSignal): NoteResult[] {
+   const { noteContainer, timeProcessor, orderedDifficulty } = args.beatmap;
+   const { colorNotes, bombNotes } = orderedDifficulty;
+   function createHand(color: number, column: number): ParityHand {
+      return {
+         analyzer: new Parity(
+            colorNotes,
+            bombNotes.filter(({ posX }) => posX === column),
+            color,
+            params.warningThres,
+            params.errorThres,
+            params.allowedRot,
+         ),
+         swing: [],
+         bombs: [],
+         previousBombs: [],
+      };
+   }
+
+   const hands: Record<number, ParityHand> = {
+      [NoteColor.RED]: createHand(NoteColor.RED, PosX.MIDDLE_LEFT),
+      [NoteColor.BLUE]: createHand(NoteColor.BLUE, PosX.MIDDLE_RIGHT),
+   };
+   const warnings: wrapper.IWrapColorNote[] = [];
+   const errors: wrapper.IWrapColorNote[] = [];
+
+   function checkSwing({ analyzer, swing, bombs, previousBombs }: ParityHand) {
+      // Same-beat bombs follow notes. Let the analyzer apply its reset cutoff across both swings.
+      const nearbyBombs = bombs.length ? previousBombs.concat(bombs) : previousBombs;
+      const status = analyzer.check(swing, nearbyBombs);
+      if (status === 'warning') warnings.push(swing[0]);
+      if (status === 'error') errors.push(swing[0]);
+      return nearbyBombs;
+   }
+
+   for (const item of noteContainer) {
+      if (signal.aborted) return [];
+      if (item.type === ObjectContainerType.BOMB) {
+         hands[NoteColor.RED].bombs.push(item.data);
+         hands[NoteColor.BLUE].bombs.push(item.data);
+         continue;
+      }
+      if (item.type !== ObjectContainerType.COLOR) continue;
+      const note = item.data;
+      const hand = hands[note.color];
+      const previous = hand.swing.at(-1);
+      if (previous && nextNoteSwing(note, previous, timeProcessor, hand.swing)) {
+         const nearbyBombs = checkSwing(hand);
+         hand.analyzer.next(hand.swing, nearbyBombs);
+         hand.previousBombs = hand.bombs;
+         hand.bombs = [];
+         hand.swing = [];
+      }
+      hand.swing.push(note);
+   }
+   for (const color of [NoteColor.RED, NoteColor.BLUE]) {
+      if (signal.aborted) return [];
+      const hand = hands[color];
+      if (hand.swing.length) checkSwing(hand);
+   }
+
+   const results: NoteResult[] = [];
+   appendTimedNoteResult(results, 'warning', 'parity-warning', 'Parity warning', warnings);
+   appendTimedNoteResult(results, 'error', 'parity-error', 'Parity error', errors);
+   return results;
+}
+
+export const parityExecutor = createNoteExecutor('parity', checkParity);
+
+export { checkParity as runLegacy };

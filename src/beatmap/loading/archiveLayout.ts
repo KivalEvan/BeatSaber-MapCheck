@@ -1,4 +1,3 @@
-import { strFromU8 } from 'fflate';
 import { ARCHIVE_LIMITS } from './resourceLimits.ts';
 
 interface IZipEntry {
@@ -25,6 +24,21 @@ export interface IArchiveEntryRange extends IZipEntry {
 
 const UINT32_MAX = 0xffffffff;
 const DESCRIPTOR_SIGNATURE = 0x08074b50;
+const UTF8_NAME_FLAG = 1 << 11;
+const NAME_DECODE_CHUNK = 16_384;
+const utf8 = new TextDecoder();
+
+function decodeEntryName(bytes: Uint8Array, flags: number): string {
+   if (flags & UTF8_NAME_FLAG) return utf8.decode(bytes);
+   // Unflagged names historically map each byte directly to a code point.
+   // TextDecoder('latin1') would reinterpret bytes 0x80–0x9f as Windows-1252.
+   let name = '';
+   // ZIP names can exceed the argument limit before path validation.
+   for (let start = 0; start < bytes.length; start += NAME_DECODE_CHUNK) {
+      name += String.fromCharCode(...bytes.subarray(start, start + NAME_DECODE_CHUNK));
+   }
+   return name;
+}
 
 function invalidMetadata(): never {
    throw new Error('Archive contains invalid file metadata.');
@@ -162,7 +176,7 @@ export function readArchiveDirectory(source: Uint8Array): IZipDirectory {
       if (disk !== 0 || flags & (1 | 64 | 8192)) invalidMetadata();
       const nameBytes = source.subarray(cursor + 46, nameEnd);
       entries.push({
-         name: strFromU8(nameBytes, !(flags & 2048)),
+         name: decodeEntryName(nameBytes, flags),
          nameBytes,
          flags,
          compression: reader.u16(cursor + 10),
@@ -243,7 +257,7 @@ export function validateArchiveLayout(
       const extraLength = reader.u16(cursor + 28);
       const dataStart = reader.end(nameEnd, extraLength, directory.offset);
       const nameBytes = source.subarray(cursor + 30, nameEnd);
-      const name = strFromU8(nameBytes, !(flags & 2048));
+      const name = decodeEntryName(nameBytes, flags);
       if (!isSafePath(name)) throw new Error('Archive contains an unsafe file name.');
       const entry = byOffset.get(cursor);
       if (ranges.has(name) || (!entry && names.has(name))) {

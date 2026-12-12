@@ -1,4 +1,9 @@
-import type { IAnalysisRegistry, PackTimedLocations } from '../checks/analysisService.ts';
+import {
+   analyzeChecks,
+   type IAnalysisRegistry,
+   type PackTimedLocations,
+} from '../checks/analysisService.ts';
+import { workerCheckRegistry } from '../checks/workerRegistry.ts';
 import { cachePreparedCheckResults } from './preparedCheckCache.ts';
 import type { IBeatmapContainer } from '../beatmap/container.ts';
 import type { IPreparedMap } from '../beatmap/loading/prepare.ts';
@@ -13,21 +18,6 @@ import type {
 const registries = new WeakMap<IPreparedMap, IAnalysisRegistry>();
 
 type AnalysisRequest = Omit<IAnalysisWorkerRequest, 'type' | 'requestId'>;
-
-let analysisModules: Promise<
-   readonly [
-      typeof import('../checks/analysisService.ts'),
-      typeof import('../checks/workerRegistry.ts'),
-   ]
-> | null = null;
-
-export function loadAnalysisModules() {
-   analysisModules ??= Promise.all([
-      import('../checks/analysisService.ts'),
-      import('../checks/workerRegistry.ts'),
-   ] as const);
-   return analysisModules;
-}
 
 function analysisContexts(request: AnalysisRequest, prepared: IPreparedMap): CheckContext[] {
    const shared = {
@@ -77,7 +67,6 @@ export async function analyzePreparedMap(
    packTimedLocations?: PackTimedLocations,
 ): Promise<IAnalysisSnapshot> {
    const prepared = getPreparedMap();
-   const [{ analyzeChecks }, { workerCheckRegistry }] = await loadAnalysisModules();
    let registry = registries.get(prepared);
    if (!registry) {
       registry = cachePreparedCheckResults(workerCheckRegistry);

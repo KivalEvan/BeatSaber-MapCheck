@@ -1,15 +1,10 @@
 import { isZeroValueObstacle } from 'bsmap';
 import type { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts.ts';
-import {
-   type IZeroObstacleParams,
-   zeroObstacleDefinition,
-   rankableObstacleDefinition,
-   type IRankableObstacleParams,
-} from './checks.definition.ts';
+import type { IZeroObstacleParams, IRankableObstacleParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult.ts';
 
 export const zeroObstacleExecutor: ICheckExecutor<IZeroObstacleParams> = {
-   id: zeroObstacleDefinition.id,
+   id: 'zeroObstacle',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('Zero Obstacle requires a difficulty beatmap.');
@@ -33,7 +28,7 @@ export const zeroObstacleExecutor: ICheckExecutor<IZeroObstacleParams> = {
 
       if (!locations.length) return [];
       return [
-         textCheckResult(zeroObstacleDefinition.id, 'zero-value', 'error', 'Zero value obstacle', {
+         textCheckResult(zeroObstacleExecutor.id, 'zero-value', 'error', 'Zero value obstacle', {
             locations,
          }),
       ];
@@ -41,7 +36,7 @@ export const zeroObstacleExecutor: ICheckExecutor<IZeroObstacleParams> = {
 };
 
 export const rankableObstacleExecutor: ICheckExecutor<IRankableObstacleParams> = {
-   id: rankableObstacleDefinition.id,
+   id: 'rankableObstacle',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('Unrankable Obstacle requires a difficulty beatmap.');
@@ -70,7 +65,7 @@ export const rankableObstacleExecutor: ICheckExecutor<IRankableObstacleParams> =
       return [
          {
             id: 'rankableObstacle.unrankable',
-            checkId: rankableObstacleDefinition.id,
+            checkId: rankableObstacleExecutor.id,
             code: 'unrankable',
             severity: 'rank',
             message: [{ type: 'text', text: 'Unrankable obstacle' }],

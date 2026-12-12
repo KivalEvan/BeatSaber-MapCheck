@@ -1,9 +1,9 @@
 import { DifficultyRanking } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import { timingDifferenceDefinition, type ITimingDifferenceParams } from './checks.definition.ts';
+import type { ITimingDifferenceParams } from './checks.definition.ts';
 
 export const timingDifferenceExecutor: ICheckExecutor<ITimingDifferenceParams> = {
-   id: timingDifferenceDefinition.id,
+   id: 'timingDifference',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Timing Difference requires a difficulty beatmap.');
@@ -57,7 +57,7 @@ export const timingDifferenceExecutor: ICheckExecutor<ITimingDifferenceParams> =
          ? [
               {
                  id: 'timingDifference.timing-difference',
-                 checkId: timingDifferenceDefinition.id,
+                 checkId: timingDifferenceExecutor.id,
                  code: 'timing-difference',
                  severity: 'info',
                  message: [{ type: 'text', text: 'Timing difference' }],

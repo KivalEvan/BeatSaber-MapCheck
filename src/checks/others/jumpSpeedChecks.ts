@@ -5,12 +5,7 @@ import type {
    ILocationRef,
    IDifficultyCheckContext,
 } from '../../types/checks/contracts';
-import {
-   njsDefinition,
-   type INjsParams,
-   type IVnjsParams,
-   vnjsDefinition,
-} from './checks.definition.ts';
+import type { INjsParams, IVnjsParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { njsTarget } from '../../beatmap/njs';
@@ -22,11 +17,11 @@ function staticNjsResult(
    label: string,
    value: string,
 ): ICheckResult {
-   return textCheckResult(njsDefinition.id, code, severity, [label, value]);
+   return textCheckResult(njsExecutor.id, code, severity, [label, value]);
 }
 
 export const njsExecutor: ICheckExecutor<INjsParams> = {
-   id: njsDefinition.id,
+   id: 'njs',
    run(context, _params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.target !== 'difficulty')
@@ -143,7 +138,7 @@ function variableNjsResult(
    locations: ILocationRef[],
    severity: ICheckResult['severity'] = 'warning',
 ): ICheckResult {
-   return textCheckResult(vnjsDefinition.id, code, severity, label, { locations });
+   return textCheckResult(vnjsExecutor.id, code, severity, label, { locations });
 }
 
 function rankingResults(
@@ -244,7 +239,7 @@ function rankingResults(
 }
 
 export const vnjsExecutor: ICheckExecutor<IVnjsParams> = {
-   id: vnjsDefinition.id,
+   id: 'vnjs',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Variable NJS requires a difficulty beatmap.');

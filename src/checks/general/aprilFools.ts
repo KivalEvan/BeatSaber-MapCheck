@@ -1,8 +1,8 @@
 import { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import { aprilFoolsDefinition, type IAprilFoolsParams } from './checks.definition.ts';
+import type { IAprilFoolsParams } from './checks.definition.ts';
 
 export const aprilFoolsExecutor: ICheckExecutor<IAprilFoolsParams> = {
-   id: aprilFoolsDefinition.id,
+   id: 'aprilFools',
    run(context, _params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       const { day, month } = context.facts.date;
@@ -10,7 +10,7 @@ export const aprilFoolsExecutor: ICheckExecutor<IAprilFoolsParams> = {
       return [
          {
             id: 'aprilFools.agentic-am',
-            checkId: aprilFoolsDefinition.id,
+            checkId: aprilFoolsExecutor.id,
             code: 'agentic-am',
             message: [
                { type: 'emphasis', text: ' ⚠️ Agentic AM usage spotted:' },

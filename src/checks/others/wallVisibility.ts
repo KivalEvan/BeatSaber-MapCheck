@@ -2,7 +2,7 @@ import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import type { ICheckExecutor, ICheckResult, ICheckArgs } from '../../types/checks/contracts.ts';
 import { runTransitionalNote, type NoteResult } from '../notes/transitionalNoteResults';
-import { wallVisibilityDefinition, type IWallVisibilityParams } from './checks.definition.ts';
+import type { IWallVisibilityParams } from './checks.definition.ts';
 
 function candidates(
    args: ICheckArgs,
@@ -78,10 +78,10 @@ function candidates(
 }
 
 export const wallVisibilityExecutor: ICheckExecutor<IWallVisibilityParams> = {
-   id: wallVisibilityDefinition.id,
+   id: 'wallVisibility',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Wall visibility requires a difficulty beatmap.');
-      return runTransitionalNote(wallVisibilityDefinition.id, context, params, signal, candidates);
+      return runTransitionalNote(wallVisibilityExecutor.id, context, params, signal, candidates);
    },
 };

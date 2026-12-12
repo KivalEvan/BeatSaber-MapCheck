@@ -7,17 +7,16 @@ import {
    type IAnalysisWorkerRequest,
    type IAnalysisWorkerComplete,
    type IMapWorkerLoadRequest,
-   type IMapWorkerPreloadRequest,
    type IMapWorkerRequest,
    type MapWorkerResponse,
    type IPreparedMapDto,
    type ISerializedWorkerError,
 } from './protocol.ts';
 import { createTimedLocationPacker } from './packedLocations.ts';
-import { analyzePreparedMap, loadAnalysisModules } from './analysisRuntime.ts';
+import { analyzePreparedMap } from './analysisRuntime.ts';
 import type { IGameplaySelection } from '../types/gameplayDiff.ts';
 import type { IAnalysisProgress } from '../types/checks/contracts.ts';
-import type { ITimeProcessorDto } from '../beatmap/timeProcessor.ts';
+import { timeProcessorDto } from '../beatmap/timeProcessor.ts';
 import { createInformationData } from './information.ts';
 import { buildStatsDto } from './stats.ts';
 import { buildNoteDistributions } from './noteDistributions.ts';
@@ -186,27 +185,19 @@ function preparedMapDto(prepared: IPreparedMap): IPreparedMapDto {
       audioInfo: prepared.audioInfo,
       duration: prepared.duration,
       ...(prepared.warnings ? { warnings: prepared.warnings } : {}),
-      beatmaps: prepared.beatmaps.map((beatmap) => {
-         const time = beatmap.timeProcessor as unknown as ITimeProcessorDto;
-         return {
-            info: beatmap.info,
-            ...buildStatsDto(beatmap, prepared.duration),
-            timeProcessor: {
-               bpm: time.bpm,
-               _bpmChange: time._bpmChange,
-               _timeScale: time._timeScale,
-               _offset: time._offset,
-            },
-            noteDistributions: buildNoteDistributions(beatmap.noteContainer),
-            stats: {
-               basicEvents: beatmap.stats.basicEvents,
-               lightColorEventBoxGroups: beatmap.stats.lightColorEventBoxGroups,
-               lightRotationEventBoxGroups: beatmap.stats.lightRotationEventBoxGroups,
-               lightTranslationEventBoxGroups: beatmap.stats.lightTranslationEventBoxGroups,
-               fxEventBoxGroups: beatmap.stats.fxEventBoxGroups,
-            },
-         };
-      }),
+      beatmaps: prepared.beatmaps.map((beatmap) => ({
+         info: beatmap.info,
+         ...buildStatsDto(beatmap, prepared.duration),
+         timeProcessor: timeProcessorDto(beatmap.timeProcessor),
+         noteDistributions: buildNoteDistributions(beatmap.noteContainer),
+         stats: {
+            basicEvents: beatmap.stats.basicEvents,
+            lightColorEventBoxGroups: beatmap.stats.lightColorEventBoxGroups,
+            lightRotationEventBoxGroups: beatmap.stats.lightRotationEventBoxGroups,
+            lightTranslationEventBoxGroups: beatmap.stats.lightTranslationEventBoxGroups,
+            fxEventBoxGroups: beatmap.stats.fxEventBoxGroups,
+         },
+      })),
    };
 }
 
@@ -255,15 +246,6 @@ async function handleAnalysis(request: IAnalysisWorkerRequest): Promise<void> {
    }
 }
 
-async function handlePreload(request: IMapWorkerPreloadRequest): Promise<void> {
-   try {
-      await loadAnalysisModules();
-      workerScope.postMessage({ type: 'preloaded', requestId: request.requestId });
-   } catch (error) {
-      sendError(request.requestId, error);
-   }
-}
-
 workerScope.addEventListener(
    'message',
    (event: MessageEvent<IMapWorkerRequest | AnalysisWorkerRequest>) => {
@@ -276,7 +258,9 @@ workerScope.addEventListener(
       )
          handleMapQuery(request);
       else if (request.type === 'analyze') void handleAnalysis(request);
-      else if (request.type === 'preload') void handlePreload(request);
-      else analysisControllers.get(request.requestId)?.abort();
+      else if (request.type === 'preload') {
+         // The analysis registry is ready before this worker can receive messages.
+         workerScope.postMessage({ type: 'preloaded', requestId: request.requestId });
+      } else analysisControllers.get(request.requestId)?.abort();
    },
 );

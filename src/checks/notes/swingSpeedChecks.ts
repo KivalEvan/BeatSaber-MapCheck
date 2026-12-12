@@ -6,11 +6,7 @@ import {
    timedNoteResult,
    createTimedNoteExecutor,
 } from './transitionalNoteResults.ts';
-import {
-   slowSliderDefinition,
-   type ISlowSliderParams,
-   varySwingDefinition,
-} from './checks.definition.ts';
+import type { ISlowSliderParams } from './checks.definition.ts';
 import type { IBeatmapContainer } from '../../beatmap/container.ts';
 
 function checkSlowSlider(
@@ -35,7 +31,7 @@ function checkSlowSlider(
         ]
       : [];
 }
-export const slowSliderExecutor = createNoteExecutor(slowSliderDefinition, checkSlowSlider);
+export const slowSliderExecutor = createNoteExecutor('slowSlider', checkSlowSlider);
 
 function checkVarySwingSpeed(difficulty: IBeatmapContainer, signal: AbortSignal) {
    const { swingAnalysis } = difficulty;
@@ -47,7 +43,7 @@ function checkVarySwingSpeed(difficulty: IBeatmapContainer, signal: AbortSignal)
 }
 
 export const varySwingExecutor = createTimedNoteExecutor(
-   varySwingDefinition,
+   'varySwing',
    'error',
    'varying-swing-speed',
    'Varying swing speed',

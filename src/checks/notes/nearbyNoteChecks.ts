@@ -12,11 +12,6 @@ import {
 } from '../../beatmap/precalculate.ts';
 import { isNotePointing, noteDistance, isNoteSwingable } from '../../beatmap/objects.ts';
 import { createTimedNoteExecutor } from './transitionalNoteResults.ts';
-import {
-   hitboxPathDefinition,
-   parallelNotesDefinition,
-   handclapDefinition,
-} from './checks.definition.ts';
 
 type HitboxObject = IObjectContainerColor | IObjectContainerBomb;
 const timeTolerance = 0.01;
@@ -66,7 +61,7 @@ function matchesHitboxPath(current: PreparedColorNote, target: HitboxObject): bo
 }
 
 export const hitboxPathExecutor = createTimedNoteExecutor(
-   hitboxPathDefinition,
+   'hitboxPath',
    'error',
    'hitbox-path',
    'Hitbox path',
@@ -90,7 +85,7 @@ function matchesParallelNotes(current: PreparedColorNote, target: HitboxObject):
 }
 
 export const parallelNotesExecutor = createTimedNoteExecutor(
-   parallelNotesDefinition,
+   'parallelNotes',
    'error',
    'parallel-notes',
    'Parallel notes',
@@ -119,7 +114,7 @@ function matchesHandclap(current: PreparedColorNote, target: HitboxObject): bool
 }
 
 export const handclapExecutor = createTimedNoteExecutor(
-   handclapDefinition,
+   'handclap',
    'error',
    'handclap-pattern',
    'Handclap pattern',

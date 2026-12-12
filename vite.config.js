@@ -15,6 +15,12 @@ function offlineWorkerAssetsPlugin() {
       name: 'offline-worker-assets',
       generateBundle(_options, bundle) {
          const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
+         for (const chunk of chunks) {
+            const definition = chunk.moduleIds.find((id) => id.endsWith('.definition.ts'));
+            if (definition) {
+               this.error(`Check controls from ${definition} reached the map worker.`);
+            }
+         }
          const entry = chunks.find(
             (chunk) =>
                chunk.isEntry &&

@@ -2,31 +2,29 @@ import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import type { IBeatmapContainer } from '../../beatmap/container.ts';
 import { isInline, wrapper } from 'bsmap';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { stackedNoteDefinition, type IStackedNoteParams } from './checks.definition.ts';
+import { NoteResult, createNoteExecutor, appendTimedNoteResult } from './transitionalNoteResults';
+import type { IStackedNoteParams } from './checks.definition.ts';
+
+const NOTE_STACK_SECONDS = 0.01;
 
 function checkNote(map: IBeatmapContainer, signal: AbortSignal) {
    const colorNotes = map.orderedDifficulty.colorNotes;
 
    const result: wrapper.IWrapBaseObject[] = [];
-   // to avoid multiple of stack popping up, ignore anything within this time
-   let lastTime = -Infinity;
-   for (let i = 0, len = colorNotes.length; i < len; i++) {
+   let lastStack = -Infinity;
+   for (let i = 0; i < colorNotes.length; i++) {
       if (signal.aborted) return [];
-      if (precalculated(colorNotes[i])[PrecalculateKey.SECOND_TIME] < lastTime + 0.01) {
-         continue;
-      }
-      for (let j = i + 1; j < len; j++) {
+      const note = colorNotes[i];
+      const time = precalculated(note)[PrecalculateKey.SECOND_TIME];
+      // Suppress nearby starting notes, but report each match for the current one.
+      if (time < lastStack + NOTE_STACK_SECONDS) continue;
+      for (let j = i + 1; j < colorNotes.length; j++) {
          if (signal.aborted) return [];
-         if (
-            precalculated(colorNotes[j])[PrecalculateKey.SECOND_TIME] >
-            precalculated(colorNotes[i])[PrecalculateKey.SECOND_TIME] + 0.01
-         ) {
-            break;
-         }
-         if (isInline(colorNotes[j], colorNotes[i])) {
-            result.push(colorNotes[i]);
-            lastTime = precalculated(colorNotes[i])[PrecalculateKey.SECOND_TIME];
+         const other = colorNotes[j];
+         if (precalculated(other)[PrecalculateKey.SECOND_TIME] > time + NOTE_STACK_SECONDS) break;
+         if (isInline(other, note)) {
+            result.push(note);
+            lastStack = time;
          }
       }
    }
@@ -76,22 +74,29 @@ function checkBomb(map: IBeatmapContainer, signal: AbortSignal) {
    return result;
 }
 
-export function runLegacy(
+function checkStacks(
    args: ICheckArgs,
-   params: IStackedNoteParams,
+   _params: IStackedNoteParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const resultNote = checkNote(args.beatmap, signal);
-   const resultBomb = checkBomb(args.beatmap, signal);
-
    const results: NoteResult[] = [];
-   if (resultNote.length) {
-      results.push(timedNoteResult('error', 'stacked-note', 'Stacked note', resultNote));
-   }
-   if (resultBomb.length) {
-      results.push(timedNoteResult('error', 'stacked-bomb', 'Stacked bomb', resultBomb));
-   }
-
+   appendTimedNoteResult(
+      results,
+      'error',
+      'stacked-note',
+      'Stacked note',
+      checkNote(args.beatmap, signal),
+   );
+   appendTimedNoteResult(
+      results,
+      'error',
+      'stacked-bomb',
+      'Stacked bomb',
+      checkBomb(args.beatmap, signal),
+   );
    return results;
 }
-export const stackedNoteExecutor = createNoteExecutor(stackedNoteDefinition, runLegacy);
+
+export const stackedNoteExecutor = createNoteExecutor('stackedNote', checkStacks);
+
+export { checkStacks as runLegacy };

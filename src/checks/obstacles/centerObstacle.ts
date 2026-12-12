@@ -1,10 +1,10 @@
 import { PosX, PosY } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import { centerObstacleDefinition, type ICenterObstacleParams } from './checks.definition.ts';
+import type { ICenterObstacleParams } from './checks.definition.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 export const centerObstacleExecutor: ICheckExecutor<ICenterObstacleParams> = {
-   id: centerObstacleDefinition.id,
+   id: 'centerObstacle',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('2-wide Center Obstacle requires a difficulty beatmap.');
@@ -69,7 +69,7 @@ export const centerObstacleExecutor: ICheckExecutor<ICenterObstacleParams> = {
       return [
          {
             id: 'centerObstacle.center',
-            checkId: centerObstacleDefinition.id,
+            checkId: centerObstacleExecutor.id,
             code: 'center-obstacle',
             severity: 'error',
             message: [{ type: 'text', text: '2-wide center obstacle' }],

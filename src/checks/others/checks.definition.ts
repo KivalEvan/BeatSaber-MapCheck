@@ -6,11 +6,9 @@ import {
    type IToggleCheckParams,
 } from '../../types/checks/order';
 import type { IJsonObject } from '../../types/checks/contracts';
+import { DifficultyLabelRules } from '../sharedRules.ts';
 
-export enum DifficultyLabelRules {
-   Characters = 'characters',
-   BeatLeader = 'beatleader',
-}
+export { DifficultyLabelRules } from '../sharedRules.ts';
 
 export const difficultyLabelDefinition = defineCheckWithToggle({
    id: 'difficultyLabel',

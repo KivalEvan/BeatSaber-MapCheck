@@ -1,76 +1,91 @@
-import type { ICheckArgs } from '../../types/checks/contracts.ts';
-import { IObjectContainerBomb, ObjectContainerType } from '../../beatmap/container';
-import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
-import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { NoteDirection } from 'bsmap';
+import type { ICheckArgs } from '../../types/checks/contracts.ts';
+import {
+   type IObjectContainer,
+   type IObjectContainerBomb,
+   ObjectContainerType,
+} from '../../beatmap/container';
+import {
+   PrecalculateKey,
+   precalculated,
+   type PreparedBombNote,
+   type PreparedColorNote,
+} from '../../beatmap/precalculate';
+import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import { createTimedNoteExecutor } from './transitionalNoteResults';
-import { hammerHitDefinition } from './checks.definition.ts';
 
-function check(args: ICheckArgs, signal: AbortSignal) {
-   if (signal.aborted) return [];
+const BOMB_BEFORE_SECONDS = 0.125;
+const BOMB_AFTER_SECONDS = 0.075;
+const MATCH_GAP_SECONDS = 0.01;
+const MAX_BOMB_DISTANCE = 2;
+const PATH_ANGLE = 15;
+const ANGLE_EPSILON = 0.001;
 
-   const noteContainer = args.beatmap.noteContainer;
-   const bombNotes: IObjectContainerBomb[] = [];
+function hammerCandidates(objects: readonly IObjectContainer[]) {
+   const bombs: IObjectContainerBomb[] = [];
    let previousTime = -Infinity;
-   let sortedBySecondTime = true;
-   for (const note of noteContainer) {
-      if (note.type !== ObjectContainerType.BOMB && note.type !== ObjectContainerType.COLOR) {
+   for (const object of objects) {
+      if (object.type !== ObjectContainerType.BOMB && object.type !== ObjectContainerType.COLOR)
          continue;
+      const time = precalculated(object.data)[PrecalculateKey.SECOND_TIME];
+      if (!Number.isFinite(time) || time < previousTime) {
+         // Unordered times require the original mixed scan, including its note cutoffs.
+         const notes = objects.filter(
+            ({ type }) => type === ObjectContainerType.COLOR || type === ObjectContainerType.BOMB,
+         );
+         return { notes, candidates: notes, ordered: false };
       }
-      const time = precalculated(note.data)[PrecalculateKey.SECOND_TIME];
-      if (!Number.isFinite(time) || time < previousTime) sortedBySecondTime = false;
       previousTime = time;
-      if (note.type === ObjectContainerType.BOMB) bombNotes.push(note);
+      if (object.type === ObjectContainerType.BOMB) bombs.push(object);
    }
-   // On unsorted times, preserve the old full scan and its last rejected index.
-   const relevant = sortedBySecondTime
-      ? noteContainer
-      : noteContainer.filter(
-           (note) =>
-              note.type === ObjectContainerType.BOMB || note.type === ObjectContainerType.COLOR,
-        );
-   const candidates = sortedBySecondTime ? bombNotes : relevant;
+   return { notes: objects, candidates: bombs, ordered: true };
+}
+
+function inSwingPath(note: PreparedColorNote, bomb: PreparedBombNote) {
+   return (
+      note.direction !== NoteDirection.ANY &&
+      noteDistance(note, bomb) <= MAX_BOMB_DISTANCE &&
+      (isNotePointing(note, bomb, PATH_ANGLE) ||
+         !isNotePointing(note, bomb, 180 - PATH_ANGLE - ANGLE_EPSILON))
+   );
+}
+
+function checkHammerHits(args: ICheckArgs, signal: AbortSignal) {
+   if (signal.aborted) return [];
+   const { notes, candidates, ordered } = hammerCandidates(args.beatmap.noteContainer);
    const result: PreparedColorNote[] = [];
-   let lastTime = -Infinity;
+   let lastMatchTime = -Infinity;
    let start = 0;
-   for (const current of relevant) {
+   for (const current of notes) {
       if (signal.aborted) return [];
       if (current.type !== ObjectContainerType.COLOR) continue;
-      const time = precalculated(current.data)[PrecalculateKey.SECOND_TIME];
-      if (time < lastTime + 0.01) continue;
+      const note = current.data;
+      const time = precalculated(note)[PrecalculateKey.SECOND_TIME];
+      if (time < lastMatchTime + MATCH_GAP_SECONDS) continue;
 
       for (let index = start; index < candidates.length; index++) {
          if (signal.aborted) return [];
          const target = candidates[index];
          const targetTime = precalculated(target.data)[PrecalculateKey.SECOND_TIME];
-         if (targetTime + 0.125 < time) {
-            start = sortedBySecondTime ? index + 1 : index;
+         if (targetTime + BOMB_BEFORE_SECONDS < time) {
+            // The fallback revisits the last rejected candidate on the next note.
+            start = ordered ? index + 1 : index;
             continue;
          }
-         if (targetTime > time + 0.075) break;
-         if (
-            target.type !== ObjectContainerType.BOMB ||
-            current.data.direction === NoteDirection.ANY
-         )
-            continue;
-
-         if (
-            noteDistance(current.data, target.data) <= 2 &&
-            (isNotePointing(current.data, target.data, 15) ||
-               !isNotePointing(current.data, target.data, 165 - 0.001))
-         ) {
-            result.push(current.data);
-            lastTime = time;
-         }
+         if (targetTime > time + BOMB_AFTER_SECONDS) break;
+         if (target.type !== ObjectContainerType.BOMB || !inSwingPath(note, target.data)) continue;
+         // Suppress nearby starting notes, but retain each matching bomb for this one.
+         result.push(note);
+         lastMatchTime = time;
       }
    }
    return result;
 }
 
 export const hammerHitExecutor = createTimedNoteExecutor(
-   hammerHitDefinition,
+   'hammerHit',
    'error',
    'hammer-hit',
    'Hammer hit',
-   check,
+   checkHammerHits,
 );

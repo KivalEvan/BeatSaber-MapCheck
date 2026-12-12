@@ -14,7 +14,7 @@ import {
    wrapper,
 } from 'bsmap';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
-import { invalidObjectDefinition, type IInvalidObjectParams } from './checks.definition.ts';
+import type { IInvalidObjectParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult';
 
 function isValidBaseNote(obj: wrapper.IWrapBaseNote): boolean {
@@ -147,11 +147,11 @@ const outputOrder = Object.fromEntries(
 );
 
 function result(code: string, label: string, locations: ILocationRef[]): ICheckResult {
-   return textCheckResult(invalidObjectDefinition.id, code, 'error', label, { locations });
+   return textCheckResult(invalidObjectExecutor.id, code, 'error', label, { locations });
 }
 
 export const invalidObjectExecutor: ICheckExecutor<IInvalidObjectParams> = {
-   id: invalidObjectDefinition.id,
+   id: 'invalidObject',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Invalid Object requires a difficulty beatmap.');

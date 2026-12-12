@@ -1,3 +1,5 @@
+import type { TimeProcessor } from 'bsmap';
+
 export interface IBpmChangeDto {
    readonly time: number;
    readonly BPM: number;
@@ -15,6 +17,18 @@ export interface ITimeProcessorDto {
    readonly _bpmChange: readonly IBpmChangeDto[];
    readonly _timeScale: readonly ITimeScaleDto[];
    readonly _offset: number;
+}
+
+const MILLISECONDS_PER_SECOND = 1000;
+
+export function timeProcessorDto(time: TimeProcessor): ITimeProcessorDto {
+   return {
+      bpm: time.bpm,
+      _bpmChange: time.change,
+      // Map preparation rejects missing and nonpositive scales before publishing a chart.
+      _timeScale: time.timescale as readonly ITimeScaleDto[],
+      _offset: time.offset / MILLISECONDS_PER_SECOND,
+   };
 }
 
 export function toRealTime(time: ITimeProcessorDto, beat: number, timescale = true): number {

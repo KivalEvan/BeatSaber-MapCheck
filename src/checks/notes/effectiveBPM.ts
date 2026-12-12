@@ -5,12 +5,9 @@ import type {
    ICheckResult,
    IDifficultyCheckContext,
 } from '../../types/checks/contracts.ts';
-import { NoteResult, runTransitionalNote, timedNoteResult } from './transitionalNoteResults';
-import {
-   adjustEffectiveBPMParams,
-   effectiveBPMDefinition,
-   type IEffectiveBPMParams,
-} from './checks.definition.ts';
+import { NoteResult, runTransitionalNote, appendTimedNoteResult } from './transitionalNoteResults';
+import type { IEffectiveBPMParams } from './checks.definition.ts';
+import { adjustEffectiveBPMParams } from '../sharedRules.ts';
 
 const SCORE_SABER_SUSTAINED_EBPM = 350;
 const SCORE_SABER_MAXIMUM_EBPM = 425;
@@ -46,7 +43,7 @@ function scoreSaberBurstReview(
    return [
       {
          id: 'effectiveBPM.score-saber-burst-review',
-         checkId: effectiveBPMDefinition.id,
+         checkId: effectiveBPMExecutor.id,
          code: 'score-saber-burst-review',
          severity: 'warning',
          message: [
@@ -72,55 +69,56 @@ function scoreSaberBurstReview(
    ];
 }
 
-export function runLegacy(
+function checkEffectiveBPM(
    args: ICheckArgs,
    params: IEffectiveBPMParams,
    signal: AbortSignal,
 ): NoteResult[] {
    if (signal.aborted) return [];
-   const ebpmThres = params.ebpmThres + 0.001;
-   const ebpmsThres = params.ebpmsThres + 0.001;
-   const base = [];
+   const baseLimit = params.ebpmThres + EBPM_TOLERANCE;
+   const swingLimit = params.ebpmsThres + EBPM_TOLERANCE;
+   const fastIntervals = [];
+   const fastSwings = [];
    for (const swing of args.beatmap.swingAnalysis.container) {
-      if (swing.ebpm > ebpmThres) base.push(swing.data[0]);
-   }
-   if (signal.aborted) return [];
-   const swing = [];
-   for (const item of args.beatmap.swingAnalysis.container) {
-      if (item.ebpmSwing > ebpmsThres) swing.push(item.data[0]);
+      if (swing.ebpm > baseLimit) fastIntervals.push(swing.data[0]);
+      if (swing.ebpmSwing > swingLimit) fastSwings.push(swing.data[0]);
    }
    const results: NoteResult[] = [];
-   if (base.length)
-      results.push(
-         timedNoteResult('warning', 'effective-bpm', `>${params.ebpmThres}EBPM warning`, base),
-      );
-   if (swing.length)
-      results.push(
-         timedNoteResult(
-            'warning',
-            'effective-bpm-swing',
-            `>${params.ebpmsThres}EBPM (swing) warning`,
-            swing,
-         ),
-      );
+   appendTimedNoteResult(
+      results,
+      'warning',
+      'effective-bpm',
+      `>${params.ebpmThres}EBPM warning`,
+      fastIntervals,
+   );
+   appendTimedNoteResult(
+      results,
+      'warning',
+      'effective-bpm-swing',
+      `>${params.ebpmsThres}EBPM (swing) warning`,
+      fastSwings,
+   );
    return results;
 }
+
 export const effectiveBPMExecutor: ICheckExecutor<IEffectiveBPMParams> = {
-   id: effectiveBPMDefinition.id,
+   id: 'effectiveBPM',
    run(context, params, signal): ICheckResult[] {
       const adjusted =
          context.target === 'difficulty' && params.adjustToBpm
             ? adjustEffectiveBPMParams(params, context.beatmap.timeProcessor.bpm)
             : params;
       const results = runTransitionalNote(
-         effectiveBPMDefinition.id,
+         effectiveBPMExecutor.id,
          context,
          adjusted,
          signal,
-         runLegacy,
+         checkEffectiveBPM,
       );
       if (params.scoreSaberBursts && context.target === 'difficulty')
          results.push(...scoreSaberBurstReview(context, signal));
       return signal.aborted ? [] : results;
    },
 };
+
+export { checkEffectiveBPM as runLegacy };

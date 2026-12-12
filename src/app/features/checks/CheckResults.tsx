@@ -325,14 +325,31 @@ function OutputStatus(props: { completed?: string }) {
    );
 }
 
-export function OutputBox({
-   general,
-   onNavigateToCheck,
-}: {
-   general: boolean;
-   onNavigateToCheck: (checkId: string) => void;
-}) {
-   const app = useApp();
+function CheckFailures(props: { failures: readonly IAnalysisFailure[]; general: boolean }) {
+   return (
+      <div
+         class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${checkResultsStyles['checks__output-failure']}`}
+         role="alert"
+      >
+         <strong>Some checks could not complete.</strong>
+         <ul>
+            <For each={props.failures}>
+               {(failure) => (
+                  <li>
+                     <strong>
+                        {getCheckDefinition(failure.checkId)?.title ?? failure.checkId}
+                     </strong>
+                     {`: ${failure.message}`}
+                  </li>
+               )}
+            </For>
+         </ul>
+         Refresh {props.general ? 'general' : 'per-difficulty'} results to retry.
+      </div>
+   );
+}
+
+function createLocationNavigation(isActive: Accessor<boolean>) {
    let box!: HTMLDivElement;
    const tooltip = document.createElement('div');
    tooltip.className = checkResultsStyles['checks__time-tooltip'];
@@ -391,9 +408,6 @@ export function OutputBox({
    const hideChipTooltip = (event: MouseEvent | FocusEvent) => {
       if (chipFrom(event.target) && !chipFrom(event.relatedTarget)) hideTooltip();
    };
-   const hasLocations = () =>
-      output().available &&
-      output().results.some((result) => result.locations?.length || result.groupLocations?.length);
    const handleArrow = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const current = chipFrom(event.target);
@@ -429,7 +443,27 @@ export function OutputBox({
       window.removeEventListener('resize', positionTooltip);
       window.removeEventListener('keydown', dismissTooltip);
    });
+   return {
+      setBox(element: HTMLDivElement) {
+         box = element;
+      },
+      showChipTooltip,
+      hideChipTooltip,
+      hideTooltip,
+      handleArrow,
+   };
+}
+
+export function OutputBox({
+   general,
+   onNavigateToCheck,
+}: {
+   general: boolean;
+   onNavigateToCheck: (checkId: string) => void;
+}) {
+   const app = useApp();
    const isActive = () => app.activeMainTab() === 'checks';
+   const navigation = createLocationNavigation(isActive);
    // Retain hidden formatting; consumers catch up once when Checks becomes active.
    const settings = createMemo<PresentationSettings>((previous) => {
       if (!isActive() && previous) return previous;
@@ -480,15 +514,18 @@ export function OutputBox({
          ),
       };
    }, emptyOutput);
+   const hasLocations = () =>
+      output().available &&
+      output().results.some((result) => result.locations?.length || result.groupLocations?.length);
    createRenderEffect(() => {
       isActive();
       settings();
       output();
-      hideTooltip();
+      navigation.hideTooltip();
    });
    return (
       <div
-         ref={box}
+         ref={navigation.setBox}
          class={checkResultsStyles['checks__output-box']}
          data-scope={general ? 'general' : 'difficulty'}
          tabIndex={hasLocations() ? 0 : undefined}
@@ -498,37 +535,18 @@ export function OutputBox({
                ? 'Check locations. Press Right Arrow to inspect; use Left and Right Arrow to move between locations.'
                : undefined
          }
-         onKeyDown={handleArrow}
-         onPointerOver={showChipTooltip}
-         onPointerOut={hideChipTooltip}
-         onFocusIn={showChipTooltip}
-         onFocusOut={hideChipTooltip}
+         onKeyDown={navigation.handleArrow}
+         onPointerOver={navigation.showChipTooltip}
+         onPointerOut={navigation.hideChipTooltip}
+         onFocusIn={navigation.showChipTooltip}
+         onFocusOut={navigation.hideChipTooltip}
       >
          <Show
             when={errorMessage()}
             fallback={
                <Show when={output().available} fallback={<OutputStatus />}>
                   <Show when={output().failures.length}>
-                     <div
-                        class={`${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${checkResultsStyles['checks__output-failure']}`}
-                        role="alert"
-                     >
-                        <strong>Some checks could not complete.</strong>
-                        <ul>
-                           <For each={output().failures}>
-                              {(failure) => (
-                                 <li>
-                                    <strong>
-                                       {getCheckDefinition(failure.checkId)?.title ??
-                                          failure.checkId}
-                                    </strong>
-                                    {`: ${failure.message}`}
-                                 </li>
-                              )}
-                           </For>
-                        </ul>
-                        Refresh {general ? 'general' : 'per-difficulty'} results to retry.
-                     </div>
+                     <CheckFailures failures={output().failures} general={general} />
                   </Show>
                   <For
                      each={output().results}

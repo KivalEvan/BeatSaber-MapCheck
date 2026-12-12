@@ -1,61 +1,55 @@
-import { NoteColor, wrapper } from 'bsmap';
+import { NoteColor } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { speedPauseDefinition, type ISpeedPauseParams } from './checks.definition.ts';
+import type { ISpeedPauseParams } from './checks.definition.ts';
 
-export function runLegacy(
+function checkSpeedPauses(
    args: ICheckArgs,
    params: ISpeedPauseParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const lastNote: { [key: number]: PreparedColorNote } = {};
-   const lastNotePause: { [key: number]: PreparedColorNote } = {};
-   const maybePause: { [key: number]: boolean } = {
-      [NoteColor.RED]: false,
-      [NoteColor.BLUE]: false,
-   };
-   const swingNotes: { [key: number]: PreparedColorNote[] } = {
+   const { timeProcessor, orderedDifficulty } = args.beatmap;
+   const swings: Record<number, PreparedColorNote[]> = {
       [NoteColor.RED]: [],
       [NoteColor.BLUE]: [],
    };
-   const result: wrapper.IWrapColorNote[] = [];
-   for (const note of args.beatmap.orderedDifficulty.colorNotes) {
+   const pauseStart: Record<number, PreparedColorNote | undefined> = {};
+   const recoveryWindow = params.maxTime * 2;
+   const pauseWindow = params.maxTime * 3;
+   const result: PreparedColorNote[] = [];
+   for (const note of orderedDifficulty.colorNotes) {
       if (signal.aborted) return [];
-      if (lastNote[note.color]) {
+      const { color } = note;
+      const swing = swings[color];
+      const swingStart = swing[0];
+      if (!swingStart || !nextNoteSwing(note, swingStart, timeProcessor, swing)) {
+         swing.push(note);
+         continue;
+      }
+
+      const startTime = precalculated(swingStart)[PrecalculateKey.SECOND_TIME];
+      const gap = precalculated(note)[PrecalculateKey.SECOND_TIME] - startTime;
+      if (gap <= recoveryWindow) {
+         // A fast recovery only counts while both sabers have a pending pause.
+         const paused = pauseStart[color];
+         const otherColor = color === NoteColor.RED ? NoteColor.BLUE : NoteColor.RED;
          if (
-            nextNoteSwing(
-               note,
-               lastNote[note.color],
-               args.beatmap.timeProcessor,
-               swingNotes[note.color],
-            )
-         ) {
-            if (
-               precalculated(note)[PrecalculateKey.SECOND_TIME] -
-                  precalculated(lastNote[note.color])[PrecalculateKey.SECOND_TIME] <=
-               params.maxTime * 2
-            ) {
-               if (
-                  maybePause[NoteColor.RED] &&
-                  maybePause[NoteColor.BLUE] &&
-                  precalculated(lastNote[note.color])[PrecalculateKey.SECOND_TIME] -
-                     precalculated(lastNotePause[note.color])[PrecalculateKey.SECOND_TIME] <=
-                     params.maxTime * 3
-               )
-                  result.push(lastNote[note.color]);
-               maybePause[note.color] = false;
-            } else if (!maybePause[note.color]) {
-               maybePause[note.color] = true;
-               lastNotePause[note.color] = lastNote[note.color];
-            }
-            swingNotes[note.color] = [];
-            lastNote[note.color] = note;
-         }
-      } else lastNote[note.color] = note;
-      swingNotes[note.color].push(note);
+            paused &&
+            pauseStart[otherColor] &&
+            startTime - precalculated(paused)[PrecalculateKey.SECOND_TIME] <= pauseWindow
+         )
+            result.push(swingStart);
+         pauseStart[color] = undefined;
+      } else {
+         pauseStart[color] ??= swingStart;
+      }
+      swings[color] = [note];
    }
    return result.length ? [timedNoteResult('warning', 'speed-pause', 'Speed pause', result)] : [];
 }
-export const speedPauseExecutor = createNoteExecutor(speedPauseDefinition, runLegacy);
+
+export const speedPauseExecutor = createNoteExecutor('speedPause', checkSpeedPauses);
+
+export { checkSpeedPauses as runLegacy };

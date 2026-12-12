@@ -1,3 +1,4 @@
+import type { CheckId } from './order.ts';
 import type { wrapper } from 'bsmap';
 import type { IBeatmapContainer } from '../../beatmap/container';
 import type { IMapSchemaIssue } from '../../beatmap/loading/schemaCheck';
@@ -223,8 +224,8 @@ export interface IDifficultyCheckContext extends ICheckContextBase {
 
 export type CheckContext = IGeneralCheckContext | IDifficultyCheckContext;
 
-export interface ICheckExecutor<P extends IJsonObject> {
-   readonly id: string;
+export interface ICheckExecutor<P extends IJsonObject, Id extends string = CheckId> {
+   readonly id: Id;
    run(
       context: CheckContext,
       params: P & { readonly enabled: boolean },

@@ -61,16 +61,21 @@ export interface IBeatmapCounts {
    readonly njsEvents: number;
 }
 
-export interface IBeatmapDto {
-   readonly info: IBeatmapContainer['info'];
-   readonly timeProcessor: ITimeProcessorDto;
-   readonly noteDistributions: readonly INoteDistribution[];
-   readonly stats: IBeatmapDisplayStatsDto;
+export interface IStatsDto {
    readonly statsValues: Readonly<Record<string, string>>;
    readonly counts: IBeatmapCounts;
    readonly eventNames: Readonly<Record<string, string | undefined>>;
    readonly eventGroupNames: Readonly<Record<string, string | undefined>>;
    readonly statsExtensions: IStatsExtensionsDto;
+   /** True when either slider speed is nonzero at the displayed precision. */
+   readonly hasSliderSpeed: boolean;
+}
+
+export interface IBeatmapDto extends IStatsDto {
+   readonly info: IBeatmapContainer['info'];
+   readonly timeProcessor: ITimeProcessorDto;
+   readonly noteDistributions: readonly INoteDistribution[];
+   readonly stats: IBeatmapDisplayStatsDto;
 }
 
 export interface IMapWorkerLoadRequest extends IWorkerMessage<'load'> {

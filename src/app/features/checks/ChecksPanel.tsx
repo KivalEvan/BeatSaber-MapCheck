@@ -34,6 +34,7 @@ const CATEGORIES = [
 ] as const;
 const CATEGORY_TABS = [['all', 'All'], ...CATEGORIES] as const;
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES) as Readonly<Record<string, string>>;
+type CheckDefinition = (typeof checkDefinitions)[number];
 type CheckSort = 'default' | 'title-ascending' | 'title-descending';
 type CheckSettingsVisibility = 'unopened' | 'hidden' | 'visible';
 
@@ -57,7 +58,7 @@ function splitControls(controls: readonly ControlSpec[]) {
    return { enableControl, fields };
 }
 
-function matchesQuery(definition: (typeof checkDefinitions)[number], query: string): boolean {
+function matchesQuery(definition: CheckDefinition, query: string): boolean {
    return (
       !query ||
       definition.title.toLocaleLowerCase().includes(query) ||
@@ -66,11 +67,276 @@ function matchesQuery(definition: (typeof checkDefinitions)[number], query: stri
    );
 }
 
+function CheckOptions({ definition }: { definition: CheckDefinition }) {
+   const app = useApp();
+   const { enableControl, fields } = splitControls(definition.controls);
+   return (
+      <div class={checkControlsStyles.checks__control} data-check-id={definition.id}>
+         <div class={checkControlsStyles['checks__control-title-row']}>
+            <div class={checkControlsStyles['checks__control-heading']}>
+               <h3 id={`checks__control-title-${definition.id}`} tabIndex={-1}>
+                  <Show when={enableControl} fallback={definition.title}>
+                     {(control) => (
+                        <label for={checkControlId(definition.id, control().type, control().key)}>
+                           {definition.title}
+                        </label>
+                     )}
+                  </Show>
+               </h3>
+               <Show when={app.activeCheckCategory() === 'all'}>
+                  <span class={checkControlsStyles['checks__category-label']}>
+                     {CATEGORY_LABELS[definition.category]}
+                  </span>
+               </Show>
+            </div>
+            <Show when={enableControl}>
+               {(control) => (
+                  <div class={controlPartClass('toggle')}>
+                     <CheckControl definition={definition} control={control()} />
+                  </div>
+               )}
+            </Show>
+         </div>
+         <div class={checkControlsStyles['checks__control-copy']}>
+            <p>{definition.description}</p>
+         </div>
+         <div class={checkControlsStyles['checks__control-fields']}>
+            <For each={fields}>
+               {(control) => (
+                  <div class={controlPartClass(control.type)}>
+                     <CheckControl definition={definition} control={control} />
+                  </div>
+               )}
+            </For>
+         </div>
+      </div>
+   );
+}
+
+function CheckSettings(props: { search: string; onSearch: (value: string) => void }) {
+   const app = useApp();
+   const [checkSort, setCheckSort] = createSignal<CheckSort>('default');
+   const visibleDefinitions = createMemo(() => {
+      const category = app.activeCheckCategory();
+      const query = props.search.trim().toLocaleLowerCase();
+      const definitions = checkDefinitions.filter(
+         (definition) =>
+            isCheckVisibleInUi(definition.id) &&
+            (category === 'all' || definition.category === category) &&
+            matchesQuery(definition, query),
+      );
+      const sort = checkSort();
+      return definitions.sort((left, right) => {
+         if (sort === 'title-ascending') return left.title.localeCompare(right.title);
+         if (sort === 'title-descending') return right.title.localeCompare(left.title);
+         return left.order.input - right.order.input;
+      });
+   });
+   return (
+      <>
+         <nav
+            class={`${tabsStyles.tabs__nav} ${checksPanelStyles['checks__category-tabs']}`}
+            aria-label="Check categories"
+            role="tablist"
+            onKeyDown={handleTabListKeyDown}
+         >
+            <For each={CATEGORY_TABS}>
+               {([category, label]) => (
+                  <button
+                     class={`${tabsStyles.tabs__label} ${tabsStyles['tabs__label-text']} ${checksPanelStyles['checks__category-tab']} unselectable`}
+                     id={`tabs__${category}`}
+                     type="button"
+                     role="tab"
+                     aria-selected={app.activeCheckCategory() === category}
+                     aria-controls="panel__checks-settings"
+                     tabIndex={app.activeCheckCategory() === category ? 0 : -1}
+                     onClick={() => app.setActiveCheckCategory(category)}
+                  >
+                     {label}
+                  </button>
+               )}
+            </For>
+         </nav>
+         <div class={checksPanelStyles['checks__settings-tools']}>
+            <label class={checksPanelStyles['checks__search-field']} for="checks__search">
+               <span>Search</span>
+               <input
+                  id="checks__search"
+                  type="search"
+                  placeholder="Search checks"
+                  value={props.search}
+                  onInput={(event) => props.onSearch(event.currentTarget.value)}
+               />
+            </label>
+            <label class={checksPanelStyles['checks__sort-field']} for="checks__sort">
+               <span>Sort</span>
+               <select
+                  id="checks__sort"
+                  value={checkSort()}
+                  onChange={(event) => setCheckSort(event.currentTarget.value as CheckSort)}
+               >
+                  <option value="default">Default</option>
+                  <option value="title-ascending">Name: A-Z</option>
+                  <option value="title-descending">Name: Z-A</option>
+               </select>
+            </label>
+         </div>
+         <div
+            class={`${tabsStyles.tabs__tab} ${checksPanelStyles['checks__category-panel']}`}
+            data-category={app.activeCheckCategory()}
+            id="panel__checks-settings"
+            role="tabpanel"
+            aria-labelledby={`tabs__${app.activeCheckCategory()}`}
+         >
+            <div class="visually-hidden" aria-live="polite">
+               {`${visibleDefinitions().length} checks shown.`}
+            </div>
+            <For
+               each={visibleDefinitions()}
+               fallback={
+                  <p class={checksPanelStyles.checks__empty}>No checks match your search.</p>
+               }
+            >
+               {(definition) => <CheckOptions definition={definition} />}
+            </For>
+         </div>
+      </>
+   );
+}
+
 function GuidanceLink(props: { href: string; children: string }) {
    return (
       <a class="link" href={props.href} target="_blank" rel="noopener noreferrer">
          {props.children}
       </a>
+   );
+}
+
+function ResultGuidance() {
+   const app = useApp();
+   const checkEnabled = (id: string) => app.checkParameters()[id]?.enabled === true;
+   const counts = createMemo(() => selectedBeatmapInSession(app.session(), app.selection)?.counts);
+   const statCount = (key: keyof IBeatmapCounts) => counts()?.[key] ?? 0;
+   const labelLineLimit = () => {
+      const session = app.session();
+      if (session.kind !== 'ready') return 0;
+      return Math.min(
+         3,
+         session.map.metadata.info.difficulties.filter(
+            (difficulty) => difficulty.characteristic === app.selection.characteristic,
+         ).length,
+      );
+   };
+   return (
+      <aside class={checksPanelStyles.checks__guidance} aria-labelledby="checks__guidance-title">
+         <span class={checksPanelStyles['checks__guidance-icon']} aria-hidden="true">
+            <Icon name="info" class={checksPanelStyles['checks__guidance-glyph']} />
+         </span>
+         <div>
+            <strong class={panelStyles['panel-heading']} id="checks__guidance-title">
+               How to read these results
+            </strong>
+            <p>
+               Check results are indicators, not requirements for playability. A map can be playable
+               without resolving every result. Use each result to identify possible problems.
+            </p>
+            <Show when={app.checkPreset() === 'ScoreSaber' || app.checkPreset() === 'BeatLeader'}>
+               <p>
+                  Ranking also requires manual review of timing, readability, metadata and other
+                  criteria.{' '}
+                  <GuidanceLink
+                     href={
+                        app.checkPreset() === 'ScoreSaber'
+                           ? 'https://wiki.scoresaber.com/ranking/criteria'
+                           : 'https://beatleader.wiki/en/ranking/rules/criteria'
+                     }
+                  >
+                     Review the criteria
+                  </GuidanceLink>
+                  .
+               </p>
+            </Show>
+            <Show
+               when={
+                  checkEnabled('wallVisibility') &&
+                  (statCount('obstacles') > 0 ||
+                     (statCount('bombs') > 0 &&
+                        statCount('bombs') + statCount('notes') + statCount('chains') > 1))
+               }
+            >
+               <p>
+                  Review wall and bomb visibility in game; grid overlap cannot establish viewpoint
+                  or occlusion. See the{' '}
+                  <GuidanceLink href="https://wiki.scoresaber.com/ranking/criteria/mapping-criteria#2-patterns">
+                     ScoreSaber wall rules
+                  </GuidanceLink>{' '}
+                  or{' '}
+                  <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
+                     BeatLeader visibility rules
+                  </GuidanceLink>
+                  .
+               </p>
+            </Show>
+            <Show
+               when={
+                  checkEnabled('difficultyLabel') &&
+                  app.checkParameters().difficultyLabel?.rules === 'beatleader'
+               }
+            >
+               <p>
+                  Check difficulty labels in game: at most {labelLineLimit()}{' '}
+                  {labelLineLimit() === 1 ? 'line' : 'lines'} per label, without overlap. Verify
+                  increasing star order with at most 0.5 stars of leniency.{' '}
+                  <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#h-difficulties">
+                     BeatLeader difficulty criteria
+                  </GuidanceLink>
+                  .
+               </p>
+            </Show>
+            <Show
+               when={
+                  checkEnabled('visionBlock') &&
+                  app.checkParameters().visionBlock?.specific === 'beatleader'
+               }
+            >
+               <p>
+                  BeatLeader visibility candidates are heuristic; pass and tech ratings and
+                  exceptions require review in game or with ArcViewer.{' '}
+                  <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
+                     BeatLeader visibility rules
+                  </GuidanceLink>
+                  .
+               </p>
+            </Show>
+            <Show
+               when={
+                  checkEnabled('improperChain') &&
+                  app.checkParameters().improperChain?.BeatLeader === true &&
+                  statCount('chains') > 0
+               }
+            >
+               <p>
+                  Review BeatLeader chain density and section-relative duration: confirm at least
+                  12.5% links versus empty space and a duration no more than twice the section’s
+                  average effective slider duration.
+               </p>
+            </Show>
+            <Show
+               when={
+                  checkEnabled('vnjs') &&
+                  app.checkParameters().vnjs?.reviewGameplay === true &&
+                  statCount('njsEvents') > 0
+               }
+            >
+               <p>
+                  Review variable NJS in game: check speed during easing, base NJS use in
+                  interactable sections, and that future objects stay outside the{' '}
+                  {app.checkParameters().vnjs?.rules === 'beatleader' ? '1.5 m ' : ''}
+                  hittable range.
+               </p>
+            </Show>
+         </div>
+      </aside>
    );
 }
 
@@ -89,7 +355,7 @@ const RESULT_SECTIONS = [
    },
 ] as const;
 
-export function ChecksPanel() {
+function createCheckActions() {
    const app = useApp();
    const [actionFeedback, setActionFeedback] = createSignal<{
       loadId: string;
@@ -104,70 +370,11 @@ export function ChecksPanel() {
    const [exporting, setExporting] = createSignal(false);
    const actions = new AbortController();
    onCleanup(() => actions.abort());
-   const compactViewport = window.matchMedia('(max-width: 760px)');
-   const [settingsVisibility, setSettingsVisibility] = createSignal<CheckSettingsVisibility>(
-      compactViewport.matches ? 'unopened' : 'visible',
-   );
-   const settingsVisible = () => settingsVisibility() === 'visible';
-   // After the first reveal, collapse keeps the controls mounted to retain drafts.
-   const settingsOpened = createMemo(() => settingsVisibility() !== 'unopened');
-   const revealSettingsOnDesktop = (event: MediaQueryListEvent) => {
-      if (!event.matches) setSettingsVisibility('visible');
-   };
-   compactViewport.addEventListener('change', revealSettingsOnDesktop);
-   onCleanup(() => compactViewport.removeEventListener('change', revealSettingsOnDesktop));
-   const [checkSearch, setCheckSearch] = createSignal('');
-   const [checkSort, setCheckSort] = createSignal<CheckSort>('default');
    const workerUnavailable = () => {
       const session = app.session();
       return session.kind === 'ready' && !!session.workerError;
    };
-   const checkEnabled = (id: string) => app.checkParameters()[id]?.enabled === true;
    const selectedMap = () => selectedBeatmapInSession(app.session(), app.selection);
-   const counts = createMemo(() => selectedMap()?.counts);
-   const statCount = (key: keyof IBeatmapCounts) => counts()?.[key] ?? 0;
-   const labelLineLimit = () => {
-      const session = app.session();
-      if (session.kind !== 'ready') return 0;
-      return Math.min(
-         3,
-         session.map.metadata.info.difficulties.filter(
-            (difficulty) => difficulty.characteristic === app.selection.characteristic,
-         ).length,
-      );
-   };
-   const visibleDefinitions = createMemo(() => {
-      if (!settingsOpened()) return [];
-      const category = app.activeCheckCategory();
-      const query = checkSearch().trim().toLocaleLowerCase();
-      const definitions = checkDefinitions.filter(
-         (definition) =>
-            isCheckVisibleInUi(definition.id) &&
-            (category === 'all' || definition.category === category) &&
-            matchesQuery(definition, query),
-      );
-      const sort = checkSort();
-      return definitions.sort((left, right) => {
-         if (sort === 'title-ascending') return left.title.localeCompare(right.title);
-         if (sort === 'title-descending') return right.title.localeCompare(left.title);
-         return left.order.input - right.order.input;
-      });
-   });
-   const navigateToCheck = (checkId: string) => {
-      const definition = getCheckDefinition(checkId);
-      if (!definition || !isCheckVisibleInUi(checkId)) return;
-      const category = app.activeCheckCategory();
-      if (category !== 'all' && category !== definition.category)
-         app.setActiveCheckCategory(definition.category);
-      const query = checkSearch().trim().toLocaleLowerCase();
-      if (!matchesQuery(definition, query)) setCheckSearch('');
-      setSettingsVisibility('visible');
-      queueMicrotask(() => {
-         const heading = document.getElementById(`checks__control-title-${checkId}`);
-         heading?.focus({ preventScroll: true });
-         heading?.scrollIntoView({ block: 'center', inline: 'nearest' });
-      });
-   };
    const reportActionError = (session: ILoadSessionReady, error: unknown) => {
       const current = app.session();
       if (actions.signal.aborted || current.kind !== 'ready' || current.id !== session.id) return;
@@ -214,6 +421,41 @@ export function ChecksPanel() {
       } finally {
          setExporting(false);
       }
+   };
+   return { currentFeedback, exporting, workerUnavailable, selectedMap, run, exportBookmarks };
+}
+
+export function ChecksPanel() {
+   const app = useApp();
+   const { currentFeedback, exporting, workerUnavailable, selectedMap, run, exportBookmarks } =
+      createCheckActions();
+   const compactViewport = window.matchMedia('(max-width: 760px)');
+   const [settingsVisibility, setSettingsVisibility] = createSignal<CheckSettingsVisibility>(
+      compactViewport.matches ? 'unopened' : 'visible',
+   );
+   const settingsVisible = () => settingsVisibility() === 'visible';
+   // After the first reveal, collapse keeps the controls mounted to retain drafts.
+   const settingsOpened = createMemo(() => settingsVisibility() !== 'unopened');
+   const revealSettingsOnDesktop = (event: MediaQueryListEvent) => {
+      if (!event.matches) setSettingsVisibility('visible');
+   };
+   compactViewport.addEventListener('change', revealSettingsOnDesktop);
+   onCleanup(() => compactViewport.removeEventListener('change', revealSettingsOnDesktop));
+   const [checkSearch, setCheckSearch] = createSignal('');
+   const navigateToCheck = (checkId: string) => {
+      const definition = getCheckDefinition(checkId);
+      if (!definition || !isCheckVisibleInUi(checkId)) return;
+      const category = app.activeCheckCategory();
+      if (category !== 'all' && category !== definition.category)
+         app.setActiveCheckCategory(definition.category);
+      const query = checkSearch().trim().toLocaleLowerCase();
+      if (!matchesQuery(definition, query)) setCheckSearch('');
+      setSettingsVisibility('visible');
+      queueMicrotask(() => {
+         const heading = document.getElementById(`checks__control-title-${checkId}`);
+         heading?.focus({ preventScroll: true });
+         heading?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
    };
    return (
       <section
@@ -297,139 +539,7 @@ export function ChecksPanel() {
                hidden={!settingsVisible()}
             >
                <Show when={settingsOpened()}>
-                  <nav
-                     class={`${tabsStyles.tabs__nav} ${checksPanelStyles['checks__category-tabs']}`}
-                     aria-label="Check categories"
-                     role="tablist"
-                     onKeyDown={handleTabListKeyDown}
-                  >
-                     <For each={CATEGORY_TABS}>
-                        {([category, label]) => (
-                           <button
-                              class={`${tabsStyles.tabs__label} ${tabsStyles['tabs__label-text']} ${checksPanelStyles['checks__category-tab']} unselectable`}
-                              id={`tabs__${category}`}
-                              type="button"
-                              role="tab"
-                              aria-selected={app.activeCheckCategory() === category}
-                              aria-controls="panel__checks-settings"
-                              tabIndex={app.activeCheckCategory() === category ? 0 : -1}
-                              onClick={() => app.setActiveCheckCategory(category)}
-                           >
-                              {label}
-                           </button>
-                        )}
-                     </For>
-                  </nav>
-                  <div class={checksPanelStyles['checks__settings-tools']}>
-                     <label class={checksPanelStyles['checks__search-field']} for="checks__search">
-                        <span>Search</span>
-                        <input
-                           id="checks__search"
-                           type="search"
-                           placeholder="Search checks"
-                           value={checkSearch()}
-                           onInput={(event) => setCheckSearch(event.currentTarget.value)}
-                        />
-                     </label>
-                     <label class={checksPanelStyles['checks__sort-field']} for="checks__sort">
-                        <span>Sort</span>
-                        <select
-                           id="checks__sort"
-                           value={checkSort()}
-                           onChange={(event) =>
-                              setCheckSort(event.currentTarget.value as CheckSort)
-                           }
-                        >
-                           <option value="default">Default</option>
-                           <option value="title-ascending">Name: A-Z</option>
-                           <option value="title-descending">Name: Z-A</option>
-                        </select>
-                     </label>
-                  </div>
-                  <div
-                     class={`${tabsStyles.tabs__tab} ${checksPanelStyles['checks__category-panel']}`}
-                     data-category={app.activeCheckCategory()}
-                     id="panel__checks-settings"
-                     role="tabpanel"
-                     aria-labelledby={`tabs__${app.activeCheckCategory()}`}
-                  >
-                     <div class="visually-hidden" aria-live="polite">
-                        {`${visibleDefinitions().length} checks shown.`}
-                     </div>
-                     <For
-                        each={visibleDefinitions()}
-                        fallback={
-                           <p class={checksPanelStyles.checks__empty}>
-                              No checks match your search.
-                           </p>
-                        }
-                     >
-                        {(definition) => {
-                           const { enableControl, fields } = splitControls(definition.controls);
-                           return (
-                              <div
-                                 class={checkControlsStyles.checks__control}
-                                 data-check-id={definition.id}
-                              >
-                                 <div class={checkControlsStyles['checks__control-title-row']}>
-                                    <div class={checkControlsStyles['checks__control-heading']}>
-                                       <h3
-                                          id={`checks__control-title-${definition.id}`}
-                                          tabIndex={-1}
-                                       >
-                                          <Show when={enableControl} fallback={definition.title}>
-                                             {(control) => (
-                                                <label
-                                                   for={checkControlId(
-                                                      definition.id,
-                                                      control().type,
-                                                      control().key,
-                                                   )}
-                                                >
-                                                   {definition.title}
-                                                </label>
-                                             )}
-                                          </Show>
-                                       </h3>
-                                       <Show when={app.activeCheckCategory() === 'all'}>
-                                          <span
-                                             class={checkControlsStyles['checks__category-label']}
-                                          >
-                                             {CATEGORY_LABELS[definition.category]}
-                                          </span>
-                                       </Show>
-                                    </div>
-                                    <Show when={enableControl}>
-                                       {(control) => (
-                                          <div class={controlPartClass('toggle')}>
-                                             <CheckControl
-                                                definition={definition}
-                                                control={control()}
-                                             />
-                                          </div>
-                                       )}
-                                    </Show>
-                                 </div>
-                                 <div class={checkControlsStyles['checks__control-copy']}>
-                                    <p>{definition.description}</p>
-                                 </div>
-                                 <div class={checkControlsStyles['checks__control-fields']}>
-                                    <For each={fields}>
-                                       {(control) => (
-                                          <div class={controlPartClass(control.type)}>
-                                             <CheckControl
-                                                definition={definition}
-                                                control={control}
-                                             />
-                                          </div>
-                                       )}
-                                    </For>
-                                 </div>
-                              </div>
-                           );
-                        }}
-                     </For>
-                  </div>
+                  <CheckSettings search={checkSearch()} onSearch={setCheckSearch} />
                </Show>
             </section>
             <Show
@@ -499,126 +609,7 @@ export function ChecksPanel() {
                      <p>Copy file to "/CustomLevels/BEATMAP_PATH/Bookmarks"</p>
                      <p>Create Bookmarks folder if does not exist.</p>
                   </div>
-                  <aside
-                     class={checksPanelStyles.checks__guidance}
-                     aria-labelledby="checks__guidance-title"
-                  >
-                     <span class={checksPanelStyles['checks__guidance-icon']} aria-hidden="true">
-                        <Icon name="info" class={checksPanelStyles['checks__guidance-glyph']} />
-                     </span>
-                     <div>
-                        <strong class={panelStyles['panel-heading']} id="checks__guidance-title">
-                           How to read these results
-                        </strong>
-                        <p>
-                           Check results are indicators, not requirements for playability. A map can
-                           be playable without resolving every result. Use each result to identify
-                           possible problems.
-                        </p>
-                        <Show
-                           when={
-                              app.checkPreset() === 'ScoreSaber' ||
-                              app.checkPreset() === 'BeatLeader'
-                           }
-                        >
-                           <p>
-                              Ranking also requires manual review of timing, readability, metadata
-                              and other criteria.{' '}
-                              <GuidanceLink
-                                 href={
-                                    app.checkPreset() === 'ScoreSaber'
-                                       ? 'https://wiki.scoresaber.com/ranking/criteria'
-                                       : 'https://beatleader.wiki/en/ranking/rules/criteria'
-                                 }
-                              >
-                                 Review the criteria
-                              </GuidanceLink>
-                              .
-                           </p>
-                        </Show>
-                        <Show
-                           when={
-                              checkEnabled('wallVisibility') &&
-                              (statCount('obstacles') > 0 ||
-                                 (statCount('bombs') > 0 &&
-                                    statCount('bombs') + statCount('notes') + statCount('chains') >
-                                       1))
-                           }
-                        >
-                           <p>
-                              Review wall and bomb visibility in game; grid overlap cannot establish
-                              viewpoint or occlusion. See the{' '}
-                              <GuidanceLink href="https://wiki.scoresaber.com/ranking/criteria/mapping-criteria#2-patterns">
-                                 ScoreSaber wall rules
-                              </GuidanceLink>{' '}
-                              or{' '}
-                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
-                                 BeatLeader visibility rules
-                              </GuidanceLink>
-                              .
-                           </p>
-                        </Show>
-                        <Show
-                           when={
-                              checkEnabled('difficultyLabel') &&
-                              app.checkParameters().difficultyLabel?.rules === 'beatleader'
-                           }
-                        >
-                           <p>
-                              Check difficulty labels in game: at most {labelLineLimit()}{' '}
-                              {labelLineLimit() === 1 ? 'line' : 'lines'} per label, without
-                              overlap. Verify increasing star order with at most 0.5 stars of
-                              leniency.{' '}
-                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#h-difficulties">
-                                 BeatLeader difficulty criteria
-                              </GuidanceLink>
-                              .
-                           </p>
-                        </Show>
-                        <Show
-                           when={
-                              checkEnabled('visionBlock') &&
-                              app.checkParameters().visionBlock?.specific === 'beatleader'
-                           }
-                        >
-                           <p>
-                              BeatLeader visibility candidates are heuristic; pass and tech ratings
-                              and exceptions require review in game or with ArcViewer.{' '}
-                              <GuidanceLink href="https://beatleader.wiki/en/ranking/rules/criteria#r5-vision-and-readability">
-                                 BeatLeader visibility rules
-                              </GuidanceLink>
-                              .
-                           </p>
-                        </Show>
-                        <Show
-                           when={
-                              checkEnabled('improperChain') &&
-                              app.checkParameters().improperChain?.BeatLeader === true &&
-                              statCount('chains') > 0
-                           }
-                        >
-                           <p>
-                              Review BeatLeader chain density and section-relative duration: confirm
-                              at least 12.5% links versus empty space and a duration no more than
-                              twice the section’s average effective slider duration.
-                           </p>
-                        </Show>
-                        <Show
-                           when={
-                              checkEnabled('vnjs') &&
-                              app.checkParameters().vnjs?.reviewGameplay === true &&
-                              statCount('njsEvents') > 0
-                           }
-                        >
-                           <p>
-                              Review variable NJS in game: check speed during easing, base NJS use
-                              in interactable sections, and that future objects stay outside the{' '}
-                              {app.checkParameters().vnjs?.rules === 'beatleader' ? '1.5 m ' : ''}
-                              hittable range.
-                           </p>
-                        </Show>
-                     </div>
-                  </aside>
+                  <ResultGuidance />
                </section>
             </Show>
          </div>

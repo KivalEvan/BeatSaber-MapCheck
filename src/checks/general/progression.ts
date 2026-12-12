@@ -1,6 +1,6 @@
 import { DifficultyRename, round } from 'bsmap';
 import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts';
-import { progressionDefinition, type IProgressionParams } from './checks.definition.ts';
+import type { IProgressionParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult';
 
 const SPS_TOLERANCE = 1e-9;
@@ -11,26 +11,32 @@ function result(
    detail: string,
    severity: 'rank' | 'warning' = 'rank',
 ): ICheckResult {
-   return textCheckResult(progressionDefinition.id, code, severity, [text, detail]);
+   return textCheckResult(progressionExecutor.id, code, severity, [text, detail]);
 }
 
 export const progressionExecutor: ICheckExecutor<IProgressionParams> = {
-   id: progressionDefinition.id,
+   id: 'progression',
    run(context, params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       const difficulties = context.allDifficulties.filter(
-            (beatmap) =>
-               beatmap.info.characteristic === 'Standard' &&
-               params[beatmap.info.difficulty] &&
-               beatmap.swingAnalysis.total.total > 0,
-         );
-      if (difficulties.some(({ playableRange }) => !playableRange || playableRange.last <= playableRange.first))
-         return [result(
-            'unavailable-sps',
-            'Difficulty progression needs measurable swing rates',
-            'A selected difficulty has no positive playable time span.',
-            'warning',
-         )];
+         (beatmap) =>
+            beatmap.info.characteristic === 'Standard' &&
+            params[beatmap.info.difficulty] &&
+            beatmap.swingAnalysis.total.total > 0,
+      );
+      if (
+         difficulties.some(
+            ({ playableRange }) => !playableRange || playableRange.last <= playableRange.first,
+         )
+      )
+         return [
+            result(
+               'unavailable-sps',
+               'Difficulty progression needs measurable swing rates',
+               'A selected difficulty has no positive playable time span.',
+               'warning',
+            ),
+         ];
       const analyses = difficulties
          .map((beatmap) => beatmap.swingAnalysis)
          .sort((a, b) => b.total.perSecond - a.total.perSecond);

@@ -1,5 +1,4 @@
 import buttonsStyles from '../../components/Buttons.module.scss';
-import inputStyles from '../../components/Input.module.scss';
 import { For, type ParentProps } from 'solid-js';
 import type { ISettingsProps } from '../../../types/settings.ts';
 import { useApp } from '../../context.tsx';
@@ -60,7 +59,6 @@ export function PreferencesSection() {
          </PreferenceField>
          <PreferenceField id="settings__info-height" label="Info row count">
             <input
-               class={inputStyles['input--small']}
                id="settings__info-height"
                type="number"
                step="1"
@@ -88,7 +86,6 @@ export function PreferencesSection() {
          </PreferenceField>
          <PreferenceField id="settings__rounding" label="Rounding">
             <input
-               class={inputStyles['input--small']}
                id="settings__rounding"
                type="number"
                step="1"

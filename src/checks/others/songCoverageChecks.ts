@@ -1,13 +1,6 @@
 import { round } from 'bsmap';
 import type { ICheckExecutor, ICheckResult } from '../../types/checks/contracts.ts';
-import {
-   hotStartDefinition,
-   type IHotStartParams,
-   mappedDurationDefinition,
-   type IMappedDurationParams,
-   outroDefinition,
-   type IOutroParams,
-} from './checks.definition.ts';
+import type { IHotStartParams, IMappedDurationParams, IOutroParams } from './checks.definition.ts';
 import { textCheckResult } from '../textCheckResult.ts';
 import {
    PrecalculateKey,
@@ -16,7 +9,7 @@ import {
 } from '../../beatmap/precalculate.ts';
 
 export const hotStartExecutor: ICheckExecutor<IHotStartParams> = {
-   id: hotStartDefinition.id,
+   id: 'hotStart',
    run(context, params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.target !== 'difficulty')
@@ -24,7 +17,7 @@ export const hotStartExecutor: ICheckExecutor<IHotStartParams> = {
       const first = context.beatmap.playableRange?.first;
       return first !== undefined && first < params.time
          ? [
-              textCheckResult(hotStartDefinition.id, 'hot-start', 'warning', [
+              textCheckResult(hotStartExecutor.id, 'hot-start', 'warning', [
                  'Hot start',
                  `${round(first, 2)}s`,
               ]),
@@ -34,7 +27,7 @@ export const hotStartExecutor: ICheckExecutor<IHotStartParams> = {
 };
 
 export const mappedDurationExecutor: ICheckExecutor<IMappedDurationParams> = {
-   id: mappedDurationDefinition.id,
+   id: 'mappedDuration',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Mapped Duration requires a difficulty beatmap.');
@@ -61,7 +54,7 @@ export const mappedDurationExecutor: ICheckExecutor<IMappedDurationParams> = {
       return [
          {
             id: 'mappedDuration.too-short',
-            checkId: mappedDurationDefinition.id,
+            checkId: mappedDurationExecutor.id,
             code: 'too-short',
             severity: 'rank',
             message: [
@@ -76,7 +69,7 @@ export const mappedDurationExecutor: ICheckExecutor<IMappedDurationParams> = {
 };
 
 function result(code: string, label: string, value: string): ICheckResult {
-   return textCheckResult(outroDefinition.id, code, 'rank', [label, value]);
+   return textCheckResult(outroExecutor.id, code, 'rank', [label, value]);
 }
 
 /** Finds declared event times, including group offsets but not per-light beat distribution. */
@@ -108,7 +101,7 @@ function lastLightshowTime(lightshow: PreparedBeatmap['lightshow'], signal: Abor
 }
 
 export const outroExecutor: ICheckExecutor<IOutroParams> = {
-   id: outroDefinition.id,
+   id: 'outro',
    run(context, params, signal): ICheckResult[] {
       if (signal.aborted) return [];
       if (context.target !== 'difficulty')
@@ -117,7 +110,7 @@ export const outroExecutor: ICheckExecutor<IOutroParams> = {
       if (duration === null) {
          return [
             textCheckResult(
-               outroDefinition.id,
+               outroExecutor.id,
                'audio-duration-unavailable',
                'warning',
                'Load or reload the song audio to check the outro.',

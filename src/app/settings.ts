@@ -4,7 +4,13 @@ import { checkDefinitions, getCheckDefinition } from '../checks/definitions.ts';
 import { createParameterSnapshot } from '../checks/parameters.ts';
 import type { ICheckParameterInput } from '../core/settings/checkPresets.ts';
 import { SettingsRepository } from '../core/settings/repository.ts';
+import type { IMapParseOptions } from '../beatmap/loading/schemaCheck.ts';
 import type { ISettingsProps } from '../types/settings.ts';
+
+export function mapParseOptions(settings: ISettingsProps): IMapParseOptions {
+   const { sorting, dataCheck, dataError, archiveSafetyChecks } = settings;
+   return { sorting, dataCheck, dataError, archiveSafetyChecks };
+}
 
 /**
  * Owns preferences and the body theme within the app's reactive owner.

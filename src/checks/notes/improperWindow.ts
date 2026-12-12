@@ -3,46 +3,40 @@ import { nextNoteSwing } from '../../beatmap/noteSwing';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { createTimedNoteExecutor } from './transitionalNoteResults';
-import { improperWindowDefinition } from './checks.definition.ts';
 
 function check(args: ICheckArgs, signal: AbortSignal) {
    const { timeProcessor, noteContainer } = args.beatmap;
-   const lastNote: { [key: number]: wrapper.IWrapColorNote } = {};
-   const swingNoteArray: { [key: number]: wrapper.IWrapColorNote[] } = {
+   const swings: Record<number, wrapper.IWrapColorNote[]> = {
       [NoteColor.RED]: [],
       [NoteColor.BLUE]: [],
    };
-
    const result: wrapper.IWrapColorNote[] = [];
-   for (let i = 0, len = noteContainer.length; i < len; i++) {
+   for (const item of noteContainer) {
       if (signal.aborted) return [];
-      if (noteContainer[i].type !== ObjectContainerType.COLOR) {
+      if (item.type !== ObjectContainerType.COLOR) continue;
+      const note = item.data;
+      const swing = swings[note.color];
+      const start = swing[0];
+      if (start && nextNoteSwing(note, start, timeProcessor, swing)) {
+         swings[note.color] = [note];
          continue;
       }
-      const note = noteContainer[i].data as wrapper.IWrapColorNote;
-      if (lastNote[note.color]) {
-         if (nextNoteSwing(note, lastNote[note.color], timeProcessor, swingNoteArray[note.color])) {
-            lastNote[note.color] = note;
-            swingNoteArray[note.color] = [];
-         } else if (
-            isSlantedWindow(note, lastNote[note.color]) &&
-            note.time - lastNote[note.color].time >= 0.001 &&
-            note.direction === lastNote[note.color].direction &&
-            note.direction !== NoteDirection.ANY &&
-            lastNote[note.color].direction !== NoteDirection.ANY
-         ) {
-            result.push(lastNote[note.color]);
-         }
-      } else {
-         lastNote[note.color] = note;
+      if (
+         start &&
+         isSlantedWindow(note, start) &&
+         note.time - start.time >= 0.001 &&
+         note.direction === start.direction &&
+         note.direction !== NoteDirection.ANY
+      ) {
+         result.push(start);
       }
-      swingNoteArray[note.color].push(note);
+      swing.push(note);
    }
    return result;
 }
 
 export const improperWindowExecutor = createTimedNoteExecutor(
-   improperWindowDefinition,
+   'improperWindow',
    'error',
    'improper-window-snap',
    'Improper window snap',

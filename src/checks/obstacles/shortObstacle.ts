@@ -5,7 +5,7 @@ import {
    IDifficultyCheckContext,
    ILocationRef,
 } from '../../types/checks/contracts';
-import { shortObstacleDefinition, type IShortObstacleParams } from './checks.definition.ts';
+import type { IShortObstacleParams } from './checks.definition.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 
 function extendsPast(end: number, previousEnd: number | undefined, offset = 0): boolean {
@@ -29,7 +29,7 @@ function trailingShortWalls(
       return [
          {
             id: 'shortObstacle.unsupported-geometry',
-            checkId: shortObstacleDefinition.id,
+            checkId: shortObstacleExecutor.id,
             code: 'unsupported-geometry',
             severity: 'warning',
             message: [
@@ -95,7 +95,7 @@ function trailingShortWalls(
       ? [
            {
               id: 'shortObstacle.beatleader-duration',
-              checkId: shortObstacleDefinition.id,
+              checkId: shortObstacleExecutor.id,
               code: 'beatleader-duration',
               severity: 'rank',
               message: [
@@ -111,7 +111,7 @@ function trailingShortWalls(
 }
 
 export const shortObstacleExecutor: ICheckExecutor<IShortObstacleParams> = {
-   id: shortObstacleDefinition.id,
+   id: 'shortObstacle',
    run(context, params, signal): ICheckResult[] {
       if (context.target !== 'difficulty') {
          throw new Error('<15ms Obstacle requires a difficulty beatmap.');
@@ -177,7 +177,7 @@ export const shortObstacleExecutor: ICheckExecutor<IShortObstacleParams> = {
       return [
          {
             id: 'shortObstacle.short-duration',
-            checkId: shortObstacleDefinition.id,
+            checkId: shortObstacleExecutor.id,
             code: 'short-duration',
             severity: 'warning',
             message: [

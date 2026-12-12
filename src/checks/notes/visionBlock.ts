@@ -3,7 +3,7 @@ import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { type IVisionBlockParams, visionBlockDefinition } from './checks.definition.ts';
+import type { IVisionBlockParams } from './checks.definition.ts';
 
 const difficultyTimes: { [key: string]: { min: number; max: number } } = {
    Easy: { min: 0.025, max: 1.2 },
@@ -12,13 +12,13 @@ const difficultyTimes: { [key: string]: { min: number; max: number } } = {
    Expert: { min: 0.1, max: 0.625 },
    ExpertPlus: { min: 0.1, max: 0.5 },
 };
-export function runLegacy(
+
+function checkVisionBlocks(
    args: ICheckArgs,
    params: IVisionBlockParams,
    signal: AbortSignal,
 ): NoteResult[] {
    const { timeProcessor, njs } = args.beatmap;
-   const notes = args.beatmap.noteContainer.filter((item) => item.type !== ObjectContainerType.ARC);
    let min = params.minTime;
    let max = params.maxTime;
    if (params.specific !== 'time') {
@@ -37,29 +37,29 @@ export function runLegacy(
       min = timing.min;
       max = Math.min(timeProcessor.toRealTime(njs.hjd, false), timing.max);
    }
-   let left: IObjectContainer | null = null;
-   let right: IObjectContainer | null = null;
-   const result: IObjectContainer[] = [];
-   for (const note of notes) {
+   let leftBlocker: number | undefined;
+   let rightBlocker: number | undefined;
+   const result: IObjectContainer['data'][] = [];
+   for (const item of args.beatmap.noteContainer) {
       if (signal.aborted) return [];
-      if (left) {
-         const delta =
-            precalculated(note.data)[PrecalculateKey.SECOND_TIME] -
-            precalculated(left.data)[PrecalculateKey.SECOND_TIME];
-         if (delta >= min && delta <= max) {
-            if (note.data.posX < PosX.MIDDLE_RIGHT) result.push(note);
-         } else if (delta > max) left = null;
+      if (item.type === ObjectContainerType.ARC) continue;
+      const { data } = item;
+      const seconds = precalculated(data)[PrecalculateKey.SECOND_TIME];
+      if (leftBlocker !== undefined) {
+         const elapsed = seconds - leftBlocker;
+         if (elapsed > max) leftBlocker = undefined;
+         else if (elapsed >= min && elapsed <= max && data.posX < PosX.MIDDLE_RIGHT)
+            result.push(data);
       }
-      if (right) {
-         const delta =
-            precalculated(note.data)[PrecalculateKey.SECOND_TIME] -
-            precalculated(right.data)[PrecalculateKey.SECOND_TIME];
-         if (delta >= min && delta <= max) {
-            if (note.data.posX > PosX.MIDDLE_LEFT) result.push(note);
-         } else if (delta > max) right = null;
+      if (rightBlocker !== undefined) {
+         const elapsed = seconds - rightBlocker;
+         if (elapsed > max) rightBlocker = undefined;
+         else if (elapsed >= min && elapsed <= max && data.posX > PosX.MIDDLE_LEFT)
+            result.push(data);
       }
-      if (note.data.posY === PosY.MIDDLE && note.data.posX === PosX.MIDDLE_LEFT) left = note;
-      if (note.data.posY === PosY.MIDDLE && note.data.posX === PosX.MIDDLE_RIGHT) right = note;
+      if (data.posY !== PosY.MIDDLE) continue;
+      if (data.posX === PosX.MIDDLE_LEFT) leftBlocker = seconds;
+      if (data.posX === PosX.MIDDLE_RIGHT) rightBlocker = seconds;
    }
    return result.length
       ? [
@@ -71,9 +71,12 @@ export function runLegacy(
                     ? 'Potential vision block (heuristic)'
                     : 'Vision block',
               kind: 'time',
-              values: result.map((item) => item.data),
+              values: result,
            },
         ]
       : [];
 }
-export const visionBlockExecutor = createNoteExecutor(visionBlockDefinition, runLegacy);
+
+export const visionBlockExecutor = createNoteExecutor('visionBlock', checkVisionBlocks);
+
+export { checkVisionBlocks as runLegacy };

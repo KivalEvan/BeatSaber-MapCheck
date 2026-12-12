@@ -13,6 +13,7 @@ import type {
    ICheckParameterSnapshot,
    ICheckResult,
    IDifficultyAnalysisSnapshot,
+   IDifficultyCheckContext,
    IGroupLocationRef,
    ILocationRef,
    ICheckExecutor,
@@ -43,7 +44,7 @@ export interface IAnalysisRequest {
 export interface IAnalysisCheck {
    readonly id: string;
    readonly target: CheckContext['target'];
-   readonly executor: ICheckExecutor<IJsonObject>;
+   readonly executor: ICheckExecutor<IJsonObject, string>;
    /** Difficulty outcomes may be reused only when independent of per-entry metadata. */
    readonly reuseByPreparedData?: true;
 }
@@ -56,6 +57,8 @@ export interface IAnalysisRegistry {
 interface IPlannedCheck {
    readonly check: IAnalysisCheck;
    readonly params: ICheckParameterSnapshot[string];
+   /** Shared by the contexts in this run, only for checks independent of entry metadata. */
+   readonly outcomes?: WeakMap<IDifficultyCheckContext['beatmap']['data'], ICheckOutcome>;
 }
 
 interface IPlannedContext {
@@ -165,7 +168,12 @@ function planChecks(
    for (const check of registry.checks) {
       if (scope !== 'initial' && check.target !== target) continue;
       const params = parameters[check.id];
-      if (params?.enabled) checksByTarget[check.target].push({ check, params });
+      if (!params?.enabled) continue;
+      const outcomes =
+         check.reuseByPreparedData && check.target === 'difficulty'
+            ? new WeakMap<IDifficultyCheckContext['beatmap']['data'], ICheckOutcome>()
+            : undefined;
+      checksByTarget[check.target].push({ check, params, outcomes });
    }
    return contexts.map((context) => ({
       context,
@@ -180,8 +188,7 @@ function describeFailure(error: unknown): Pick<IAnalysisFailure, 'name' | 'messa
       : { name: 'Error', message: String(error) };
 }
 
-function difficultySnapshot(context: CheckContext, results: ICheckResult[]) {
-   if (context.target !== 'difficulty') throw new Error('Expected a difficulty check context.');
+function difficultySnapshot(context: IDifficultyCheckContext, results: ICheckResult[]) {
    return {
       characteristic: context.beatmap.info.characteristic,
       difficulty: context.beatmap.info.difficulty,
@@ -189,6 +196,7 @@ function difficultySnapshot(context: CheckContext, results: ICheckResult[]) {
    };
 }
 
+type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
 type IAnalysisRichTextPart = ICheckResult['message'][number];
 type ILocationTiming = CheckContext['allDifficulties'][number]['timeProcessor'];
 
@@ -196,6 +204,8 @@ function cloneAndFreezeRichTextGraph(value: object, seen: Map<object, object | n
    const cached = seen.get(value);
    if (cached) return cached;
 
+   // All message parts start as null entries. References between parts and cycles
+   // must resolve to the same copy, including forward references.
    const topLevel = cached === null;
    const clone: object = topLevel
       ? { ...(value as Record<PropertyKey, unknown>) }
@@ -237,12 +247,8 @@ function cloneAndFreezeRichText(message: ICheckResult['message']): ICheckResult[
 }
 
 function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming): ILocationRef {
-   const { source, index, beat } = location;
-   const hasSeconds = location.seconds !== undefined;
-   const seconds = hasSeconds ? location.seconds : undefined;
-   const hasBookmark = location.bookmark !== undefined;
-   const bookmark = hasBookmark ? location.bookmark : undefined;
-   if (timing && !hasSeconds && !hasBookmark) {
+   const { source, index, beat, seconds, bookmark } = location;
+   if (timing && seconds === undefined && bookmark === undefined) {
       return Object.freeze({
          source,
          index,
@@ -252,16 +258,9 @@ function cloneAndFreezeLocation(location: ILocationRef, timing?: ILocationTiming
       });
    }
 
-   const clone = { source, index, beat } as {
-      source: string;
-      index: number;
-      beat: number;
-      seconds?: number;
-      bookmark?: boolean;
-      adjustedBeat?: number;
-   };
-   if (hasSeconds) clone.seconds = seconds;
-   if (hasBookmark) clone.bookmark = bookmark;
+   const clone: Mutable<ILocationRef> = { source, index, beat };
+   if (seconds !== undefined) clone.seconds = seconds;
+   if (bookmark !== undefined) clone.bookmark = bookmark;
    if (timing) {
       clone.adjustedBeat = timing.adjustTime(clone.beat);
       clone.seconds ??= timing.toRealTime(clone.beat);
@@ -287,22 +286,13 @@ function cloneAndFreezeResult(
    packTimedLocations?: PackTimedLocations,
    ordinal = 0,
 ): ICheckResult {
-   const clone = {
+   const clone: Mutable<ICheckResult> = {
       id: result.id,
       checkId: result.checkId,
       code: result.code,
-   } as {
-      id: string;
-      checkId: string;
-      code: string;
-      severity?: ICheckResult['severity'];
-      message: ICheckResult['message'];
-      numbers?: readonly number[];
-      locations?: readonly ILocationRef[];
-      groupLocations?: readonly IGroupLocationRef[];
+      ...(result.severity === undefined ? {} : { severity: result.severity }),
+      message: cloneAndFreezeRichText(result.message),
    };
-   if (result.severity !== undefined) clone.severity = result.severity;
-   clone.message = cloneAndFreezeRichText(result.message);
    if (result.numbers !== undefined) clone.numbers = Object.freeze([...result.numbers]);
    if (result.locations !== undefined)
       clone.locations = Object.freeze(
@@ -373,7 +363,6 @@ export async function analyzeChecks(
    const planned = planChecks(request, registry);
    const total = planned.reduce((sum, { checks }) => sum + checks.length, 0);
    const failures: IAnalysisFailure[] = [];
-   const difficultyOutcomes = new Map<IAnalysisCheck, WeakMap<object, ICheckOutcome>>();
    const batchSize = request.batchSize;
    if (batchSize !== undefined && (!Number.isInteger(batchSize) || batchSize < 1))
       throw new Error('Batch size must be a positive integer.');
@@ -381,22 +370,10 @@ export async function analyzeChecks(
    let batchStarted = performance.now();
    let completed = 0;
    for (const [contextIndex, { context, checks, results }] of planned.entries()) {
-      for (const { check, params } of checks) {
+      const data = context.beatmap?.data;
+      for (const { check, params, outcomes } of checks) {
          throwIfAborted(request.signal);
-         let status: IAnalysisProgress['status'] = 'completed';
-         let outcome: ICheckOutcome | undefined;
-         let outcomeCache: WeakMap<object, ICheckOutcome> | undefined;
-         let difficultyData: object | undefined;
-         if (check.reuseByPreparedData && context.target === 'difficulty') {
-            difficultyData = context.beatmap.data;
-            outcomeCache = difficultyOutcomes.get(check);
-            if (!outcomeCache) {
-               outcomeCache = new WeakMap<object, ICheckOutcome>();
-               difficultyOutcomes.set(check, outcomeCache);
-            }
-            outcome = outcomeCache.get(difficultyData);
-         }
-         const hasCachedOutcome = outcome !== undefined;
+         let outcome = data && outcomes?.get(data);
          if (!outcome) {
             try {
                const checkResults = await check.executor.run(context, params, request.signal);
@@ -408,12 +385,12 @@ export async function analyzeChecks(
                throwIfAborted(request.signal);
                outcome = { status: 'failed', ...describeFailure(error) };
             }
-            if (outcomeCache && difficultyData) outcomeCache.set(difficultyData, outcome);
+            if (data) outcomes?.set(data, outcome);
+         } else if (outcome.status === 'completed') {
+            results.push(...outcome.results);
          }
          throwIfAborted(request.signal);
-         if (outcome.status === 'completed') {
-            if (hasCachedOutcome) results.push(...outcome.results);
-         } else {
+         if (outcome.status === 'failed') {
             failures.push({
                checkId: check.id,
                contextIndex,
@@ -421,7 +398,6 @@ export async function analyzeChecks(
                name: outcome.name,
                message: outcome.message,
             });
-            status = 'failed';
          }
 
          completed++;
@@ -434,7 +410,7 @@ export async function analyzeChecks(
             checkId: check.id,
             contextIndex,
             target: context.target,
-            status,
+            status: outcome.status,
          });
 
          if (
@@ -449,11 +425,18 @@ export async function analyzeChecks(
       }
    }
 
-   const general: ICheckResult[] = [];
+   return createSnapshot(request, planned, failures);
+}
+
+function createSnapshot(
+   request: IAnalysisRequest,
+   planned: readonly IPlannedContext[],
+   failures: IAnalysisFailure[],
+): IAnalysisSnapshot {
+   let general: ICheckResult[] = [];
    const difficulties: ReturnType<typeof difficultySnapshot>[] = [];
-   for (const [index, context] of request.contexts.entries()) {
-      const { results } = planned[index];
-      if (context.target === 'general') general.push(...results);
+   for (const { context, results } of planned) {
+      if (context.target === 'general') general = results;
       else difficulties.push(difficultySnapshot(context, results));
    }
 

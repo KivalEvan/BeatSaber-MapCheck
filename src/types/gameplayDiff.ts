@@ -1,5 +1,8 @@
 import type { JsonValue } from './checks/contracts.ts';
 
+/** Maximum number of object changes sent to the page. Counts cover the full comparison. */
+export const GAMEPLAY_CHANGE_DETAIL_LIMIT = 1_000;
+
 /** Identifies one difficulty in a loaded map. */
 export interface IGameplaySelection {
    readonly characteristic: string;

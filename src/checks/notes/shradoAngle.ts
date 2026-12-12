@@ -4,14 +4,13 @@ import {
    NoteDirection,
    NoteDirectionAngle,
    resolveGridDistance,
-   wrapper,
 } from 'bsmap';
 import { nextNoteSwing } from '../../beatmap/noteSwing';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { ObjectContainerType } from '../../beatmap/container';
 import { PrecalculateKey, precalculated, type PreparedColorNote } from '../../beatmap/precalculate';
 import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { shradoAngleDefinition, type IShradoAngleParams } from './checks.definition.ts';
+import type { IShradoAngleParams } from './checks.definition.ts';
 
 function isShrado(current: PreparedColorNote, previousAngle: number | undefined) {
    return (
@@ -48,71 +47,52 @@ function isShradoCandidate(
    );
 }
 
-export function runLegacy(
+interface ShradoHand {
+   swing: PreparedColorNote[];
+   angle?: number;
+   pendingDot?: { first: PreparedColorNote; previous: PreparedColorNote | undefined };
+}
+
+function checkShradoAngles(
    args: ICheckArgs,
    params: IShradoAngleParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   const last: { [key: number]: PreparedColorNote } = {};
-   const angle: { [key: number]: number | undefined } = {};
-   const dot: {
-      [key: number]: {
-         first: PreparedColorNote;
-         previous: PreparedColorNote | undefined;
-      } | null;
-   } = {};
-   const swings: { [key: number]: PreparedColorNote[] } = {
-      [NoteColor.RED]: [],
-      [NoteColor.BLUE]: [],
+   const { noteContainer, timeProcessor } = args.beatmap;
+   const hands: Record<number, ShradoHand> = {
+      [NoteColor.RED]: { swing: [] },
+      [NoteColor.BLUE]: { swing: [] },
    };
-   const result: wrapper.IWrapColorNote[] = [];
-   for (const container of args.beatmap.noteContainer) {
+   const result: PreparedColorNote[] = [];
+   for (const item of noteContainer) {
       if (signal.aborted) return [];
-      if (container.type !== ObjectContainerType.COLOR) continue;
-      const note = container.data;
-      if (last[note.color]) {
-         if (
-            nextNoteSwing(note, last[note.color], args.beatmap.timeProcessor, swings[note.color])
-         ) {
-            if (dot[note.color]) {
-               dot[note.color] = null;
-               // An unresolved dot swing reverses the last known swing direction.
-               const previousAngle = angle[note.color];
-               if (previousAngle !== undefined) angle[note.color] = (previousAngle + 180) % 360;
-            }
-            if (isShradoCandidate(note, last[note.color], angle[note.color], params))
-               result.push(note);
-            if (note.direction === NoteDirection.ANY)
-               dot[note.color] = { first: note, previous: last[note.color] };
-            else angle[note.color] = precalculated(note)[PrecalculateKey.ANGLE];
-            swings[note.color] = [];
-         } else {
-            const pendingDot = dot[note.color];
-            // The first dot defines the transition; the resolving arrow supplies its angle.
-            if (
-               pendingDot?.previous &&
-               isShradoCandidate(
-                  note,
-                  pendingDot.previous,
-                  angle[note.color],
-                  params,
-                  pendingDot.first,
-               )
-            ) {
-               result.push(pendingDot.first);
-            }
-            if (note.direction !== NoteDirection.ANY) {
-               // The first arrow resolves a dot-led swing, even when it is not a shrado.
-               dot[note.color] = null;
-               angle[note.color] = precalculated(note)[PrecalculateKey.ANGLE];
-            }
+      if (item.type !== ObjectContainerType.COLOR) continue;
+      const note = item.data;
+      const hand = hands[note.color];
+      const previous = hand.swing.at(-1);
+      if (!previous || nextNoteSwing(note, previous, timeProcessor, hand.swing)) {
+         // A swing made entirely of dots reverses the last known direction.
+         if (hand.pendingDot && hand.angle !== undefined) hand.angle = (hand.angle + 180) % 360;
+         hand.swing = [note];
+         if (note.direction === NoteDirection.ANY) {
+            hand.pendingDot = { first: note, previous };
+            continue;
          }
-      } else if (note.direction === NoteDirection.ANY)
-         dot[note.color] = { first: note, previous: undefined };
-      else angle[note.color] = precalculated(note)[PrecalculateKey.ANGLE];
-      last[note.color] = note;
-      swings[note.color].push(note);
+         if (previous && isShradoCandidate(note, previous, hand.angle, params)) result.push(note);
+      } else {
+         hand.swing.push(note);
+         if (note.direction === NoteDirection.ANY) continue;
+         // The first dot supplies the position and time, the first arrow supplies the angle.
+         const dot = hand.pendingDot;
+         if (dot?.previous && isShradoCandidate(note, dot.previous, hand.angle, params, dot.first))
+            result.push(dot.first);
+      }
+      hand.pendingDot = undefined;
+      hand.angle = precalculated(note)[PrecalculateKey.ANGLE];
    }
    return result.length ? [timedNoteResult('warning', 'shrado-angle', 'Shrado angle', result)] : [];
 }
-export const shradoAngleExecutor = createNoteExecutor(shradoAngleDefinition, runLegacy);
+
+export const shradoAngleExecutor = createNoteExecutor('shradoAngle', checkShradoAngles);
+
+export { checkShradoAngles as runLegacy };

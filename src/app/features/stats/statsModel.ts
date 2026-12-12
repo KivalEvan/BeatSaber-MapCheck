@@ -1,4 +1,4 @@
-import { round } from 'bsmap/utils/math';
+import { formatOverallNps, statsFields } from '../../../beatmap/statsFields.ts';
 import { createContext, createMemo, useContext, type Accessor } from 'solid-js';
 import type { ILoadedMap } from '../../../core/load/contracts.ts';
 import type { IBeatmapDto } from '../../../worker/protocol.ts';
@@ -23,6 +23,10 @@ export function useStatsModel(): Accessor<IStatsModel> {
    return model;
 }
 
+export function statsColumnLabel(key: string): string {
+   return key === 'fx' ? 'FX' : key.charAt(0).toUpperCase() + key.slice(1);
+}
+
 function selected(app: ReturnType<typeof useApp>): ISelected | null {
    const session = app.session();
    return session.kind === 'ready'
@@ -37,13 +41,13 @@ export function createStatsModel(app: ReturnType<typeof useApp>): Accessor<IStat
    return createMemo<IStatsModel>(() => {
       const current = selected(app);
       if (!current?.beatmap) return { current, values: {} };
+      // Audio decoding can replace the duration available when the worker built the table.
       const duration = current.map.metadata.duration;
-      const nps = duration === null ? null : current.beatmap.counts.notes / duration;
       return {
          current,
          values: {
             ...current.beatmap.statsValues,
-            'stats__table-nps-overall': nps === null ? 'N/A' : String(round(nps, 2)),
+            [statsFields.overallNps]: formatOverallNps(current.beatmap.counts.notes, duration),
          },
       };
    });

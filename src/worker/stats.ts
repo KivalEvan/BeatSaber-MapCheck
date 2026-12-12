@@ -4,19 +4,18 @@ import * as swing from 'bsmap/extensions/swing';
 import { eventBoxSources, type IBeatmapContainer } from '../beatmap/container.ts';
 import { njsTarget } from '../beatmap/njs.ts';
 import { precalculated, PrecalculateKey } from '../beatmap/precalculate.ts';
-import type { IBeatmapCounts, IStatsExtensionsDto } from './protocol.ts';
+import {
+   statsFields,
+   boxMeasures,
+   swingHands,
+   formatOverallNps,
+   type NoteCountRow,
+} from '../beatmap/statsFields.ts';
+import type { IStatsDto } from './protocol.ts';
+
+export type { IStatsDto } from './protocol.ts';
 
 const formatNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format;
-
-const eventBoxMeasures = ['group', 'box', 'base'] as const;
-
-export interface IStatsDto {
-   readonly statsValues: Record<string, string>;
-   readonly counts: IBeatmapCounts;
-   readonly eventNames: Record<string, string | undefined>;
-   readonly eventGroupNames: Record<string, string | undefined>;
-   readonly statsExtensions: IStatsExtensionsDto;
-}
 
 function peakNps(beatmap: IBeatmapContainer, beats: number): number {
    const notes = beatmap.orderedDifficulty.colorNotes;
@@ -44,118 +43,131 @@ function peakNps(beatmap: IBeatmapContainer, beats: number): number {
    return peak;
 }
 
-const countColumns = ['', '-arc', '-chain'] as const;
 const extensionRows = [
    ['chroma', 'chroma'],
    ['noodle', 'noodleExtensions'],
    ['me', 'mappingExtensions'],
 ] as const;
 
-function noteCountValues({ notes, arcs, chains, bombs }: IBeatmapContainer['stats']) {
-   const counts = [notes, arcs, chains];
-   const values: Record<string, string> = {};
-   const add = (row: string, count: (data: typeof notes) => number, bomb: number) => {
-      for (const [col, suffix] of countColumns.entries()) {
-         values[`stats__table-nc${suffix}-${row}`] = String(count(counts[col]));
-      }
-      values[`stats__table-nc-bomb-${row}`] = String(bomb);
+function addNoteCounts(
+   values: Record<string, string>,
+   { notes, arcs, chains, bombs }: IBeatmapContainer['stats'],
+) {
+   const add = (row: NoteCountRow, count: (data: typeof notes) => number, bomb: number) => {
+      values[statsFields.noteCount('note', row)] = String(count(notes));
+      values[statsFields.noteCount('arc', row)] = String(count(arcs));
+      values[statsFields.noteCount('chain', row)] = String(count(chains));
+      values[statsFields.noteCount('bomb', row)] = String(bomb);
    };
    for (const saber of ['red', 'blue'] as const) add(saber, (data) => data[saber].total, 0);
    for (const [row, field] of extensionRows) {
       add(row, (data) => data.red[field] + data.blue[field], bombs[field]);
    }
-   return values;
+}
+
+function jumpSpeedRange({ njs, orderedDifficulty }: IBeatmapContainer) {
+   const njsEvents = orderedDifficulty.njsEvents;
+   let target = njs.value;
+   const startsWithEvent = njsEvents[0]?.time <= 0;
+   let minTarget = startsWithEvent ? Infinity : target;
+   let maxTarget = startsWithEvent ? -Infinity : target;
+   for (let index = 0; index < njsEvents.length; index++) {
+      const event = njsEvents[index];
+      target = njsTarget(njs.value, target, event);
+      // Only the final event on a beat determines its effective speed.
+      if (njsEvents[index + 1]?.time === event.time) continue;
+      minTarget = Math.min(minTarget, target);
+      maxTarget = Math.max(maxTarget, target);
+   }
+   return { minTarget, maxTarget };
+}
+
+function addEventBoxCounts(values: Record<string, string>, stats: IBeatmapContainer['stats']) {
+   const allBoxes = { group: 0, box: 0, base: 0 };
+   for (const [type, field] of eventBoxSources) {
+      const subtotal = { group: 0, box: 0, base: 0 };
+      for (const count of Object.values(stats[field])) {
+         subtotal.group += count.groups;
+         subtotal.box += count.boxes;
+         subtotal.base += count.bases;
+      }
+      for (const measure of boxMeasures) {
+         values[statsFields.eventBoxes(measure, type)] = String(subtotal[measure]);
+         allBoxes[measure] += subtotal[measure];
+      }
+   }
+   for (const measure of boxMeasures) {
+      values[statsFields.eventBoxes(measure, 'total')] = String(allBoxes[measure]);
+   }
+}
+
+function addSwingRates(
+   values: Record<string, string>,
+   { swingAnalysis, playableRange }: IBeatmapContainer,
+) {
+   const hasSpan = playableRange !== null && playableRange.last > playableRange.first;
+   for (const hand of swingHands) {
+      const { perSecond, median, peak, total } = swingAnalysis[hand];
+      values[statsFields.swings('avg', hand)] = hasSpan ? String(round(perSecond, 2)) : 'N/A';
+      values[statsFields.swings('median', hand)] = String(round(median, 2));
+      values[statsFields.swings('peak', hand)] = String(round(peak, 2));
+      values[statsFields.swings('total', hand)] = String(round(total, 2));
+   }
+}
+
+function buildStatsTable(beatmap: IBeatmapContainer, duration: number | null) {
+   const { njs, playableRange, swingAnalysis } = beatmap;
+   const { notes, arcs, obstacles } = beatmap.stats;
+   const { minTarget, maxTarget } = jumpSpeedRange(beatmap);
+   const noteCount = notes.red.total + notes.blue.total;
+   const minSpeed = round(swing.getMinSliderSpeed(swingAnalysis.container) * 1000, 1);
+   const maxSpeed = round(swing.getMaxSliderSpeed(swingAnalysis.container) * 1000, 1);
+   const statsValues: Record<string, string> = {
+      [statsFields.version]: beatmap.schemaVersion === 'Unknown' ? 'N/A' : beatmap.schemaVersion,
+      [statsFields.njs]: String(round(njs.value, 3)),
+      [statsFields.minNjs]: Number.isFinite(minTarget) ? String(round(minTarget, 3)) : 'N/A',
+      [statsFields.maxNjs]: Number.isFinite(maxTarget) ? String(round(maxTarget, 3)) : 'N/A',
+      [statsFields.spawnDistanceModifier]: String(round(njs.offset, 3)),
+      [statsFields.halfJumpDuration]: String(round(njs.hjd, 3)),
+      [statsFields.jumpDistance]: String(round(njs.jd, 3)),
+      [statsFields.reactionTime]: `${round(njs.reactionTime * 1000)}ms`,
+      [statsFields.overallNps]: formatOverallNps(noteCount, duration),
+      [statsFields.mappedNps]:
+         playableRange && playableRange.last > 0
+            ? String(round(noteCount / playableRange.last, 2))
+            : 'N/A',
+      [statsFields.peakNps(16)]: String(round(peakNps(beatmap, 16), 2)),
+      [statsFields.peakNps(8)]: String(round(peakNps(beatmap, 8), 2)),
+      [statsFields.peakNps(4)]: String(round(peakNps(beatmap, 4), 2)),
+      [statsFields.noteRatio]: notes.blue.total
+         ? String(round(notes.red.total / notes.blue.total, 2))
+         : 'N/A',
+      [statsFields.maxScore]: formatNumber(beatmap.score),
+      [statsFields.effectiveBpm]: String(
+         round(swing.getMaxEffectiveBpm(swingAnalysis.container), 2),
+      ),
+      [statsFields.swingBpm]: String(
+         round(swing.getMaxEffectiveBpmSwing(swingAnalysis.container), 2),
+      ),
+      [statsFields.minSliderSpeed]: `${minSpeed}ms`,
+      [statsFields.maxSliderSpeed]: `${maxSpeed}ms`,
+      [statsFields.arcCount]: String(arcs.red.total + arcs.blue.total),
+      [statsFields.obstacles('interactive')]: String(obstacles.interactive),
+      [statsFields.obstacles('chroma')]: String(obstacles.chroma),
+      [statsFields.obstacles('noodle')]: String(obstacles.noodleExtensions),
+      [statsFields.obstacles('me')]: String(obstacles.mappingExtensions),
+   };
+   addSwingRates(statsValues, beatmap);
+   addNoteCounts(statsValues, beatmap.stats);
+   addEventBoxCounts(statsValues, beatmap.stats);
+   return { statsValues, hasSliderSpeed: minSpeed !== 0 || maxSpeed !== 0 };
 }
 
 export function buildStatsValues(
    beatmap: IBeatmapContainer,
    duration: number | null,
 ): Record<string, string> {
-   const note = beatmap.stats.notes,
-      arc = beatmap.stats.arcs;
-   const sps = beatmap.swingAnalysis;
-   const { njs, playableRange } = beatmap;
-   const njsEvents = beatmap.orderedDifficulty.njsEvents;
-   let target = njs.value;
-   let minTarget = njsEvents.length && njsEvents[0].time <= 0 ? Infinity : target;
-   let maxTarget = njsEvents.length && njsEvents[0].time <= 0 ? -Infinity : target;
-   for (let index = 0; index < njsEvents.length; index++) {
-      const event = njsEvents[index];
-      target = njsTarget(njs.value, target, event);
-      if (njsEvents[index + 1]?.time === event.time) continue;
-      minTarget = Math.min(minTarget, target);
-      maxTarget = Math.max(maxTarget, target);
-   }
-   const noteCount = note.red.total + note.blue.total;
-   const hasSpan = playableRange !== null && playableRange.last > playableRange.first;
-   const formatSps = (value: number) => (hasSpan ? String(round(value, 2)) : 'N/A');
-   const values: Record<string, string> = {
-      'stats__table-settings-version':
-         beatmap.schemaVersion === 'Unknown' ? 'N/A' : beatmap.schemaVersion,
-      'stats__table-settings-njs': String(round(njs.value, 3)),
-      'stats__table-nps-overall':
-         duration === null ? 'N/A' : String(round(noteCount / duration, 2)),
-      'stats__table-nps-mapped':
-         playableRange && playableRange.last > 0
-            ? String(round(noteCount / playableRange.last, 2))
-            : 'N/A',
-      'stats__table-nps-peak-16': String(round(peakNps(beatmap, 16), 2)),
-      'stats__table-nps-peak-8': String(round(peakNps(beatmap, 8), 2)),
-      'stats__table-nps-peak-4': String(round(peakNps(beatmap, 4), 2)),
-      'stats__table-sps-avg-total': formatSps(sps.total.perSecond),
-      'stats__table-sps-avg-red': formatSps(sps.red.perSecond),
-      'stats__table-sps-avg-blue': formatSps(sps.blue.perSecond),
-      'stats__table-sps-median-total': String(round(sps.total.median, 2)),
-      'stats__table-sps-median-red': String(round(sps.red.median, 2)),
-      'stats__table-sps-median-blue': String(round(sps.blue.median, 2)),
-      'stats__table-sps-peak-total': String(round(sps.total.peak, 2)),
-      'stats__table-sps-peak-red': String(round(sps.red.peak, 2)),
-      'stats__table-sps-peak-blue': String(round(sps.blue.peak, 2)),
-      'stats__table-sps-total-total': String(round(sps.total.total, 2)),
-      'stats__table-sps-total-red': String(round(sps.red.total, 2)),
-      'stats__table-sps-total-blue': String(round(sps.blue.total, 2)),
-      'stats__table-ni-ratio': note.blue.total
-         ? String(round(note.red.total / note.blue.total, 2))
-         : 'N/A',
-      'stats__table-ni-maxscore': formatNumber(beatmap.score),
-      'stats__table-ni-ebpm': String(round(swing.getMaxEffectiveBpm(sps.container), 2)),
-      'stats__table-ni-ebpm-swing': String(round(swing.getMaxEffectiveBpmSwing(sps.container), 2)),
-      'stats__table-ni-minspeed': `${round(swing.getMinSliderSpeed(sps.container) * 1000, 1)}ms`,
-      'stats__table-ni-maxspeed': `${round(swing.getMaxSliderSpeed(sps.container) * 1000, 1)}ms`,
-      'stats__table-nc-arc': String(arc.red.total + arc.blue.total),
-      ...noteCountValues(beatmap.stats),
-      'stats__table-obstacles-interactive': String(beatmap.stats.obstacles.interactive),
-      'stats__table-obstacles-chroma': String(beatmap.stats.obstacles.chroma),
-      'stats__table-obstacles-noodle': String(beatmap.stats.obstacles.noodleExtensions),
-      'stats__table-obstacles-me': String(beatmap.stats.obstacles.mappingExtensions),
-   };
-   values['stats__table-settings-njs-min'] = Number.isFinite(minTarget)
-      ? String(round(minTarget, 3))
-      : 'N/A';
-   values['stats__table-settings-njs-max'] = Number.isFinite(maxTarget)
-      ? String(round(maxTarget, 3))
-      : 'N/A';
-   values['stats__table-settings-sdm'] = String(round(njs.offset, 3));
-   values['stats__table-settings-hjd'] = String(round(njs.hjd, 3));
-   values['stats__table-settings-jd'] = String(round(njs.jd, 3));
-   values['stats__table-settings-rt'] = `${round(njs.reactionTime * 1000)}ms`;
-   const allBoxes = { group: 0, box: 0, base: 0 };
-   for (const [type, field] of eventBoxSources) {
-      const subtotal = { group: 0, box: 0, base: 0 };
-      for (const count of Object.values(beatmap.stats[field])) {
-         subtotal.group += count.groups;
-         subtotal.box += count.boxes;
-         subtotal.base += count.bases;
-      }
-      for (const measure of eventBoxMeasures) {
-         values[`stats__table-ebg-${measure}-${type}`] = String(subtotal[measure]);
-         allBoxes[measure] += subtotal[measure];
-      }
-   }
-   for (const measure of eventBoxMeasures) {
-      values[`stats__table-ebg-${measure}-total`] = String(allBoxes[measure]);
-   }
-   return values;
+   return buildStatsTable(beatmap, duration).statsValues;
 }
 
 export function buildStatsDto(beatmap: IBeatmapContainer, duration: number | null): IStatsDto {
@@ -184,7 +196,7 @@ export function buildStatsDto(beatmap: IBeatmapContainer, duration: number | nul
    const extensionCount = (key: 'chroma' | 'noodleExtensions' | 'mappingExtensions') =>
       extensionCounts.some((count) => count[key] > 0);
    return {
-      statsValues: buildStatsValues(beatmap, duration),
+      ...buildStatsTable(beatmap, duration),
       counts: {
          notes: beatmap.stats.notes.red.total + beatmap.stats.notes.blue.total,
          bombs: beatmap.stats.bombs.total,

@@ -18,7 +18,7 @@ import type { ISettingsProps } from '../types/settings.ts';
 import { MapWorkerClient } from '../worker/client.ts';
 import { createMapAnalysis } from './mapAnalysis.ts';
 import { fallbackSelection, sameSelection } from './selection.ts';
-import { createAppSettings } from './settings.ts';
+import { createAppSettings, mapParseOptions } from './settings.ts';
 import type { IAppLoadState, CheckCategory, MainTab, ISelectionState } from './state.ts';
 
 interface IAppContextValue extends IAppLoadState {
@@ -68,12 +68,7 @@ export function AppProvider(props: ParentProps) {
             cover: settings.load.imageCover,
             contributor: settings.load.imageContributor,
          },
-         parse: {
-            sorting: settings.sorting,
-            dataCheck: settings.dataCheck,
-            dataError: settings.dataError,
-            archiveSafetyChecks: settings.archiveSafetyChecks,
-         },
+         parse: mapParseOptions(settings),
       }),
       workerClient: worker,
       prepareAnalysis: prepareInitial,
@@ -106,10 +101,13 @@ export function AppProvider(props: ParentProps) {
          // The coordinator owns load errors and publishes them through session.
       }
    };
-   onMount(() => {
+   function warmWorker() {
       void worker.warmup().catch(() => {
          // Map loading retries worker initialization and reports actionable failures.
       });
+   }
+   onMount(() => {
+      warmWorker();
       const query = new URLSearchParams(window.location.search);
       applyUrlPreset(query.get('preset'));
       const url = query.get('url');
@@ -134,7 +132,10 @@ export function AppProvider(props: ParentProps) {
       activeMainTab,
       activeCheckCategory,
       load,
-      reset: () => coordinator.reset(),
+      reset() {
+         coordinator.reset();
+         warmWorker();
+      },
       requestInformation: (request, signal) => worker.information(request, signal),
       compareGameplay: (request, signal) => worker.compareGameplay(request, signal),
       updateSettings,

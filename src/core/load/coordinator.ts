@@ -261,7 +261,6 @@ export class LoadCoordinator {
 
    reset(): void {
       this.clearLoadState();
-      void this.workerClient.warmup().catch(() => {});
       this.publish();
    }
 

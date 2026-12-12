@@ -1,4 +1,3 @@
-import type { PreparedArc, PreparedColorNote } from '../../beatmap/precalculate';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { type IObjectContainer, ObjectContainerType } from '../../beatmap/container';
 import {
@@ -10,6 +9,8 @@ import {
    resolveNoteAngle,
 } from 'bsmap';
 import {
+   type PreparedArc,
+   type PreparedColorNote,
    type DirectedObject,
    type PositionedObject,
    PrecalculateKey,
@@ -22,7 +23,7 @@ import {
    createNoteExecutor,
    timedNoteResult,
 } from './transitionalNoteResults';
-import { improperArcDefinition, type IImproperArcParams } from './checks.definition.ts';
+import type { IImproperArcParams } from './checks.definition.ts';
 
 function unattachedTail(data: PreparedArc['precalculated']): DirectedObject | undefined {
    if (data[PrecalculateKey.TAIL_NOTES].length) return;
@@ -34,7 +35,11 @@ function unattachedTail(data: PreparedArc['precalculated']): DirectedObject | un
    };
 }
 
-const arcTailWindow = 0.25;
+const ARC_TAIL_WINDOW_SECONDS = 0.25;
+const MIN_SEEK_DURATION_SECONDS = 1;
+const MIN_SEEK_CANDIDATES = 32;
+const INTERSECTION_RADIUS = 0.5;
+const OVERLAP_LIMIT = 5;
 
 function pointsTowardNearbyObject(
    tail: DirectedObject | undefined,
@@ -44,7 +49,7 @@ function pointsTowardNearbyObject(
 ): boolean {
    return (
       tail !== undefined &&
-      nearEqual(tailTime, otherTime, arcTailWindow) &&
+      nearEqual(tailTime, otherTime, ARC_TAIL_WINDOW_SECONDS) &&
       noteDistance(tail, other) <= 1.5 &&
       isNotePointing(tail, other, 15)
    );
@@ -81,8 +86,9 @@ function canSeek(
 ): boolean {
    // Check ordering lazily when a long arc has enough candidates to repay the index.
    return (
-      timing[PrecalculateKey.TAIL_SECOND_TIME] - timing[PrecalculateKey.SECOND_TIME] > 1 &&
-      timeline.objects.length - index > 32 &&
+      timing[PrecalculateKey.TAIL_SECOND_TIME] - timing[PrecalculateKey.SECOND_TIME] >
+         MIN_SEEK_DURATION_SECONDS &&
+      timeline.objects.length - index > MIN_SEEK_CANDIDATES &&
       (timeline.ordered ??= hasOrderedArcTimes(timeline.objects))
    );
 }
@@ -101,72 +107,62 @@ function firstArcCandidate<T>(
    return start;
 }
 
+// Ordered long arcs can skip objects outside both endpoint beats and the tail window.
+function arcEndpointGap(objects: readonly IObjectContainer[], index: number, arc: PreparedArc) {
+   const tailSeconds = precalculated(arc)[PrecalculateKey.TAIL_SECOND_TIME];
+   const headEnd = firstArcCandidate(
+      objects,
+      index + 1,
+      ({ data }) => data.time <= arc.time || nearEqual(data.time, arc.time),
+   );
+   const tailStart = firstArcCandidate(objects, headEnd, ({ data }) => {
+      if (data.time >= arc.tailTime || nearEqual(data.time, arc.tailTime)) return false;
+      const seconds = precalculated(data)[PrecalculateKey.SECOND_TIME];
+      return seconds < tailSeconds && !nearEqual(seconds, tailSeconds, ARC_TAIL_WINDOW_SECONDS);
+   });
+   return { headEnd, tailStart };
+}
+
 function arcImproper(timeline: IArcTimeline, signal: AbortSignal) {
-   const { objects: noteContainer } = timeline;
+   const { objects } = timeline;
    const result: PreparedArc[] = [];
-   for (let i = 0, len = noteContainer.length; i < len; i++) {
+   for (let index = 0; index < objects.length; index++) {
       if (signal.aborted) return [];
-      const arc = noteContainer[i];
-      if (arc.type === ObjectContainerType.ARC) {
-         const arcData = arc.data;
-         const arcPrecalculatedData = precalculated(arcData);
-         if (nearEqual(arcData.time, arcData.tailTime)) {
-            result.push(arcData);
+      const object = objects[index];
+      if (object.type !== ObjectContainerType.ARC) continue;
+      const arc = object.data;
+      if (nearEqual(arc.time, arc.tailTime)) {
+         result.push(arc);
+         continue;
+      }
+      const geometry = precalculated(arc);
+      const tailSeconds = geometry[PrecalculateKey.TAIL_SECOND_TIME];
+      const tail = unattachedTail(geometry);
+      const gap = canSeek(timeline, index, geometry)
+         ? arcEndpointGap(objects, index, arc)
+         : undefined;
+      for (let candidate = index; candidate < objects.length; candidate++) {
+         if (candidate === gap?.headEnd) {
+            candidate = gap.tailStart;
+            if (candidate === objects.length) break;
+         }
+         if (signal.aborted) return [];
+         const other = objects[candidate];
+         const seconds = precalculated(other.data)[PrecalculateKey.SECOND_TIME];
+         if (seconds > tailSeconds + ARC_TAIL_WINDOW_SECONDS) break;
+         if (
+            other.type !== ObjectContainerType.BOMB &&
+            (other.type !== ObjectContainerType.COLOR || arc.color === other.data.color)
+         )
             continue;
-         }
-         const tailSecondTime = arcPrecalculatedData[PrecalculateKey.TAIL_SECOND_TIME];
-         const tail = unattachedTail(arcPrecalculatedData);
 
-         let skipStart = -1;
-         let skipEnd = -1;
-         if (canSeek(timeline, i, arcPrecalculatedData)) {
-            // The middle can match neither endpoint beat nor the tail's time window.
-            const head = arcData.time;
-            const tailBeat = arcData.tailTime;
-            const headEnd = firstArcCandidate(
-               noteContainer,
-               i + 1,
-               ({ data }) => data.time <= head || nearEqual(data.time, head),
-            );
-            const tailStart = firstArcCandidate(noteContainer, headEnd, ({ data }) => {
-               if (data.time >= tailBeat || nearEqual(data.time, tailBeat)) return false;
-               const seconds = precalculated(data)[PrecalculateKey.SECOND_TIME];
-               return (
-                  seconds < tailSecondTime && !nearEqual(seconds, tailSecondTime, arcTailWindow)
-               );
-            });
-            if (headEnd < tailStart) {
-               skipStart = headEnd;
-               skipEnd = tailStart;
-            }
-         }
-
-         for (let j = i; j < len; j = j + 1 === skipStart ? skipEnd : j + 1) {
-            if (signal.aborted) return [];
-            const other = noteContainer[j];
-            const otherData = other.data;
-            const otherSecondTime = precalculated(otherData)[PrecalculateKey.SECOND_TIME];
-            if (otherSecondTime > tailSecondTime + arcTailWindow) {
-               break;
-            }
-            if (
-               other.type !== ObjectContainerType.BOMB &&
-               (other.type !== ObjectContainerType.COLOR || arcData.color === other.data.color)
-            ) {
-               continue;
-            }
-            if (
-               (arcData.posX === otherData.posX &&
-                  arcData.posY === otherData.posY &&
-                  nearEqual(otherData.time, arcData.time)) ||
-               (arcData.tailPosX === otherData.posX &&
-                  arcData.tailPosY === otherData.posY &&
-                  nearEqual(otherData.time, arcData.tailTime)) ||
-               pointsTowardNearbyObject(tail, tailSecondTime, otherData, otherSecondTime)
-            ) {
-               result.push(arcData);
-               break;
-            }
+         const { posX, posY, time } = other.data;
+         const onHead = arc.posX === posX && arc.posY === posY && nearEqual(time, arc.time);
+         const onTail =
+            arc.tailPosX === posX && arc.tailPosY === posY && nearEqual(time, arc.tailTime);
+         if (onHead || onTail || pointsTowardNearbyObject(tail, tailSeconds, other.data, seconds)) {
+            result.push(arc);
+            break;
          }
       }
    }
@@ -205,7 +201,8 @@ function arcDisconnected(timeline: IArcTimeline, signal: AbortSignal) {
             nextNote &&
             nextNote.color === data.color &&
             nextNote.time < data.tailTime &&
-            precalculated(nextNote)[PrecalculateKey.SECOND_TIME] <= tailSecondTime + arcTailWindow
+            precalculated(nextNote)[PrecalculateKey.SECOND_TIME] <=
+               tailSecondTime + ARC_TAIL_WINDOW_SECONDS
          ) {
             result.push(data);
             continue;
@@ -215,14 +212,17 @@ function arcDisconnected(timeline: IArcTimeline, signal: AbortSignal) {
          if (!tail) continue;
          start = firstArcCandidate(noteContainer, start, ({ data }) => {
             const seconds = precalculated(data)[PrecalculateKey.SECOND_TIME];
-            return seconds < tailSecondTime && !nearEqual(seconds, tailSecondTime, arcTailWindow);
+            return (
+               seconds < tailSecondTime &&
+               !nearEqual(seconds, tailSecondTime, ARC_TAIL_WINDOW_SECONDS)
+            );
          });
       }
       for (let j = start; j < len; j++) {
          if (signal.aborted) return [];
          const other = noteContainer[j];
          const otherSecondTime = precalculated(other.data)[PrecalculateKey.SECOND_TIME];
-         if (otherSecondTime > tailSecondTime + arcTailWindow) break;
+         if (otherSecondTime > tailSecondTime + ARC_TAIL_WINDOW_SECONDS) break;
          if (other.type !== ObjectContainerType.COLOR) continue;
          if (
             (other.data.color === data.color &&
@@ -258,6 +258,28 @@ function arcHorizontalBounds(
    return [min, max];
 }
 
+function intersectsPath(
+   path: PreparedArc['precalculated'][PrecalculateKey.BEZIER_PATH],
+   x: number,
+   y: number,
+   time: number,
+   signal: AbortSignal,
+): boolean {
+   for (let index = 1; index < path.length; index++) {
+      if (signal.aborted) return false;
+      const from = path[index - 1];
+      const to = path[index];
+      if (!(from[2] < time && time < to[2])) continue;
+
+      const t = (time - from[2]) / (to[2] - from[2]);
+      const dx = x - lerp(t, from[0], to[0]);
+      const dy = y - lerp(t, from[1], to[1]);
+      const dt = time - lerp(t, from[2], to[2]);
+      if (Math.sqrt(dx ** 2 + dy ** 2 + dt ** 2) < INTERSECTION_RADIUS) return true;
+   }
+   return false;
+}
+
 function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
    const { objects: noteContainer } = timeline;
    const bounds = timeline.ordered ? arcHorizontalBounds(noteContainer) : undefined;
@@ -284,8 +306,10 @@ function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
          const time = data[PrecalculateKey.SECOND_TIME];
          const [x, y] = data[PrecalculateKey.POSITION];
          const candidates =
-            !bounds || (bounds[0] - x < 0.5 && x - bounds[1] < 0.5) ? arcs.length : 0;
-         search: for (let j = 0; j < candidates; j++) {
+            !bounds || (bounds[0] - x < INTERSECTION_RADIUS && x - bounds[1] < INTERSECTION_RADIUS)
+               ? arcs.length
+               : 0;
+         for (let j = 0; j < candidates; j++) {
             if (signal.aborted) return [];
             const arc = precalculated(arcs[j]);
             if (
@@ -295,22 +319,11 @@ function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
             ) {
                continue;
             }
-            const path = arc[PrecalculateKey.BEZIER_PATH];
-            for (let k = 1; k < path.length; k++) {
-               if (signal.aborted) return [];
-               const from = path[k - 1];
-               const to = path[k];
-               if (!(from[2] < time && time < to[2])) continue;
-
-               const t = (time - from[2]) / (to[2] - from[2]);
-               const dx = x - lerp(t, from[0], to[0]);
-               const dy = y - lerp(t, from[1], to[1]);
-               const dt = time - lerp(t, from[2], to[2]);
-               if (Math.sqrt(dx ** 2 + dy ** 2 + dt ** 2) < 0.5) {
-                  result.push(object.data);
-                  break search;
-               }
+            if (intersectsPath(arc[PrecalculateKey.BEZIER_PATH], x, y, time, signal)) {
+               result.push(object.data);
+               break;
             }
+            if (signal.aborted) return [];
          }
       }
 
@@ -335,7 +348,6 @@ function arcIntersect(timeline: IArcTimeline, signal: AbortSignal) {
 
 function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
    const arcs = args.beatmap.orderedDifficulty.arcs;
-   const overlapLimit = 5;
    const tailsByColor: [number[], number[]] = [[], []];
    const result = [];
    for (const arc of arcs) {
@@ -348,13 +360,13 @@ function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
          const tails = tailsByColor[arc.color === NoteColor.BLUE ? 1 : 0];
          let index = tails.length;
          while (index > 0 && tails[index - 1] < arc.tailTime) index--;
-         if (index <= overlapLimit) {
-            if (tails.length > overlapLimit) tails.pop();
+         if (index <= OVERLAP_LIMIT) {
+            if (tails.length > OVERLAP_LIMIT) tails.pop();
             tails.splice(index, 0, arc.tailTime);
          }
       }
       if (
-         tailsByColor.some((tails) => tails.length > overlapLimit) ||
+         tailsByColor.some((tails) => tails.length > OVERLAP_LIMIT) ||
          arc.lengthMultiplier < 0.1 ||
          arc.lengthMultiplier > 1.5 ||
          arc.tailLengthMultiplier < 0.1 ||
@@ -367,6 +379,25 @@ function arcUnrankable(args: ICheckArgs, signal: AbortSignal) {
    }
 
    return result;
+}
+
+function attachesInsideSwing(
+   note: PreparedColorNote,
+   swing: readonly PreparedColorNote[] | undefined,
+   endpoint: 'head' | 'tail',
+): boolean {
+   if (!swing) return false;
+   // An arc should leave the last note of a swing and arrive at the first.
+   const head = endpoint === 'head';
+   if (swing.some((other) => (head ? other.time > note.time : other.time < note.time))) return true;
+   if (note.direction === NoteDirection.ANY) return false;
+   return swing.some(
+      (other) =>
+         other !== note &&
+         other.time === note.time &&
+         other.direction === note.direction &&
+         (head ? isNotePointingRaw(note, other, 0.001) : isNotePointingRaw(other, note, 0.001)),
+   );
 }
 
 function arcConnections(args: ICheckArgs, signal: AbortSignal): NoteResult[] {
@@ -390,39 +421,13 @@ function arcConnections(args: ICheckArgs, signal: AbortSignal): NoteResult[] {
          else outgoing.set(note, [arc]);
          if (note.direction === NoteDirection.ANY && arc.direction !== NoteDirection.ANY)
             dotParity.add(arc);
-         if (swings.get(note)?.some((other) => other.time > note.time)) attachment.add(arc);
-         if (
-            note.direction !== NoteDirection.ANY &&
-            swings
-               .get(note)
-               ?.some(
-                  (other) =>
-                     other !== note &&
-                     other.time === note.time &&
-                     other.direction === note.direction &&
-                     isNotePointingRaw(note, other, 0.001),
-               )
-         )
-            attachment.add(arc);
+         if (attachesInsideSwing(note, swings.get(note), 'head')) attachment.add(arc);
       }
       for (const note of precalculated(arc)[PrecalculateKey.TAIL_NOTES]) {
          if (note.direction === NoteDirection.ANY) {
             if (arc.tailDirection !== NoteDirection.ANY) dotParity.add(arc);
          } else if (arc.tailDirection !== note.direction) direction.add(arc);
-         if (swings.get(note)?.some((other) => other.time < note.time)) attachment.add(arc);
-         if (
-            note.direction !== NoteDirection.ANY &&
-            swings
-               .get(note)
-               ?.some(
-                  (other) =>
-                     other !== note &&
-                     other.time === note.time &&
-                     other.direction === note.direction &&
-                     isNotePointingRaw(other, note, 0.001),
-               )
-         )
-            attachment.add(arc);
+         if (attachesInsideSwing(note, swings.get(note), 'tail')) attachment.add(arc);
       }
    }
    for (const [note, connected] of outgoing) {
@@ -473,7 +478,7 @@ function arcConnections(args: ICheckArgs, signal: AbortSignal): NoteResult[] {
    return results;
 }
 
-export function runLegacy(
+function checkArcs(
    args: ICheckArgs,
    params: IImproperArcParams,
    signal: AbortSignal,
@@ -506,4 +511,7 @@ export function runLegacy(
 
    return results;
 }
-export const improperArcExecutor = createNoteExecutor(improperArcDefinition, runLegacy);
+
+export const improperArcExecutor = createNoteExecutor('improperArc', checkArcs);
+
+export { checkArcs as runLegacy };

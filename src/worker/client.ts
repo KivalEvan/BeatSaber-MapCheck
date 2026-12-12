@@ -10,11 +10,14 @@ import {
    type AnalysisWorkerResponse,
    type IAnalysisWorkerRequest,
 } from './protocol.ts';
-import type {
-   IGameplayDiff,
-   IGameplayDiffRequest,
-   IGameplaySnapshot,
-   IGameplaySnapshotRequest,
+import {
+   GAMEPLAY_CHANGE_DETAIL_LIMIT,
+   type IGameplayChange,
+   type IGameplayTimeGroup,
+   type IGameplayDiff,
+   type IGameplayDiffRequest,
+   type IGameplaySnapshot,
+   type IGameplaySnapshotRequest,
 } from '../types/gameplayDiff.ts';
 import type { IMapPreparationOptions } from '../beatmap/loading/prepare.ts';
 import { readAnalysisSnapshot } from './packedLocations.ts';
@@ -95,15 +98,18 @@ function isGameplaySelection(value: unknown): boolean {
 
 const gameplayKinds = ['note', 'bomb', 'obstacle', 'arc', 'chain', 'njs'];
 
-function isGameplayObject(value: unknown): boolean {
+function hasGameplayFields(value: unknown): value is IWorkerMessageShape {
    return (
       isMessageObject(value) &&
-      gameplayKinds.includes(String(value.kind)) &&
       isNonNegativeInteger(value.index) &&
       Number.isFinite(value.beat) &&
       isMessageObject(value.fields) &&
       isJsonValue(value.fields)
    );
+}
+
+function isGameplayObject(value: unknown): boolean {
+   return hasGameplayFields(value) && gameplayKinds.includes(String(value.kind));
 }
 
 function isGameplaySnapshot(value: unknown): value is IGameplaySnapshot {
@@ -127,12 +133,36 @@ function isGameplayCounts(
    );
 }
 
+function isChangeStatus(value: unknown): boolean {
+   return value === 'added' || value === 'removed' || value === 'modified';
+}
+
+function isGameplayChange(change: unknown): change is IGameplayChange {
+   return (
+      isMessageObject(change) &&
+      isChangeStatus(change.status) &&
+      gameplayKinds.includes(String(change.kind)) &&
+      Number.isFinite(change.beat) &&
+      Array.isArray(change.changedFields) &&
+      change.changedFields.every((field) => typeof field === 'string') &&
+      (change.before === undefined || hasGameplayFields(change.before)) &&
+      (change.after === undefined || hasGameplayFields(change.after))
+   );
+}
+
+function isGameplayTimeGroup(group: unknown): group is IGameplayTimeGroup {
+   return (
+      isMessageObject(group) &&
+      Number.isFinite(group.beat) &&
+      isChangeStatus(group.status) &&
+      isNonNegativeInteger(group.omittedChanges)
+   );
+}
+
 function isGameplayDiff(value: unknown): value is IGameplayDiff {
    if (!isMessageObject(value)) return false;
    const { counts, groupCounts, beforeCount, afterCount, changes, timeGroups, omittedChanges } =
       value;
-   const isStatus = (candidate: unknown) =>
-      candidate === 'added' || candidate === 'removed' || candidate === 'modified';
    if (
       !isGameplayCounts(counts) ||
       !isNonNegativeInteger(counts.unchanged) ||
@@ -141,28 +171,10 @@ function isGameplayDiff(value: unknown): value is IGameplayDiff {
       !isNonNegativeInteger(afterCount) ||
       !isNonNegativeInteger(omittedChanges) ||
       !Array.isArray(changes) ||
-      changes.length > 1_000 ||
+      changes.length > GAMEPLAY_CHANGE_DETAIL_LIMIT ||
       !Array.isArray(timeGroups) ||
-      !changes.every(
-         (change) =>
-            isMessageObject(change) &&
-            isStatus(change.status) &&
-            gameplayKinds.includes(String(change.kind)) &&
-            Number.isFinite(change.beat) &&
-            Array.isArray(change.changedFields) &&
-            change.changedFields.every((field) => typeof field === 'string') &&
-            (change.before === undefined ||
-               isGameplayObject({ ...change.before, kind: change.kind })) &&
-            (change.after === undefined ||
-               isGameplayObject({ ...change.after, kind: change.kind })),
-      ) ||
-      !timeGroups.every(
-         (group) =>
-            isMessageObject(group) &&
-            Number.isFinite(group.beat) &&
-            isStatus(group.status) &&
-            isNonNegativeInteger(group.omittedChanges),
-      )
+      !changes.every(isGameplayChange) ||
+      !timeGroups.every(isGameplayTimeGroup)
    )
       return false;
 
@@ -184,7 +196,7 @@ function isGameplayDiff(value: unknown): value is IGameplayDiff {
    let representedDetails = 0;
    let representedObjectChanges = 0;
    let representedOmittedChanges = 0;
-   for (const group of timeGroups as IGameplayDiff['timeGroups']) {
+   for (const group of timeGroups) {
       const changesAtBeat = changesByBeat.get(group.beat);
       if (group.beat <= previousBeat || changesAtBeat === undefined) return false;
       previousBeat = group.beat;

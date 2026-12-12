@@ -1,6 +1,7 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
-import type { IInformationData } from '../../../types/information.ts';
-import { getErrorMessage, isAbortError } from '../../../utils.ts';
+import { createMemo, For, Show } from 'solid-js';
+import type { ILoadedMapMetadata } from '../../../core/load/contracts.ts';
+import type { IInformationSummary } from '../../../types/information.ts';
+import { createInformationModel } from './informationModel.ts';
 import { useApp } from '../../context.tsx';
 import panelStyles from '../../components/Panel.module.scss';
 import { InformationTable } from './InformationTable.tsx';
@@ -9,15 +10,75 @@ import informationPanelStyles from './InformationPanel.module.scss';
 const statusClass = `${panelStyles['panel-status']} ${informationPanelStyles['info__status']}`;
 const errorStatusClass = `${panelStyles['panel-status']} ${panelStyles['panel-status--error']} ${informationPanelStyles['info__status']}`;
 
-type InformationRequestState =
-   | { readonly kind: 'idle' }
-   | { readonly kind: 'loading'; readonly key: string }
-   | { readonly kind: 'failed'; readonly message: string };
-
-interface IInformationState {
-   readonly sessionId: string | null;
-   readonly cached: { readonly key: string; readonly data: IInformationData } | null;
-   readonly request: InformationRequestState;
+function MapOverview(props: {
+   readonly summary: IInformationSummary | null | undefined;
+   readonly contributors: ILoadedMapMetadata['contributors'];
+}) {
+   return (
+      <section
+         class={`${panelStyles['panel-card']} ${informationPanelStyles['info__overview']}`}
+         aria-label="Map details and contributors"
+      >
+         <div class={informationPanelStyles['info__summary']}>
+            <For each={props.summary?.fields}>
+               {(field) => (
+                  <div class={informationPanelStyles['info__summary-field']} title={field.label}>
+                     <span class={informationPanelStyles['info__label']}>{field.label}</span>
+                     <span class={informationPanelStyles['info__values']}>
+                        {field.values.map((value) => (
+                           <span class={informationPanelStyles['info__value']}>
+                              {value.label && (
+                                 <span class={informationPanelStyles['info__value-label']}>
+                                    {value.label}
+                                 </span>
+                              )}
+                              {value.value}
+                           </span>
+                        ))}
+                     </span>
+                  </div>
+               )}
+            </For>
+         </div>
+         <Show when={props.contributors.length > 0}>
+            <section
+               class={informationPanelStyles['info__contributors']}
+               aria-labelledby="contributors-heading"
+            >
+               <h3
+                  class={`${panelStyles['panel-heading']} ${informationPanelStyles['info__section-title']}`}
+                  id="contributors-heading"
+               >
+                  Contributors
+               </h3>
+               <div class={informationPanelStyles['info__contributors-list']}>
+                  <For each={props.contributors}>
+                     {(contributor) => (
+                        <div class={informationPanelStyles['info__contributors-card']}>
+                           <img
+                              class={informationPanelStyles['info__contributors-image']}
+                              src={
+                                 contributor._imageUrl ??
+                                 `${import.meta.env.BASE_URL}img/unknown.jpg`
+                              }
+                              alt=""
+                           />
+                           <div class={informationPanelStyles['info__contributors-content']}>
+                              <span class={informationPanelStyles['info__contributors-name']}>
+                                 {contributor._name}
+                              </span>
+                              <span class={informationPanelStyles['info__contributors-role']}>
+                                 {contributor._role}
+                              </span>
+                           </div>
+                        </div>
+                     )}
+                  </For>
+               </div>
+            </section>
+         </Show>
+      </section>
+   );
 }
 
 export function InformationPanel() {
@@ -32,96 +93,7 @@ export function InformationPanel() {
       const session = app.session();
       return session.kind === 'ready' ? session.map : null;
    });
-   const contributors = createMemo(() => map()?.metadata.contributors ?? []);
-   const [information, setInformation] = createSignal<IInformationState>({
-      sessionId: null,
-      cached: null,
-      request: { kind: 'idle' },
-   });
-   createEffect(() => {
-      const session = app.session();
-      const sessionId = session.kind === 'ready' ? session.id : null;
-      const previous = untrack(information);
-      const sameSession = previous.sessionId === sessionId;
-      const retained = sameSession ? previous.cached : null;
-      // Keep session invalidation live, but do not subscribe to hidden request inputs.
-      // Effect cleanup cancels the previous consumer when the panel becomes hidden.
-      if (app.activeMainTab() !== 'info' || session.kind !== 'ready') {
-         setInformation({
-            sessionId,
-            cached: retained,
-            request: { kind: 'idle' },
-         });
-         return;
-      }
-      const characteristic = app.selection.characteristic;
-      const difficulty = app.selection.difficulty;
-      const duration = session.map.media.duration ?? session.map.metadata.duration;
-      const requestKey =
-         characteristic && difficulty
-            ? JSON.stringify([
-                 session.id,
-                 characteristic,
-                 difficulty,
-                 app.settings.rounding,
-                 duration,
-              ])
-            : null;
-      if (session.workerError) {
-         setInformation({
-            sessionId,
-            cached: retained?.key === requestKey ? retained : null,
-            request: { kind: 'idle' },
-         });
-         return;
-      }
-      if (retained?.key === requestKey || !characteristic || !difficulty || !requestKey) {
-         setInformation({ sessionId, cached: retained, request: { kind: 'idle' } });
-         return;
-      }
-      const request = { kind: 'loading', key: requestKey } as const;
-      setInformation({ sessionId, cached: retained, request });
-      const controller = new AbortController();
-      onCleanup(() => controller.abort());
-      const isCurrentRequest = (): boolean =>
-         !controller.signal.aborted && untrack(() => information().request) === request;
-      void app
-         .requestInformation(
-            {
-               loadId: session.id,
-               characteristic,
-               difficulty,
-               rounding: app.settings.rounding,
-               duration,
-            },
-            controller.signal,
-         )
-         .then(
-            (data) => {
-               if (!isCurrentRequest()) return;
-               setInformation({
-                  sessionId,
-                  cached: { key: request.key, data },
-                  request: { kind: 'idle' },
-               });
-            },
-            (error: unknown) => {
-               if (!isCurrentRequest() || isAbortError(error)) return;
-               const message = getErrorMessage(error);
-               setInformation({
-                  sessionId,
-                  cached: null,
-                  request: { kind: 'failed', message },
-               });
-            },
-         );
-   });
-   const loading = () => information().request.kind === 'loading';
-   const errorMessage = () => {
-      const request = information().request;
-      return request.kind === 'failed' ? request.message : null;
-   };
-   const data = createMemo(() => information().cached?.data);
+   const { data, loading, errorMessage } = createInformationModel(app);
    return (
       <Show when={map() || sessionMessage()}>
          <section
@@ -139,80 +111,10 @@ export function InformationPanel() {
                   </p>
                }
             >
-               <section
-                  class={`${panelStyles['panel-card']} ${informationPanelStyles['info__overview']}`}
-                  aria-label="Map details and contributors"
-               >
-                  <div class={informationPanelStyles['info__summary']}>
-                     <For each={data()?.summary?.fields}>
-                        {(field) => (
-                           <div
-                              class={informationPanelStyles['info__summary-field']}
-                              title={field.label}
-                           >
-                              <span class={informationPanelStyles['info__label']}>
-                                 {field.label}
-                              </span>
-                              <span class={informationPanelStyles['info__values']}>
-                                 {field.values.map((value) => (
-                                    <span class={informationPanelStyles['info__value']}>
-                                       {value.label && (
-                                          <span class={informationPanelStyles['info__value-label']}>
-                                             {value.label}
-                                          </span>
-                                       )}
-                                       {value.value}
-                                    </span>
-                                 ))}
-                              </span>
-                           </div>
-                        )}
-                     </For>
-                  </div>
-                  <Show when={contributors().length > 0}>
-                     <section
-                        class={informationPanelStyles['info__contributors']}
-                        aria-labelledby="contributors-heading"
-                     >
-                        <h3
-                           class={`${panelStyles['panel-heading']} ${informationPanelStyles['info__section-title']}`}
-                           id="contributors-heading"
-                        >
-                           Contributors
-                        </h3>
-                        <div class={informationPanelStyles['info__contributors-list']}>
-                           <For each={contributors()}>
-                              {(contributor) => (
-                                 <div class={informationPanelStyles['info__contributors-card']}>
-                                    <img
-                                       class={informationPanelStyles['info__contributors-image']}
-                                       src={
-                                          contributor._imageUrl ??
-                                          `${import.meta.env.BASE_URL}img/unknown.jpg`
-                                       }
-                                       alt=""
-                                    />
-                                    <div
-                                       class={informationPanelStyles['info__contributors-content']}
-                                    >
-                                       <span
-                                          class={informationPanelStyles['info__contributors-name']}
-                                       >
-                                          {contributor._name}
-                                       </span>
-                                       <span
-                                          class={informationPanelStyles['info__contributors-role']}
-                                       >
-                                          {contributor._role}
-                                       </span>
-                                    </div>
-                                 </div>
-                              )}
-                           </For>
-                        </div>
-                     </section>
-                  </Show>
-               </section>
+               <MapOverview
+                  summary={data()?.summary}
+                  contributors={map()?.metadata.contributors ?? []}
+               />
                <div
                   class={`${panelStyles['panel-card']} ${informationPanelStyles['info__table-card']}`}
                   aria-busy={loading() ? 'true' : 'false'}
@@ -227,7 +129,7 @@ export function InformationPanel() {
                   <Show when={loading()}>
                      <div
                         class={statusClass}
-                        classList={{ 'visually-hidden': information().cached !== null }}
+                        classList={{ 'visually-hidden': data() !== undefined }}
                         role="status"
                      >
                         Loading map information…

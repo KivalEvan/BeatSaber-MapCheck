@@ -1,8 +1,8 @@
+import type { CheckId, IToggleCheckParams } from '../../types/checks/order.ts';
 import type {
    ICheckArgs,
    CheckContext,
    ICheckResult,
-   ICheckDefinition,
    ICheckExecutor,
    IJsonObject,
    ILocationRef,
@@ -138,25 +138,25 @@ export function runTransitionalNote<P>(
 }
 
 export function createNoteExecutor<P extends IJsonObject>(
-   definition: ICheckDefinition<P>,
+   id: CheckId,
    runner: TransitionalNoteRunner<P>,
 ): ICheckExecutor<P> {
    return {
-      id: definition.id,
+      id,
       run(context, params, signal) {
-         return runTransitionalNote(definition.id, context, params, signal, runner);
+         return runTransitionalNote(id, context, params, signal, runner);
       },
    };
 }
 
-export function createTimedNoteExecutor<P extends IJsonObject>(
-   definition: ICheckDefinition<P>,
+export function createTimedNoteExecutor(
+   id: CheckId,
    severity: INoteResultTime['severity'],
    code: string,
    label: string,
    find: (args: ICheckArgs, signal: AbortSignal) => readonly object[],
-): ICheckExecutor<P> {
-   return createNoteExecutor(definition, (args, _params, signal) => {
+): ICheckExecutor<IToggleCheckParams> {
+   return createNoteExecutor<IToggleCheckParams>(id, (args, _params, signal) => {
       const values = find(args, signal);
       return values.length ? [timedNoteResult(severity, code, label, values)] : [];
    });

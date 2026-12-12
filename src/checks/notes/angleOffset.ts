@@ -1,13 +1,13 @@
 import { NoteDirection, wrapper } from 'bsmap';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { PrecalculateKey, precalculated } from '../../beatmap/precalculate';
-import { NoteResult, createNoteExecutor, timedNoteResult } from './transitionalNoteResults';
-import { angleOffsetDefinition, type IAngleOffsetParams } from './checks.definition.ts';
+import { NoteResult, createNoteExecutor, appendTimedNoteResult } from './transitionalNoteResults';
+import type { IAngleOffsetParams } from './checks.definition.ts';
 
-export function runLegacy(
+function checkAngleOffsets(
    args: ICheckArgs,
    params: IAngleOffsetParams,
-   signal: AbortSignal,
+   _signal: AbortSignal,
 ): NoteResult[] {
    const results: NoteResult[] = [];
    const directionalAngles: wrapper.IWrapColorNote[] = [];
@@ -15,46 +15,41 @@ export function runLegacy(
    const excessAngles: wrapper.IWrapColorNote[] = [];
    if (!params.Unrankable && !params.Negative && !params.Excess) return results;
 
-   for (const n of args.beatmap.data.difficulty.colorNotes) {
-      const ignoreSnap = params['Ignore Snap'] || !precalculated(n)[PrecalculateKey.SNAPPED];
-      if (
-         params.Unrankable &&
-         ((ignoreSnap && n.direction !== NoteDirection.ANY && n.angleOffset !== 0) ||
-            (n.direction === NoteDirection.ANY && n.angleOffset % 45 !== 0))
-      ) {
-         directionalAngles.push(n);
-      }
-      if (params.Negative && ignoreSnap && n.angleOffset < 0) negativeAngles.push(n);
-      if (
-         params.Excess &&
-         ((ignoreSnap && n.direction !== NoteDirection.ANY && Math.abs(n.angleOffset) >= 45) ||
-            (ignoreSnap && n.direction === NoteDirection.ANY && Math.abs(n.angleOffset) >= 90))
-      ) {
-         excessAngles.push(n);
-      }
+   for (const note of args.beatmap.data.difficulty.colorNotes) {
+      const { direction, angleOffset } = note;
+      const isDot = direction === NoteDirection.ANY;
+      const checkOffset = params['Ignore Snap'] || !precalculated(note)[PrecalculateKey.SNAPPED];
+      // A dot must use a multiple of 45 degrees even when its angle was snapped.
+      if (params.Unrankable && (isDot ? angleOffset % 45 !== 0 : checkOffset && angleOffset !== 0))
+         directionalAngles.push(note);
+      if (!checkOffset) continue;
+      if (params.Negative && angleOffset < 0) negativeAngles.push(note);
+      if (params.Excess && Math.abs(angleOffset) >= (isDot ? 90 : 45)) excessAngles.push(note);
    }
-
-   if (params.Unrankable && directionalAngles.length) {
-      results.push(
-         timedNoteResult(
-            'rank',
-            'unrankable-angle-offset',
-            'Unrankable angle offset',
-            directionalAngles,
-         ),
-      );
-   }
-   if (params.Negative && negativeAngles.length) {
-      results.push(
-         timedNoteResult('info', 'negative-angle-offset', 'Negative angle offset', negativeAngles),
-      );
-   }
-   if (params.Excess && excessAngles.length) {
-      results.push(
-         timedNoteResult('info', 'excess-angle-offset', 'Excess angle offset', excessAngles),
-      );
-   }
-
+   appendTimedNoteResult(
+      results,
+      'rank',
+      'unrankable-angle-offset',
+      'Unrankable angle offset',
+      directionalAngles,
+   );
+   appendTimedNoteResult(
+      results,
+      'info',
+      'negative-angle-offset',
+      'Negative angle offset',
+      negativeAngles,
+   );
+   appendTimedNoteResult(
+      results,
+      'info',
+      'excess-angle-offset',
+      'Excess angle offset',
+      excessAngles,
+   );
    return results;
 }
-export const angleOffsetExecutor = createNoteExecutor(angleOffsetDefinition, runLegacy);
+
+export const angleOffsetExecutor = createNoteExecutor('angleOffset', checkAngleOffsets);
+
+export { checkAngleOffsets as runLegacy };

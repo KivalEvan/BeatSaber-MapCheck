@@ -1,15 +1,19 @@
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
-import { ObjectContainerType } from '../../beatmap/container';
+import { ObjectContainerType, type IChainLink } from '../../beatmap/container';
 import { NoteDirection, lowestDifferenceMod, vectorDistance } from 'bsmap';
 import { isNotePointing, noteDistance } from '../../beatmap/objects';
 import {
    PrecalculateKey,
    precalculated,
+   type PositionedObject,
    type PreparedChain,
    type PreparedColorNote,
 } from '../../beatmap/precalculate';
 import { NoteResult, appendTimedNoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { improperChainDefinition, type IImproperChainParams } from './checks.definition.ts';
+import type { IImproperChainParams } from './checks.definition.ts';
+
+const HEAD_TOLERANCE_BEATS = 0.001;
+const COMPARISON_EPSILON = 0.000001;
 
 function matchesChainHead(note: PreparedColorNote, chain: PreparedChain): boolean {
    const dot = note.direction === NoteDirection.ANY;
@@ -44,7 +48,7 @@ function chainImproper(args: ICheckArgs, signal: AbortSignal) {
       const chain = noteContainer[i];
       if (chain.type !== ObjectContainerType.CHAIN) continue;
       const data = chain.data;
-      const latestHeadTime = data.time + 0.001;
+      const latestHeadTime = data.time + HEAD_TOLERANCE_BEATS;
       for (let j = i; j < len; j++) {
          if (signal.aborted) return [];
          const other = noteContainer[j];
@@ -104,21 +108,87 @@ function chainUnrankable(args: ICheckArgs, signal: AbortSignal) {
    return result;
 }
 
-function firstNoteAtOrAfter(notes: readonly PreparedColorNote[], time: number, seconds = false) {
+function firstNoteAtOrAfter(
+   notes: readonly PreparedColorNote[],
+   time: number,
+   unit: 'beats' | 'seconds',
+) {
    let low = 0;
    let high = notes.length;
    while (low < high) {
       const middle = (low + high) >>> 1;
-      const noteTime = seconds
-         ? precalculated(notes[middle])[PrecalculateKey.SECOND_TIME]
-         : notes[middle].time;
+      const noteTime =
+         unit === 'seconds'
+            ? precalculated(notes[middle])[PrecalculateKey.SECOND_TIME]
+            : notes[middle].time;
       if (noteTime < time) low = middle + 1;
       else high = middle;
    }
    return low;
 }
 
-function detailedChains(
+function findChainHeadIndex(notes: readonly PreparedColorNote[], chain: PreparedChain): number {
+   const first = firstNoteAtOrAfter(notes, chain.time - HEAD_TOLERANCE_BEATS, 'beats');
+   const latest = chain.time + HEAD_TOLERANCE_BEATS;
+   for (let index = first; index < notes.length && notes[index].time <= latest; index++) {
+      const note = notes[index];
+      if (note.color === chain.color && note.posX === chain.posX && note.posY === chain.posY)
+         return index;
+   }
+   return -1;
+}
+
+function outsideGrid(object: PositionedObject, horizontalMargin = 0, verticalMargin = 0) {
+   const [x, y] = precalculated(object)[PrecalculateKey.POSITION];
+   return (
+      x < -horizontalMargin - COMPARISON_EPSILON ||
+      x > 3 + horizontalMargin + COMPARISON_EPSILON ||
+      y < -verticalMargin - COMPARISON_EPSILON ||
+      y > 2 + verticalMargin + COMPARISON_EPSILON
+   );
+}
+
+function exceedsDirectionLimit(
+   head: PreparedColorNote,
+   links: readonly IChainLink[],
+   maxAngle: number,
+) {
+   if (!links.length) return false;
+   const data = precalculated(head);
+   const angle = head.direction === NoteDirection.ANY ? 0 : data[PrecalculateKey.ANGLE];
+   const headDirection = {
+      precalculated: {
+         [PrecalculateKey.POSITION]: data[PrecalculateKey.POSITION],
+         [PrecalculateKey.ANGLE]: angle,
+      },
+   };
+   return links.some(
+      (link) =>
+         !isNotePointing(headDirection, link, maxAngle) ||
+         lowestDifferenceMod(angle, precalculated(link)[PrecalculateKey.ANGLE] + 90, 360) >
+            maxAngle,
+   );
+}
+
+function hasShortRecovery(
+   chain: PreparedChain,
+   head: PreparedColorNote,
+   handNotes: readonly PreparedColorNote[],
+   multiplier: number,
+) {
+   const data = precalculated(chain);
+   const start = data[PrecalculateKey.SECOND_TIME];
+   const tail = data[PrecalculateKey.TAIL_SECOND_TIME];
+   let nextIndex = firstNoteAtOrAfter(handNotes, tail, 'seconds');
+   if (handNotes[nextIndex] === head) nextIndex++;
+   const next = handNotes[nextIndex];
+   const recoveryEnd = tail + (tail - start) * multiplier;
+   return (
+      next && precalculated(next)[PrecalculateKey.SECOND_TIME] < recoveryEnd - COMPARISON_EPSILON
+   );
+}
+
+function checkBeatLeaderChains(
    args: ICheckArgs,
    params: IImproperChainParams,
    signal: AbortSignal,
@@ -139,74 +209,28 @@ function detailedChains(
    const recovery: PreparedChain[] = [];
    for (const chain of chains) {
       if (signal.aborted) return [];
-      const data = precalculated(chain);
-      const links = data[PrecalculateKey.CHAIN_LINKS];
-      let headIndex = -1;
-      for (
-         let index = firstNoteAtOrAfter(notes, chain.time - 0.001);
-         index < notes.length && notes[index].time <= chain.time + 0.001;
-         index++
-      ) {
-         const note = notes[index];
-         if (note.color === chain.color && note.posX === chain.posX && note.posY === chain.posY) {
-            headIndex = index;
-            break;
-         }
-      }
+      const links = precalculated(chain)[PrecalculateKey.CHAIN_LINKS];
+      const headIndex = findChainHeadIndex(notes, chain);
       const head = notes[headIndex];
       if (!head || chain.sliceCount < params.minSliceCount) incomplete.push(chain);
-      if (head) {
-         if (headIndex < params.openingNoteCount) early.push(chain);
-      }
-      const headPosition = data[PrecalculateKey.POSITION];
+      if (head && headIndex < params.openingNoteCount) early.push(chain);
       if (
-         headPosition[0] < -0.000001 ||
-         headPosition[0] > 3.000001 ||
-         headPosition[1] < -0.000001 ||
-         headPosition[1] > 2.000001 ||
-         links.some((link) => {
-            const [x, y] = precalculated(link)[PrecalculateKey.POSITION];
-            return (
-               x < -params.linkHorizontalMargin - 0.000001 ||
-               x > 3 + params.linkHorizontalMargin + 0.000001 ||
-               y < -params.linkVerticalMargin - 0.000001 ||
-               y > 2 + params.linkVerticalMargin + 0.000001
-            );
-         })
+         outsideGrid(chain) ||
+         links.some((link) =>
+            outsideGrid(link, params.linkHorizontalMargin, params.linkVerticalMargin),
+         )
       )
          outside.push(chain);
-
-      if (chain.tailTime < chain.time) direction.push(chain);
-      else if (head && links.length) {
-         const angle =
-            head.direction === NoteDirection.ANY ? 0 : precalculated(head)[PrecalculateKey.ANGLE];
-         const headDirection = {
-            precalculated: {
-               [PrecalculateKey.POSITION]: precalculated(head)[PrecalculateKey.POSITION],
-               [PrecalculateKey.ANGLE]: angle,
-            },
-         };
-         if (
-            links.some(
-               (link) =>
-                  !isNotePointing(headDirection, link, params.maxDirectionAngle) ||
-                  lowestDifferenceMod(angle, precalculated(link)[PrecalculateKey.ANGLE] + 90, 360) >
-                     params.maxDirectionAngle,
-            )
-         )
-            direction.push(chain);
-      }
-      if (!head) continue;
-      const start = data[PrecalculateKey.SECOND_TIME];
-      const tail = data[PrecalculateKey.TAIL_SECOND_TIME];
-      const handNotes = notesByColor.get(chain.color)!;
-      let nextIndex = firstNoteAtOrAfter(handNotes, tail, true);
-      if (handNotes[nextIndex] === head) nextIndex++;
-      const nextNote = handNotes[nextIndex];
       if (
-         nextNote &&
-         precalculated(nextNote)[PrecalculateKey.SECOND_TIME] <
-            tail + (tail - start) * params.recoveryMultiplier - 0.000001
+         chain.tailTime < chain.time ||
+         (head && exceedsDirectionLimit(head, links, params.maxDirectionAngle))
+      )
+         direction.push(chain);
+
+      // Opening position counts both hands, but recovery ends at the next note on this hand.
+      if (
+         head &&
+         hasShortRecovery(chain, head, notesByColor.get(chain.color)!, params.recoveryMultiplier)
       )
          recovery.push(chain);
    }
@@ -230,17 +254,17 @@ function detailedChains(
          recovery,
       ],
    ] as const) {
-      if (values.length) results.push({ code, label, values, kind: 'time', severity: 'rank' });
+      appendTimedNoteResult(results, 'rank', code, label, values);
    }
    return results;
 }
 
-export function runLegacy(
+function checkChains(
    args: ICheckArgs,
    params: IImproperChainParams,
    signal: AbortSignal,
 ): NoteResult[] {
-   if (params.BeatLeader) return detailedChains(args, params, signal);
+   if (params.BeatLeader) return checkBeatLeaderChains(args, params, signal);
    if (!args.beatmap.orderedDifficulty.chains.length) return [];
    const improper = chainImproper(args, signal);
    const unrankable = params.Unrankable ? chainUnrankable(args, signal) : [];
@@ -250,4 +274,7 @@ export function runLegacy(
    appendTimedNoteResult(results, 'rank', 'unrankable-chain', 'Unrankable chain', unrankable);
    return results;
 }
-export const improperChainExecutor = createNoteExecutor(improperChainDefinition, runLegacy);
+
+export const improperChainExecutor = createNoteExecutor('improperChain', checkChains);
+
+export { checkChains as runLegacy };

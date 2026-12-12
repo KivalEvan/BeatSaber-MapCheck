@@ -4,7 +4,7 @@ import {
    IGroupLocationRef,
    ILocationRef,
 } from '../../types/checks/contracts';
-import { outsidePlayableDefinition, type IOutsidePlayableParams } from './checks.definition.ts';
+import type { IOutsidePlayableParams } from './checks.definition.ts';
 import {
    PrecalculateKey,
    precalculated,
@@ -29,7 +29,7 @@ function output(
 ): ICheckResult {
    return {
       id: `outsidePlayable.${code}`,
-      checkId: outsidePlayableDefinition.id,
+      checkId: outsidePlayableExecutor.id,
       code,
       severity: 'error',
       message: [{ type: 'text', text: label }],
@@ -124,7 +124,7 @@ function objectEndAfterTime(
 }
 
 export const outsidePlayableExecutor: ICheckExecutor<IOutsidePlayableParams> = {
-   id: outsidePlayableDefinition.id,
+   id: 'outsidePlayable',
    run(context, _params, signal): ICheckResult[] {
       if (context.target !== 'difficulty')
          throw new Error('Outside Playable Object requires a difficulty beatmap.');

@@ -1,9 +1,11 @@
 import { Show } from 'solid-js';
+import { eventBoxSources } from '../../../beatmap/container.ts';
+import { statsFields, swingHands, boxMeasures } from '../../../beatmap/statsFields.ts';
 import panelStyles from '../../components/Panel.module.scss';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { useApp } from '../../context.tsx';
 import { StatsNotesColumn } from './StatsNotesColumn.tsx';
-import { StatsModelContext, createStatsModel } from './statsModel.ts';
+import { StatsModelContext, createStatsModel, statsColumnLabel } from './statsModel.ts';
 import {
    EventBoxRows,
    EventRows,
@@ -16,26 +18,26 @@ import {
    Value,
 } from './StatsTableRows.tsx';
 
-const swingColumns = ['Total', 'Red', 'Blue'];
+const swingColumns = swingHands.map(statsColumnLabel);
 const swingMetrics = [
    { label: 'Calculated', id: 'avg' },
    { label: 'Median', id: 'median' },
    { label: 'Peak', id: 'peak' },
    { label: 'Total', id: 'total' },
-];
+] as const;
 
 const swingRows = swingMetrics.map((metric) => ({
    label: metric.label,
-   cells: swingColumns.map((hand) => ({
-      id: `stats__table-sps-${metric.id}-${hand.toLowerCase()}`,
+   cells: swingHands.map((hand) => ({
+      id: statsFields.swings(metric.id, hand),
    })),
 }));
 
 const jumpRows = [
-   { label: 'Spawn Distance Modifier', id: 'stats__table-settings-sdm' },
-   { label: 'Half Jump Duration', id: 'stats__table-settings-hjd' },
-   { label: 'Jump Distance', id: 'stats__table-settings-jd' },
-   { label: 'Reaction Time', id: 'stats__table-settings-rt' },
+   { label: 'Spawn Distance Modifier', id: statsFields.spawnDistanceModifier },
+   { label: 'Half Jump Duration', id: statsFields.halfJumpDuration },
+   { label: 'Jump Distance', id: statsFields.jumpDistance },
+   { label: 'Reaction Time', id: statsFields.reactionTime },
 ];
 
 function StatsOverviewColumn() {
@@ -45,20 +47,15 @@ function StatsOverviewColumn() {
       >
          <StatsTable caption="Map Settings">
             <tbody>
-               <StatsValueRow
-                  label="Version"
-                  id="stats__table-settings-version"
-                  labelSpan={2}
-                  colSpan={2}
-               />
+               <StatsValueRow label="Version" id={statsFields.version} labelSpan={2} colSpan={2} />
                <tr>
                   <StatsHeading scope="rowgroup" rowSpan={4} colSpan={2}>
                      Note Jump Speed
                   </StatsHeading>
-                  <Value id="stats__table-settings-njs" colSpan={2} />
+                  <Value id={statsFields.njs} colSpan={2} />
                </tr>
-               <StatsValueRow label="Min target" id="stats__table-settings-njs-min" />
-               <StatsValueRow label="Max target" id="stats__table-settings-njs-max" />
+               <StatsValueRow label="Min target" id={statsFields.minNjs} />
+               <StatsValueRow label="Max target" id={statsFields.maxNjs} />
                <StatsValueRow
                   label="Events"
                   id="stats__table-settings-njs-count"
@@ -69,17 +66,17 @@ function StatsOverviewColumn() {
          </StatsTable>
          <StatsTable caption="Notes per Second (NPS)">
             <tbody>
-               <StatsValueRow label="Overall" id="stats__table-nps-overall" labelSpan={2} />
-               <StatsValueRow label="Mapped" id="stats__table-nps-mapped" labelSpan={2} />
+               <StatsValueRow label="Overall" id={statsFields.overallNps} labelSpan={2} />
+               <StatsValueRow label="Mapped" id={statsFields.mappedNps} labelSpan={2} />
                <tr>
                   <StatsHeading scope="rowgroup" rowSpan={3}>
                      Peak
                   </StatsHeading>
                   <StatsHeading>16-beat</StatsHeading>
-                  <Value id="stats__table-nps-peak-16" />
+                  <Value id={statsFields.peakNps(16)} />
                </tr>
-               <StatsValueRow label="8-beat" id="stats__table-nps-peak-8" />
-               <StatsValueRow label="4-beat" id="stats__table-nps-peak-4" />
+               <StatsValueRow label="8-beat" id={statsFields.peakNps(8)} />
+               <StatsValueRow label="4-beat" id={statsFields.peakNps(4)} />
             </tbody>
          </StatsTable>
          <StatsTable caption="Swings per Second (SPS)" variant="sps">
@@ -89,12 +86,11 @@ function StatsOverviewColumn() {
    );
 }
 
-const boxCounts = ['Group', 'Box', 'Base'];
-const boxRows = ['Total', 'Color', 'Rotate', 'Translate', 'FX'].map((label) => ({
-   label,
-   cells: boxCounts.map((count) => ({
-      id: `stats__table-ebg-${count.toLowerCase()}-${label.toLowerCase()}`,
-   })),
+const boxCounts = boxMeasures.map(statsColumnLabel);
+const boxTypes = ['total', ...eventBoxSources.map(([type]) => type)] as const;
+const boxRows = boxTypes.map((type) => ({
+   label: statsColumnLabel(type),
+   cells: boxMeasures.map((measure) => ({ id: statsFields.eventBoxes(measure, type) })),
 }));
 
 function StatsEventsColumn() {

@@ -1,34 +1,30 @@
 import { NoteColor, round } from 'bsmap';
 import type { ICheckArgs } from '../../types/checks/contracts.ts';
 import { NoteResult, createNoteExecutor } from './transitionalNoteResults';
-import { excessiveDoubleDefinition, type IExcessiveDoubleParams } from './checks.definition.ts';
+import type { IExcessiveDoubleParams } from './checks.definition.ts';
 
-export function runLegacy(
+function checkExcessiveDoubles(
    args: ICheckArgs,
    params: IExcessiveDoubleParams,
-   signal: AbortSignal,
+   _signal: AbortSignal,
 ): NoteResult[] {
-   const blueSet = new Set<number>();
-   const redSet = new Set<number>();
-
-   for (let i = 0; i < args.beatmap.swingAnalysis.container.length; i++) {
-      const note = args.beatmap.swingAnalysis.container[i].data[0];
-      if (note.color === NoteColor.RED) {
-         redSet.add(note.time);
-      } else {
-         blueSet.add(note.time);
-      }
+   const blueBeats = new Set<number>();
+   const redBeats = new Set<number>();
+   for (const swing of args.beatmap.swingAnalysis.container) {
+      const first = swing.data[0];
+      const beats = first.color === NoteColor.RED ? redBeats : blueBeats;
+      beats.add(first.time);
    }
+   const busiestHand = Math.max(blueBeats.size, redBeats.size);
+   if (!busiestHand) return [];
+   const doubleRatio = blueBeats.intersection(redBeats).size / busiestHand;
 
-   const max = Math.max(blueSet.size, redSet.size);
-   const perc = blueSet.intersection(redSet).size / max;
-
-   if (perc > params.threshold) {
+   if (doubleRatio > params.threshold) {
       return [
          {
             kind: 'string',
             code: 'excessive-double',
-            label: `Excessive double (${round(perc * 100, 1)}%)`,
+            label: `Excessive double (${round(doubleRatio * 100, 1)}%)`,
             text: 'Too many is not ideal mapping practices',
             severity: 'warning',
          },
@@ -36,4 +32,7 @@ export function runLegacy(
    }
    return [];
 }
-export const excessiveDoubleExecutor = createNoteExecutor(excessiveDoubleDefinition, runLegacy);
+
+export const excessiveDoubleExecutor = createNoteExecutor('excessiveDouble', checkExcessiveDoubles);
+
+export { checkExcessiveDoubles as runLegacy };

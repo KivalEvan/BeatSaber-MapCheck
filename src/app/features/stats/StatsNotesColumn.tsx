@@ -1,4 +1,6 @@
 import { round } from 'bsmap/utils/math';
+import { statsFields, type NoteCountRow } from '../../../beatmap/statsFields.ts';
+import type { INoteDistribution } from '../../../worker/protocol.ts';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import statsPanelStyles from './StatsPanel.module.scss';
 import {
@@ -11,17 +13,17 @@ import {
    StatsTable,
    StatsValueRows,
 } from './StatsTableRows.tsx';
-import { useStatsModel } from './statsModel.ts';
+import { statsColumnLabel, useStatsModel } from './statsModel.ts';
 
 const noteFilters = { note: true, arc: true, chain: true, red: true, blue: true };
 
 const noteMetrics = [
-   { label: 'Red/Blue Ratio', id: 'ratio' },
-   { label: 'Max Score', id: 'maxscore' },
-   { label: 'Effective BPM', id: 'ebpm' },
-   { label: 'Effective BPM (swing)', id: 'ebpm-swing' },
-   { label: 'Min Slider Speed', id: 'minspeed', sliderSpeed: true },
-   { label: 'Max Slider Speed', id: 'maxspeed', sliderSpeed: true },
+   { label: 'Red/Blue Ratio', id: statsFields.noteRatio },
+   { label: 'Max Score', id: statsFields.maxScore },
+   { label: 'Effective BPM', id: statsFields.effectiveBpm },
+   { label: 'Effective BPM (swing)', id: statsFields.swingBpm },
+   { label: 'Min Slider Speed', id: statsFields.minSliderSpeed, sliderSpeed: true },
+   { label: 'Max Slider Speed', id: statsFields.maxSliderSpeed, sliderSpeed: true },
 ];
 
 const extensions = [
@@ -30,49 +32,119 @@ const extensions = [
    { label: 'Mapping Extensions', key: 'mapping', obstacle: 'obstacleMapping', suffix: 'me' },
 ] as const;
 
-const noteColumns = ['Note', 'Arc', 'Chain', 'Bomb'];
+const noteKinds = ['note', 'arc', 'chain', 'bomb'] as const;
+const noteColumns = noteKinds.map(statsColumnLabel);
 
-const cellsByKind = (suffix: string, colored = false) =>
-   noteColumns.map((kind) => ({
-      id: `stats__table-nc${kind === 'Note' ? '' : '-' + kind.toLowerCase()}-${suffix}`,
-      children: colored && kind === 'Bomb' ? '0' : undefined,
+function cellsByKind(row: NoteCountRow) {
+   return noteKinds.map((kind) => ({
+      id: statsFields.noteCount(kind, row),
+      children: (row === 'red' || row === 'blue') && kind === 'bomb' ? '0' : undefined,
    }));
+}
 
 const noteTotal = {
    label: 'Total',
    cells: [
       { id: 'stats__table-nc-total', count: 'notes' },
-      { id: 'stats__table-nc-arc' },
+      { id: statsFields.arcCount },
       { id: 'stats__table-nc-chain', count: 'chains' },
       { id: 'stats__table-nc-bomb', count: 'bombs' },
    ],
 } as const;
 
-const noteColorRows = ['Red', 'Blue'].map((label) => {
-   const color = label.toLowerCase();
+const noteColorRows = (['red', 'blue'] as const).map((color) => ({
+   label: statsColumnLabel(color),
+   class: statsPanelStyles[`stats__note-row--${color}`],
+   cells: cellsByKind(color),
+}));
+
+function placementSummary(groups: readonly INoteDistribution[]) {
+   const counts = Array.from({ length: 3 }, () => [0, 0, 0, 0]);
+   const lanes = [0, 0, 0, 0];
+   let onGrid = 0;
+   let outsideGrid = 0;
+   for (const group of groups) {
+      outsideGrid += group.outsideGrid;
+      onGrid += group.total - group.outsideGrid;
+      for (const [row, positions] of group.positions.entries()) {
+         for (const [lane, count] of positions.entries()) {
+            counts[row][lane] += count;
+            lanes[lane] += count;
+         }
+      }
+   }
+   const percentage = (count: number) => round((count / (onGrid || 1)) * 100, 1);
+   const maximum = Math.max(1, ...counts.flat());
+   const rows = [
+      { y: 2, label: 'Top' },
+      { y: 1, label: 'Middle' },
+      { y: 0, label: 'Bottom' },
+   ].map((row) => ({
+      label: row.label,
+      percentage: percentage(counts[row.y].reduce((sum, count) => sum + count, 0)),
+      cells: counts[row.y].map((count) => ({
+         count,
+         percentage: percentage(count),
+         intensity: count / maximum,
+      })),
+   }));
+   return { onGrid, outsideGrid, rows, lanes: lanes.map(percentage) };
+}
+
+// Direction buckets start at down and advance in 45° steps. Bucket 8 holds dots.
+const directions = [
+   [
+      { bucket: 5, symbol: '↖', label: 'Up-left' },
+      { bucket: 4, symbol: '↑', label: 'Up' },
+      { bucket: 3, symbol: '↗', label: 'Up-right' },
+   ],
+   [
+      { bucket: 6, symbol: '←', label: 'Left' },
+      { bucket: 8, symbol: '•', label: 'Any direction' },
+      { bucket: 2, symbol: '→', label: 'Right' },
+   ],
+   [
+      { bucket: 7, symbol: '↙', label: 'Down-left' },
+      { bucket: 0, symbol: '↓', label: 'Down' },
+      { bucket: 1, symbol: '↘', label: 'Down-right' },
+   ],
+];
+
+function angleSummary(groups: readonly INoteDistribution[]) {
+   const buckets = Array<number>(9).fill(0);
+   let total = 0;
+   let unknown = 0;
+   for (const group of groups) {
+      total += group.total;
+      unknown += group.unknownAngles;
+      for (const [index, count] of group.angles.entries()) buckets[index] += count;
+   }
+   const divisor = total - unknown || 1;
+   const maximum = Math.max(1, ...buckets);
    return {
-      label,
-      class: statsPanelStyles[`stats__note-row--${color}`],
-      cells: cellsByKind(color, true),
+      total,
+      unknown,
+      rows: directions.map((row) =>
+         row.map((direction) => ({
+            ...direction,
+            count: buckets[direction.bucket],
+            percentage: round((buckets[direction.bucket] / divisor) * 100, 1),
+            intensity: buckets[direction.bucket] / maximum,
+         })),
+      ),
    };
-});
+}
 
 export function StatsNotesColumn() {
    const model = useStatsModel();
-   const hasSliderSpeed = () => {
-      const values = model().values;
-      return (
-         values['stats__table-ni-minspeed'] !== '0ms' ||
-         values['stats__table-ni-maxspeed'] !== '0ms'
-      );
-   };
    const hasExtension = (key: 'chroma' | 'noodle' | 'mapping') =>
       model().current?.beatmap?.statsExtensions[key] ?? false;
    const metrics = noteMetrics.map((field) => ({
       label: field.label,
-      id: `stats__table-ni-${field.id}`,
+      id: field.id,
       get class() {
-         return field.sliderSpeed ? (hasSliderSpeed() ? '' : 'hidden') : undefined;
+         if (!field.sliderSpeed) return undefined;
+         return model().current?.beatmap?.hasSliderSpeed === false ? 'hidden' : '';
       },
    }));
    const noteRows = [
@@ -88,10 +160,10 @@ export function StatsNotesColumn() {
    ];
    const obstacleRows = [
       { label: 'Total', id: 'stats__table-obstacles-total', count: 'obstacles' },
-      { label: 'Interactive', id: 'stats__table-obstacles-interactive' },
+      { label: 'Interactive', id: statsFields.obstacles('interactive') },
       ...extensions.map((extension) => ({
          label: extension.label,
-         id: `stats__table-obstacles-${extension.suffix}`,
+         id: statsFields.obstacles(extension.suffix),
          get class() {
             return model().current?.beatmap?.statsExtensions[extension.obstacle] ? '' : 'hidden';
          },
@@ -106,79 +178,9 @@ export function StatsNotesColumn() {
       (model().current?.beatmap?.noteDistributions ?? []).filter(
          ({ type, color }) => options[type] && (color === undefined || options[color]),
       );
-   const placementData = createMemo(() => {
-      const counts = Array.from({ length: 3 }, () => [0, 0, 0, 0]);
-      const lanes = [0, 0, 0, 0];
-      let onGrid = 0;
-      let outsideGrid = 0;
-      for (const group of filtered(placement())) {
-         outsideGrid += group.outsideGrid;
-         onGrid += group.total - group.outsideGrid;
-         for (const [row, positions] of group.positions.entries()) {
-            for (const [lane, count] of positions.entries()) {
-               counts[row][lane] += count;
-               lanes[lane] += count;
-            }
-         }
-      }
-      const percentage = (count: number) => round((count / (onGrid || 1)) * 100, 1);
-      const maximum = Math.max(1, ...counts.flat());
-      const rows = [
-         { y: 2, label: 'Top' },
-         { y: 1, label: 'Middle' },
-         { y: 0, label: 'Bottom' },
-      ].map((row) => ({
-         label: row.label,
-         percentage: percentage(counts[row.y].reduce((sum, count) => sum + count, 0)),
-         cells: counts[row.y].map((count) => ({
-            count,
-            percentage: percentage(count),
-            intensity: count / maximum,
-         })),
-      }));
-      return { onGrid, outsideGrid, rows, lanes: lanes.map(percentage) };
-   });
-   const angleData = createMemo(() => {
-      const buckets = Array<number>(9).fill(0);
-      let total = 0;
-      let unknown = 0;
-      for (const group of filtered(angle())) {
-         total += group.total;
-         unknown += group.unknownAngles;
-         for (const [index, count] of group.angles.entries()) buckets[index] += count;
-      }
-      const divisor = total - unknown || 1;
-      const maximum = Math.max(1, ...buckets);
-      const directions = [
-         [
-            { bucket: 5, symbol: '↖', label: 'Up-left' },
-            { bucket: 4, symbol: '↑', label: 'Up' },
-            { bucket: 3, symbol: '↗', label: 'Up-right' },
-         ],
-         [
-            { bucket: 6, symbol: '←', label: 'Left' },
-            { bucket: 8, symbol: '•', label: 'Any direction' },
-            { bucket: 2, symbol: '→', label: 'Right' },
-         ],
-         [
-            { bucket: 7, symbol: '↙', label: 'Down-left' },
-            { bucket: 0, symbol: '↓', label: 'Down' },
-            { bucket: 1, symbol: '↘', label: 'Down-right' },
-         ],
-      ];
-      return {
-         total,
-         unknown,
-         rows: directions.map((row) =>
-            row.map((direction) => ({
-               ...direction,
-               count: buckets[direction.bucket],
-               percentage: round((buckets[direction.bucket] / divisor) * 100, 1),
-               intensity: buckets[direction.bucket] / maximum,
-            })),
-         ),
-      };
-   });
+   const placementData = createMemo(() => placementSummary(filtered(placement())));
+   const angleData = createMemo(() => angleSummary(filtered(angle())));
+
    return (
       <div class={`${statsPanelStyles.stats__column} ${statsPanelStyles['stats__column--notes']}`}>
          <StatsTable caption="Note Information">

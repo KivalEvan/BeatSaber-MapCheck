@@ -14,6 +14,7 @@ import type { MapWorkerClient } from '../worker/client.ts';
 import type {
    IAnalysisSnapshot,
    ICheckDefinition,
+   ICheckLoadFacts,
    ICheckParameterSnapshot,
    IJsonObject,
    JsonValue,
@@ -93,25 +94,29 @@ function parametersForBeatmap(
    });
 }
 
-/** Owns check settings, scheduling, and published results for the active map. */
-export function createMapAnalysis({
-   session,
-   selection,
-   worker,
-   preferences,
-}: IMapAnalysisOptions) {
-   const { settings, updateSettings, customChecks } = preferences;
-   const [analysis, setAnalysis] = createSignal<AnalysisRun>({ kind: 'idle', loadId: null });
-   const [checkPreset, setCheckPreset] = createSignal(
-      settings.checks.persistent ? settings.checks.preset : 'Default',
-   );
-   const [checkParameters, setCheckParameters] = createSignal(
-      createParameterSnapshot(checkDefinitions, resolvePresetInput(checkPreset(), customChecks())),
-   );
-   let analysisSequence = 0;
-   let adjustedReadySelection: string | null = null;
-   let revision = 0;
-   const revisions = { selected: 0, general: 0 };
+function analysisLoadFacts({ metadata, media }: ILoadedMap): ICheckLoadFacts {
+   return {
+      nestedZip: metadata.nested,
+      audio: {
+         requested: metadata.loadSettings.load.audio,
+         loaded: media.audioDecoded,
+         source: media.audioUrl ?? null,
+      },
+      cover: {
+         requested: metadata.loadSettings.load.cover,
+         loaded: media.cover !== undefined,
+         source: media.coverUrl ?? null,
+         ...(media.cover === undefined ? {} : { decoded: media.cover }),
+      },
+   };
+}
+
+/** Serialize worker refreshes and share one pending request per map and target. */
+function createRefreshQueue(
+   session: IMapAnalysisOptions['session'],
+   revisionFor: (scope: RefreshScope) => number,
+   run: (work: IAnalysisWork) => IQueuedAnalysis['promise'],
+) {
    const queued = new Map<string, IQueuedAnalysis>();
    let active: {
       readonly key: string;
@@ -121,8 +126,6 @@ export function createMapAnalysis({
    } | null = null;
    let draining = false;
 
-   const revisionFor = (scope: AnalysisScope) =>
-      scope === 'initial' ? revision : revisions[scope];
    const cancel = (): void => {
       const error = createAbortError();
       for (const task of queued.values()) task.reject(error);
@@ -130,6 +133,90 @@ export function createMapAnalysis({
       active?.controller.abort();
    };
    onCleanup(cancel);
+
+   const drainQueue = async (): Promise<void> => {
+      try {
+         for (const [key, task] of queued) {
+            queued.delete(key);
+            const current = session();
+            if (current.kind !== 'ready' || current.id !== task.loadId || current.workerError) {
+               task.reject(createAbortError());
+               continue;
+            }
+            const controller = new AbortController();
+            const revision = revisionFor(task.scope);
+            active = { key, promise: task.promise, controller, revision };
+            try {
+               const snapshot = await run({
+                  scope: task.scope,
+                  map: current.map,
+                  loadId: current.id,
+                  signal: controller.signal,
+                  selection: task.selection,
+                  revision,
+               });
+               if (controller.signal.aborted) throw createAbortError();
+               task.resolve(snapshot);
+            } catch (error) {
+               task.reject(error);
+            } finally {
+               active = null;
+            }
+         }
+      } finally {
+         draining = false;
+      }
+   };
+
+   // Pending work reads settings at dispatch. A running job can only satisfy its own revision.
+   const enqueue = (
+      load: ILoadSessionReady,
+      scope: RefreshScope,
+      selected: ISelectionState,
+   ): IQueuedAnalysis['promise'] => {
+      const target = scope === 'general' ? 'general' : difficultyKey(selected)!;
+      const key = `${load.id}:${target}`;
+      const revision = revisionFor(scope);
+      if (active?.key === key && active.revision === revision) return active.promise;
+      const pending = queued.get(key);
+      if (pending) return pending.promise;
+      let resolve!: IQueuedAnalysis['resolve'];
+      let reject!: (error: unknown) => void;
+      const promise = new Promise<IAnalysisSnapshot | undefined>((nextResolve, nextReject) => {
+         resolve = nextResolve;
+         reject = nextReject;
+      });
+      queued.set(key, { scope, loadId: load.id, selection: selected, promise, resolve, reject });
+      if (!draining) {
+         draining = true;
+         queueMicrotask(() => void drainQueue());
+      }
+      return promise;
+   };
+
+   return { enqueue, cancel };
+}
+
+function createAnalysisSettings(
+   { preferences, selection, session }: IMapAnalysisOptions,
+   invalidate: (scope: RefreshScope | 'all') => void,
+) {
+   const { settings, updateSettings, customChecks } = preferences;
+   const [checkPreset, setCheckPreset] = createSignal(
+      settings.checks.persistent ? settings.checks.preset : 'Default',
+   );
+   const [checkParameters, setCheckParameters] = createSignal(
+      createParameterSnapshot(checkDefinitions, resolvePresetInput(checkPreset(), customChecks())),
+   );
+   let adjustedReadySelection: string | null = null;
+
+   const currentBeatmap = () => selectedBeatmapInSession(session(), selection);
+
+   function setPresetParameters(preset: string | undefined, beatmap?: Beatmap): void {
+      const input = preset === undefined ? undefined : resolvePresetInput(preset, customChecks());
+      const parameters = createParameterSnapshot(checkDefinitions, input);
+      setCheckParameters(parametersForBeatmap(parameters, beatmap));
+   }
 
    const adjustSelection = (loadId: string, selected: ISelectionState, map: ILoadedMap): void => {
       const key = selectionKey(loadId, selected);
@@ -140,7 +227,74 @@ export function createMapAnalysis({
       setCheckParameters((parameters) => parametersForBeatmap(parameters, beatmap));
    };
 
-   const run = async (work: IAnalysisWork): Promise<IAnalysisSnapshot | undefined> => {
+   return {
+      checkParameters,
+      checkPreset,
+      parametersForRun({ scope, map, selection: selected, loadId }: IAnalysisWork) {
+         const beatmap = scope === 'general' ? undefined : selectedBeatmap(map, selected);
+         const parameters = parametersForBeatmap(checkParameters(), beatmap);
+         // A background refresh can target a different difficulty from the one shown in the controls.
+         if (scope === 'initial') {
+            if (beatmap) adjustedReadySelection = selectionKey(loadId, selected);
+            setCheckParameters(parameters);
+         }
+         return parameters;
+      },
+      selectionChanged(selected: ISelectionState): void {
+         const current = session();
+         if (current.kind === 'ready')
+            untrack(() => adjustSelection(current.id, selected, current.map));
+      },
+      applyUrlPreset(value: string | null): void {
+         const preset = parsePresetName(value);
+         if (preset === null) return;
+         setPresetParameters(preset);
+         setCheckPreset(preset);
+      },
+      applyCheckPreset(preset: string): void {
+         if (preset === checkPreset()) return;
+         setPresetParameters(preset, currentBeatmap());
+         setCheckPreset(preset);
+         if (settings.checks.persistent)
+            updateSettings((current) => ({ ...current, checks: { ...current.checks, preset } }));
+         invalidate('all');
+      },
+      updateCheckParameter(checkId: string, key: string, value: JsonValue): void {
+         const definition = getCheckDefinition(checkId);
+         if (!definition) throw new Error(`Unknown parameter "${key}" for check "${checkId}".`);
+         setCheckParameters(editCheckParameter(checkParameters(), definition, key, value));
+         invalidate(definition.category === 'general' ? 'general' : 'selected');
+      },
+      acknowledgeAprilFools(): void {
+         if (settings.aprilFooled === 2) return;
+         updateSettings((current) => ({ ...current, aprilFooled: 2 }));
+         invalidate('general');
+      },
+      resetCheckPreset(): void {
+         const preset = checkPreset();
+         setPresetParameters(preset === 'Custom' ? undefined : preset, currentBeatmap());
+         if (preset === 'Custom') preferences.saveCustomChecks({});
+         invalidate('all');
+      },
+      saveCustomChecks(): void {
+         preferences.saveCustomChecks(checkParameters());
+      },
+   };
+}
+
+/** Schedules analysis and publishes results for the active map. */
+export function createMapAnalysis(options: IMapAnalysisOptions) {
+   const { session, selection, worker, preferences } = options;
+   const [analysis, setAnalysis] = createSignal<AnalysisRun>({ kind: 'idle', loadId: null });
+   const { parametersForRun, ...checkSettings } = createAnalysisSettings(options, invalidate);
+   let analysisSequence = 0;
+   let revision = 0;
+   const revisions = { selected: 0, general: 0 };
+   // An initial run covers both scopes. A refresh only depends on edits to its own scope.
+   const revisionFor = (scope: AnalysisScope) =>
+      scope === 'initial' ? revision : revisions[scope];
+
+   const runAnalysisWork = async (work: IAnalysisWork): Promise<IAnalysisSnapshot | undefined> => {
       const { scope, map, loadId, signal, selection: selected, reportProgress } = work;
       const phase = scope === 'initial' ? 'loading' : 'ready';
       const currentLoad = (): boolean => {
@@ -157,24 +311,20 @@ export function createMapAnalysis({
       const canPublish = () => {
          if (!isCurrent()) return false;
          if (revisionFor(scope) === work.revision) return true;
+         // Settings changed during this run. Keep the previous results until the retry finishes.
          setAnalysis(previous);
          return false;
       };
       const now = new Date();
       const facts = {
          date: { day: now.getDate(), month: now.getMonth() },
-         aprilFooled: settings.aprilFooled,
+         aprilFooled: preferences.settings.aprilFooled,
       };
       setAnalysis(running);
       if (!isCurrent()) return;
 
       try {
-         const beatmap = scope === 'general' ? undefined : selectedBeatmap(map, selected);
-         const parameters = parametersForBeatmap(checkParameters(), beatmap);
-         if (scope === 'initial') {
-            if (beatmap) adjustedReadySelection = selectionKey(loadId, selected);
-            setCheckParameters(parameters);
-         }
+         const parameters = parametersForRun(work);
          if (!isCurrent()) return;
          const snapshot = await worker.analyze(
             {
@@ -190,20 +340,7 @@ export function createMapAnalysis({
                   : {}),
                run,
                audioDuration: map.metadata.duration,
-               load: {
-                  nestedZip: map.metadata.nested,
-                  audio: {
-                     requested: map.metadata.loadSettings.load.audio,
-                     loaded: map.media.audioDecoded,
-                     source: map.media.audioUrl ?? null,
-                  },
-                  cover: {
-                     requested: map.metadata.loadSettings.load.cover,
-                     loaded: map.media.cover !== undefined,
-                     source: map.media.coverUrl ?? null,
-                     ...(map.media.cover === undefined ? {} : { decoded: map.media.cover }),
-                  },
-               },
+               load: analysisLoadFacts(map),
                facts,
                progressMode: 'sampled',
                onProgress: reportProgress
@@ -241,84 +378,26 @@ export function createMapAnalysis({
       }
    };
 
-   const drain = async (): Promise<void> => {
-      try {
-         for (const [key, task] of queued) {
-            queued.delete(key);
-            const current = session();
-            if (current.kind !== 'ready' || current.id !== task.loadId || current.workerError) {
-               task.reject(createAbortError());
-               continue;
-            }
-            const controller = new AbortController();
-            const revision = revisions[task.scope];
-            active = { key, promise: task.promise, controller, revision };
-            try {
-               const snapshot = await run({
-                  scope: task.scope,
-                  map: current.map,
-                  loadId: current.id,
-                  signal: controller.signal,
-                  selection: task.selection,
-                  revision,
-               });
-               if (controller.signal.aborted) throw createAbortError();
-               task.resolve(snapshot);
-            } catch (error) {
-               task.reject(error);
-            } finally {
-               active = null;
-            }
-         }
-      } finally {
-         draining = false;
-      }
-   };
+   const { enqueue, cancel } = createRefreshQueue(session, revisionFor, runAnalysisWork);
 
-   const enqueue = (
-      load: ILoadSessionReady,
-      scope: RefreshScope,
-      selected: ISelectionState,
-   ): IQueuedAnalysis['promise'] => {
-      const target = scope === 'general' ? 'general' : difficultyKey(selected)!;
-      const key = `${load.id}:${target}`;
-      const revision = revisions[scope];
-      if (active?.key === key && active.revision === revision) return active.promise;
-      const pending = queued.get(key);
-      if (pending) return pending.promise;
-      let resolve!: IQueuedAnalysis['resolve'];
-      let reject!: (error: unknown) => void;
-      const promise = new Promise<IAnalysisSnapshot | undefined>((nextResolve, nextReject) => {
-         resolve = nextResolve;
-         reject = nextReject;
-      });
-      queued.set(key, { scope, loadId: load.id, selection: selected, promise, resolve, reject });
-      if (!draining) {
-         draining = true;
-         queueMicrotask(() => void drain());
-      }
-      return promise;
-   };
-
-   const invalidate = (scope: RefreshScope | 'all'): void => {
+   function invalidate(scope: RefreshScope | 'all'): void {
       const next = ++revision;
       if (scope !== 'general') revisions.selected = next;
       if (scope !== 'selected') revisions.general = next;
       const current = session();
       if (current.kind !== 'ready' || current.workerError) return;
       if (scope !== 'general') {
-         const selectedKey = difficultyKey(selection);
-         const beatmaps = current.map.metadata.beatmaps.toSorted(
-            (left, right) =>
-               Number(difficultyKey(right.info) === selectedKey) -
-               Number(difficultyKey(left.info) === selectedKey),
-         );
-         for (const { info } of beatmaps) void enqueue(current, 'selected', info).catch(() => {});
+         // Prioritize the visible difficulty, then refresh the rest in Info order.
+         const beatmaps = current.map.metadata.beatmaps;
+         const selected = selectedBeatmap(current.map, selection);
+         if (selected) void enqueue(current, 'selected', selected.info).catch(() => {});
+         for (const beatmap of beatmaps) {
+            if (beatmap !== selected)
+               void enqueue(current, 'selected', beatmap.info).catch(() => {});
+         }
       }
       if (scope !== 'selected') void enqueue(current, 'general', { ...selection }).catch(() => {});
-   };
-
-   const currentBeatmap = (): Beatmap | undefined => selectedBeatmapInSession(session(), selection);
+   }
 
    const requireReady = (): ILoadSessionReady => {
       const current = session();
@@ -327,22 +406,13 @@ export function createMapAnalysis({
       return current;
    };
 
-   const setPresetParameters = (preset: string | undefined, adjustForSelection = false): void => {
-      const input = preset === undefined ? undefined : resolvePresetInput(preset, customChecks());
-      const parameters = createParameterSnapshot(checkDefinitions, input);
-      setCheckParameters(
-         parametersForBeatmap(parameters, adjustForSelection ? currentBeatmap() : undefined),
-      );
-   };
-
    return {
       analysis,
-      checkParameters,
-      checkPreset,
+      ...checkSettings,
       async prepareInitial(map: ILoadedMap, context: IInitialAnalysisContext): Promise<void> {
          while (!context.signal.aborted) {
             const initialRevision = revision;
-            await run({
+            await runAnalysisWork({
                scope: 'initial',
                map,
                loadId: context.loadId,
@@ -368,11 +438,6 @@ export function createMapAnalysis({
                setAnalysis(running.previous ?? { kind: 'idle', loadId: current.id });
          }
       },
-      selectionChanged(selected: ISelectionState): void {
-         const current = session();
-         if (current.kind === 'ready')
-            untrack(() => adjustSelection(current.id, selected, current.map));
-      },
       async runAnalysis(scope: RefreshScope | 'all'): Promise<void> {
          const current = requireReady();
          if (scope === 'all') {
@@ -395,7 +460,7 @@ export function createMapAnalysis({
          let parameters: ICheckParameterSnapshot;
          let snapshot: IAnalysisSnapshot | undefined;
          do {
-            parameters = checkParameters();
+            parameters = checkSettings.checkParameters();
             snapshot = await enqueue(load, 'selected', beatmap.info);
             const current = session();
             if (signal.aborted || current.kind !== 'ready' || current.id !== load.id)
@@ -404,7 +469,7 @@ export function createMapAnalysis({
                throw new Error(
                   'The selected difficulty changed. Export again for the new selection.',
                );
-         } while (parameters !== checkParameters());
+         } while (parameters !== checkSettings.checkParameters());
 
          const result = snapshot?.difficulties[0];
          if (!result || !snapshot)
@@ -413,40 +478,6 @@ export function createMapAnalysis({
             (failure) => failure.target === 'difficulty',
          ).length;
          return { ...result, failedChecks };
-      },
-      applyUrlPreset(value: string | null): void {
-         const preset = parsePresetName(value);
-         if (preset === null) return;
-         setPresetParameters(preset);
-         setCheckPreset(preset);
-      },
-      applyCheckPreset(preset: string): void {
-         if (preset === checkPreset()) return;
-         setPresetParameters(preset, true);
-         setCheckPreset(preset);
-         if (settings.checks.persistent)
-            updateSettings((current) => ({ ...current, checks: { ...current.checks, preset } }));
-         invalidate('all');
-      },
-      updateCheckParameter(checkId: string, key: string, value: JsonValue): void {
-         const definition = getCheckDefinition(checkId);
-         if (!definition) throw new Error(`Unknown parameter "${key}" for check "${checkId}".`);
-         setCheckParameters(editCheckParameter(checkParameters(), definition, key, value));
-         invalidate(definition.category === 'general' ? 'general' : 'selected');
-      },
-      acknowledgeAprilFools(): void {
-         if (settings.aprilFooled === 2) return;
-         updateSettings((current) => ({ ...current, aprilFooled: 2 }));
-         invalidate('general');
-      },
-      resetCheckPreset(): void {
-         const preset = checkPreset();
-         setPresetParameters(preset === 'Custom' ? undefined : preset, true);
-         if (preset === 'Custom') preferences.saveCustomChecks({});
-         invalidate('all');
-      },
-      saveCustomChecks(): void {
-         preferences.saveCustomChecks(checkParameters());
       },
    };
 }

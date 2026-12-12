@@ -252,16 +252,20 @@ function pointDescription(name: unknown, points: unknown): string[] {
       : [];
 }
 
-function createSelectedInformationRows(
-   prepared: IPreparedMap,
-   selected: IPreparedMap['beatmaps'][number],
-   request: IInformationRequest,
-): readonly IInformationRow[] {
-   const custom = selected.info.customData;
-   const difficulty = selected.data.difficulty.customData;
-   const time = selected.timeProcessor;
+type ISelectedBeatmap = IPreparedMap['beatmaps'][number];
+type IDifficultyCustomData = ISelectedBeatmap['data']['difficulty']['customData'];
+
+interface IBeatFormatting {
+   readonly formatTiming: (adjustedBeat: number, beat: number) => string;
+   readonly formatBeat: (beat: number) => string;
+}
+
+function createBeatFormatting(
+   time: ISelectedBeatmap['timeProcessor'],
+   rounding: number,
+): IBeatFormatting {
    const formatTiming = (adjustedBeat: number, beat: number): string =>
-      `${round(adjustedBeat, request.rounding)} | ${secToMmss(time.toRealTime(beat))}`;
+      `${round(adjustedBeat, rounding)} | ${secToMmss(time.toRealTime(beat))}`;
    let lastBeat: number | undefined;
    let lastTime = '';
    const formatBeat = (beat: number): string => {
@@ -271,30 +275,46 @@ function createSelectedInformationRows(
       }
       return lastTime;
    };
-   const bookmarkValues: string[] = [];
-   const bookmarkColors: string[] = [];
-   const modernBookmarks = Array.isArray(difficulty.bookmarks);
-   for (const entry of recordList(modernBookmarks ? difficulty.bookmarks : difficulty._bookmarks)) {
-      const beat = modernBookmarks ? entry.b : entry._time;
-      const name = modernBookmarks ? entry.n : entry._name;
+   return { formatTiming, formatBeat };
+}
+
+function bookmarkValues(
+   difficulty: IDifficultyCustomData,
+   formatBeat: IBeatFormatting['formatBeat'],
+): IColorValues {
+   const modern = Array.isArray(difficulty.bookmarks);
+   const values: string[] = [];
+   const colors: string[] = [];
+   for (const entry of recordList(modern ? difficulty.bookmarks : difficulty._bookmarks)) {
+      const beat = modern ? entry.b : entry._time;
+      const name = modern ? entry.n : entry._name;
       if (typeof beat !== 'number' || !Number.isFinite(beat) || typeof name !== 'string') continue;
-      bookmarkValues.push(`${formatBeat(beat)} -- ${name !== '' ? name : '**EMPTY NAME**'}`);
-      bookmarkColors.push(colorHex(modernBookmarks ? entry.c : entry._color) ?? '#333333ff');
+      values.push(`${formatBeat(beat)} -- ${name !== '' ? name : '**EMPTY NAME**'}`);
+      colors.push(colorHex(modern ? entry.c : entry._color) ?? '#333333ff');
    }
-   const changes =
-      selected.rawVersion === 4
-         ? time.timescale.map((change) => `${formatBeat(change.time)} -- ${change.bpm}`)
-         : time.change.map(
-              (change) => `${formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
-           );
-   const eventValues: string[] = [];
-   const modernEvents = Array.isArray(difficulty.customEvents);
-   for (const entry of recordList(
-      modernEvents ? difficulty.customEvents : difficulty._customEvents,
-   )) {
-      const beat = modernEvents ? entry.b : entry._time;
-      const type = modernEvents ? entry.t : entry._type;
-      const data = modernEvents ? entry.d : entry._data;
+   return { values, colors };
+}
+
+function bpmChangeValues(selected: ISelectedBeatmap, formatting: IBeatFormatting): string[] {
+   return selected.rawVersion === 4
+      ? selected.timeProcessor.timescale.map(
+           (change) => `${formatting.formatBeat(change.time)} -- ${change.bpm}`,
+        )
+      : selected.timeProcessor.change.map(
+           (change) => `${formatting.formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
+        );
+}
+
+function customEventValues(
+   difficulty: IDifficultyCustomData,
+   formatBeat: IBeatFormatting['formatBeat'],
+): string[] {
+   const modern = Array.isArray(difficulty.customEvents);
+   const values: string[] = [];
+   for (const entry of recordList(modern ? difficulty.customEvents : difficulty._customEvents)) {
+      const beat = modern ? entry.b : entry._time;
+      const type = modern ? entry.t : entry._type;
+      const data = modern ? entry.d : entry._data;
       if (
          typeof beat !== 'number' ||
          !Number.isFinite(beat) ||
@@ -305,20 +325,22 @@ function createSelectedInformationRows(
       const fields = abbreviateFields(data, renamer.NEDataAbbreviation, eventFields);
       const value = 'track' in data ? data.track : '_track' in data ? data._track : null;
       const track = typeof value === 'string' ? value : strings(value).join(', ');
-      eventValues.push(`${formatBeat(beat)} -- ${type} -> [${fields}]${track ? `(${track})` : ''}`);
+      values.push(`${formatBeat(beat)} -- ${type} -> [${fields}]${track ? `(${track})` : ''}`);
    }
-   const environmentValues: string[] = [];
-   const modernEnvironments = Array.isArray(difficulty.environment);
-   for (const entry of recordList(
-      modernEnvironments ? difficulty.environment : difficulty._environment,
-   )) {
-      const id = modernEnvironments ? entry.id : entry._id;
-      const geometry = modernEnvironments ? entry.geometry : entry._geometry;
-      const lookupMethod = modernEnvironments ? entry.lookupMethod : entry._lookupMethod;
-      const track = modernEnvironments ? entry.track : entry._track;
-      const suffix = typeof track === 'string' && track ? `(${track})` : '';
+   return values;
+}
+
+function environmentEnhancementValues(difficulty: IDifficultyCustomData): string[] {
+   const modern = Array.isArray(difficulty.environment);
+   const values: string[] = [];
+   for (const entry of recordList(modern ? difficulty.environment : difficulty._environment)) {
+      const id = modern ? entry.id : entry._id;
+      const geometry = modern ? entry.geometry : entry._geometry;
+      const lookupMethod = modern ? entry.lookupMethod : entry._lookupMethod;
+      const track = modern ? entry.track : entry._track;
       const shape = isRecord(geometry) ? geometry : undefined;
       if (!shape && (typeof id !== 'string' || !id)) continue;
+      const suffix = typeof track === 'string' && track ? `(${track})` : '';
       const fields = abbreviateFields(
          entry,
          renamer.ChromaEnvironmentAbbreviation,
@@ -326,28 +348,52 @@ function createSelectedInformationRows(
       );
       const method = shape ? 'Geometry' : lookupMethod;
       const target = shape ? (shape.type ?? shape._type) : id;
-      environmentValues.push(
+      values.push(
          `${typeof method === 'string' ? method : 'Unknown'} [${fields}]${suffix} -> ${typeof target === 'string' ? target : 'Unknown'}`,
       );
    }
-   const legacyPoints = difficulty._pointDefinitions;
-   const modernPoints = difficulty.pointDefinitions;
-   const colorScheme = prepared.info.colorSchemes[selected.info.colorSchemeId];
-   const colors = namedColors(colorScheme, ColorSchemeRename);
+   return values;
+}
+
+function pointDefinitionValues(difficulty: IDifficultyCustomData): string[] {
+   const legacy = difficulty._pointDefinitions;
+   if (Array.isArray(legacy)) {
+      return recordList(legacy).flatMap((point) => pointDescription(point._name, point._points));
+   }
+   if (!isRecord(difficulty.pointDefinitions)) return [];
+   return Object.entries(difficulty.pointDefinitions).flatMap(([name, point]) =>
+      pointDescription(name, point),
+   );
+}
+
+function playTimeValue(range: ISelectedBeatmap['playableRange'], duration: number | null): string {
+   if (!range) return 'N/A';
+   const playTime = `${secToMmss(range.first)} to ${secToMmss(range.last)}`;
+   return duration
+      ? `${playTime} -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(duration)} ]`
+      : playTime;
+}
+
+function createSelectedInformationRows(
+   prepared: IPreparedMap,
+   selected: ISelectedBeatmap,
+   request: IInformationRequest,
+): readonly IInformationRow[] {
+   const custom = selected.info.customData;
+   const difficulty = selected.data.difficulty.customData;
+   const formatting = createBeatFormatting(selected.timeProcessor, request.rounding);
+   const bookmarks = bookmarkValues(difficulty, formatting.formatBeat);
+   const changes = bpmChangeValues(selected, formatting);
+   const events = customEventValues(difficulty, formatting.formatBeat);
+   const environments = environmentEnhancementValues(difficulty);
+   const colors = namedColors(
+      prepared.info.colorSchemes[selected.info.colorSchemeId],
+      ColorSchemeRename,
+   );
    const inheritedCustomColors = customColors(custom, selected.environment);
    const timeSpent = difficulty.time ?? difficulty._time;
-   const range = selected.playableRange;
-   let playTime = 'N/A';
-   if (range) {
-      playTime = `${secToMmss(range.first)} to ${secToMmss(range.last)}`;
-      if (request.duration)
-         playTime += ` -- [ ${secToMmss(range.last - range.first)} / ${secToMmss(request.duration)} ]`;
-   }
-   const points = Array.isArray(legacyPoints)
-      ? recordList(legacyPoints).flatMap((point) => pointDescription(point._name, point._points))
-      : isRecord(modernPoints)
-        ? Object.entries(modernPoints).flatMap(([name, point]) => pointDescription(name, point))
-        : [];
+   const playTime = playTimeValue(selected.playableRange, request.duration);
+   const points = pointDefinitionValues(difficulty);
    return [
       informationRow(
          'version',
@@ -376,14 +422,14 @@ function createSelectedInformationRows(
       ...customTextRows.map(([key, label]) =>
          informationRow(key, label, strings(custom[key] ?? custom[`_${key}`]), paginated),
       ),
-      informationRow('bookmarks', 'Bookmarks', bookmarkValues, {
-         colors: bookmarkColors,
+      informationRow('bookmarks', 'Bookmarks', bookmarks.values, {
+         colors: bookmarks.colors,
          paginate: true,
       }),
       informationRow('bpm-changes', 'BPM Changes', changes, paginated),
-      informationRow('environment-enhancement', 'Environment', environmentValues, paginated),
+      informationRow('environment-enhancement', 'Environment', environments, paginated),
       informationRow('point-definitions', 'Point Definitions', points, paginated),
-      informationRow('custom-events', 'Custom Events', eventValues, paginated),
+      informationRow('custom-events', 'Custom Events', events, paginated),
    ];
 }
 
