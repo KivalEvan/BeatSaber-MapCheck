@@ -1,3 +1,5 @@
+@use '../../styles/formControls' as form;
+
 /* The primary navigation stays in a centered rail immediately above map selection. */
 .main-tabs {
    display: block;
@@ -60,7 +62,10 @@
       text-transform: uppercase;
       transition:
          color 0.12s ease,
-         background 0.12s ease;
+         background 0.12s ease,
+         box-shadow 0.12s ease;
+
+      @include form.choice-press;
 
       svg {
          display: block;

@@ -13,6 +13,33 @@
    }
 }
 
+.backdrop {
+   position: fixed;
+   inset: 0;
+   pointer-events: none;
+   background: center / cover no-repeat;
+   opacity: 0;
+
+   &[data-visible] {
+      opacity: 0.14;
+   }
+
+   @media (prefers-reduced-motion: no-preference) {
+      transition: opacity 0.5s ease;
+
+      // Keep the previous artwork painted until the fade finishes on reset.
+      &:not([data-visible]) {
+         transition:
+            opacity 0.3s ease,
+            background-image 0s 0.3s allow-discrete;
+      }
+   }
+
+   @media (max-width: 760px), (forced-colors: active) {
+      display: none;
+   }
+}
+
 .wrapper {
    display: flex;
    position: relative;
@@ -23,6 +50,7 @@
    max-width: 92rem;
    margin: 0 auto;
    background: color-mix(in srgb, var(--shell-surface) 92%, transparent);
+   box-shadow: 0 0 1.5rem var(--shell-shadow);
 
    @media (max-width: 760px) {
       padding-bottom: calc(4.15rem + env(safe-area-inset-bottom));

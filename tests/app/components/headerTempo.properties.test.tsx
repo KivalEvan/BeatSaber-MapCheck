@@ -114,15 +114,22 @@ it('displays new map metadata after a failed file load', async () => {
    };
 
    worker.load.mockReset();
-   worker.load.mockRejectedValueOnce(new Error('Unreadable archive')).mockResolvedValueOnce({
-      info: createInfo({ song: { title: 'Recovered map' }, audio: { bpm: 120 } }),
-      beatmaps: [],
-      contributors: [],
-      nested: false,
-      audioInfo: null,
-      duration: null,
-   });
+   worker.load
+      .mockImplementationOnce(async () => {
+         // Simulate the browser dropping focus when staged media hides the source form.
+         input.blur();
+         throw new Error('Unreadable archive');
+      })
+      .mockResolvedValueOnce({
+         info: createInfo({ song: { title: 'Recovered map' }, audio: { bpm: 120 } }),
+         beatmaps: [],
+         contributors: [],
+         nested: false,
+         audioInfo: null,
+         duration: null,
+      });
    try {
+      input.focus();
       select([]);
       expect(worker.load).not.toHaveBeenCalled();
       select([file]);
@@ -130,6 +137,7 @@ it('displays new map metadata after a failed file load', async () => {
          expect(host.querySelector('[role="alert"]')?.textContent).toContain('Unreadable archive'),
       );
       expect(host.querySelector('h2')).toBeNull();
+      expect(document.activeElement).toBe(input);
 
       select([file]);
       await vi.waitFor(() => expect(host.querySelector('h2')?.textContent).toBe('Recovered map'));

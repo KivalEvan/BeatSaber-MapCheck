@@ -82,7 +82,6 @@
 }
 
 @mixin select {
-   // material-symbols:keyboard-arrow-down-rounded via Iconify (Apache-2.0)
    padding-right: 2rem;
    background-image: var(--shell-select-chevron);
    background-position: calc(100% - 0.7rem) center;
@@ -211,6 +210,19 @@
 
       > i {
          opacity: 0.45;
+      }
+   }
+}
+
+// Move the contents without shifting the hit area or selection underline.
+@mixin choice-press {
+   @media (prefers-reduced-motion: no-preference) {
+      > * {
+         transition: transform 0.08s ease-out;
+      }
+
+      &:active > * {
+         transform: translateY(1px);
       }
    }
 }

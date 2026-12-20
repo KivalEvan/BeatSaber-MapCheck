@@ -60,3 +60,11 @@ export interface IAppLoadState extends IAppLoadActions {
    readonly stagedMedia: Accessor<IStagedMedia | null>;
    readonly analysis: Accessor<AnalysisRun>;
 }
+
+export function currentMedia(app: IAppLoadState) {
+   const session = app.session();
+   if (session.kind === 'ready') return session.map.media;
+   if (session.kind !== 'loading') return null;
+   const staged = app.stagedMedia();
+   return staged?.loadId === session.id ? staged : null;
+}

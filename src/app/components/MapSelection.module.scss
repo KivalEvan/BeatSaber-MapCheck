@@ -82,6 +82,9 @@
          background-color 0.125s ease,
          color 0.125s ease,
          box-shadow 0.125s ease;
+
+      @include form.choice-press;
+
       &:hover {
          color: var(--shell-text);
          background: var(--shell-surface-hover);
@@ -118,8 +121,8 @@
 .selection {
    &__icon {
       display: block;
-      width: 1.25rem;
-      height: 1.25rem;
+      width: 1.6em;
+      height: 1.6em;
       flex: 0 0 auto;
       object-fit: contain;
       filter: var(--shell-icon-filter);
@@ -161,6 +164,28 @@
    }
 }
 
+.characteristic {
+   .selection__option {
+      container-type: inline-size;
+   }
+
+   .selection__label-text {
+      font-size: var(--type-section-title);
+   }
+
+   .selection__label-secondary {
+      font-size: var(--type-support);
+   }
+
+   @container (width < 9rem) {
+      .selection__label {
+         flex-direction: column;
+         gap: 0.08rem;
+         padding-inline: 0;
+      }
+   }
+}
+
 @media (min-width: 761px) {
    .characteristic,
    .difficulty {
@@ -178,9 +203,8 @@
       letter-spacing: 0.01em;
    }
 
-   .characteristic .selection__icon {
-      width: 1rem;
-      height: 1rem;
+   .characteristic .selection__label-text {
+      font-size: var(--type-card-title);
    }
 }
 
@@ -213,17 +237,13 @@
       .selection__label {
          flex-direction: column;
          gap: 0.08rem;
-         padding-inline: 0.2rem;
-      }
-
-      .selection__icon {
-         width: 1.2rem;
-         height: 1.2rem;
+         padding-inline: 0;
       }
 
       .selection__label-text {
          width: 100%;
          font-size: var(--type-input);
+         letter-spacing: normal;
       }
    }
 
@@ -249,11 +269,6 @@
       .selection__option {
          min-width: 4.25rem;
          flex-basis: 4.25rem;
-      }
-
-      .selection__label-text {
-         font-size: var(--type-control);
-         letter-spacing: 0.01em;
       }
    }
 

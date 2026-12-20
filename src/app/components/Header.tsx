@@ -1,12 +1,13 @@
 import { round } from 'bsmap/utils/math';
 import type { ILoadedMapMetadata, LoadSession, MapSource } from '../../core/load/contracts.ts';
 import { BEATMAP_SCHEMA_ERROR } from '../../beatmap/loading/schemaError.ts';
-import { createMemo, createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, onFlush, Show } from 'solid-js';
 import { isBeatSaverHash } from '../../core/load/beatsaver.ts';
 import buttonsStyles from './Buttons.module.scss';
 import headerStyles from './Header.module.scss';
 import { useApp } from '../context.tsx';
 import { loadErrorMessage } from '../loadError.ts';
+import { currentMedia } from '../state.ts';
 import { Icon } from './Icon.tsx';
 
 function TrackFact(props: { readonly value: string | number | undefined; readonly label: string }) {
@@ -55,14 +56,22 @@ function loadWithFocusRecovery(app: ReturnType<typeof useApp>, source: MapSource
       focusId === 'input__intro-map' ||
       focusId === 'input__search-button';
    const pending = app.load(source);
-   const loadingSession = app.session();
-   if (!recoverFocus || loadingSession.kind !== 'loading') return;
-   const id = loadingSession.id;
-   void pending.then(() => {
-      const current = app.session();
-      // Staged media can temporarily hide the source controls during loading.
-      if (current.kind === 'error' && current.id === id && document.activeElement === document.body)
-         document.getElementById(focusId)?.focus();
+   if (!recoverFocus) return;
+   // Solid publishes the new loading session after the submit handler returns.
+   onFlush(() => {
+      const loadingSession = app.session();
+      if (loadingSession.kind !== 'loading' || loadingSession.source !== source) return;
+      const id = loadingSession.id;
+      void pending.then(() => {
+         const current = app.session();
+         // Staged media can temporarily hide the source controls during loading.
+         if (
+            current.kind === 'error' &&
+            current.id === id &&
+            document.activeElement === document.body
+         )
+            document.getElementById(focusId)?.focus();
+      });
    });
 }
 
@@ -305,12 +314,7 @@ export function Header() {
       if (session.kind === 'ready') return session.map.metadata;
       return session.kind === 'loading' ? (session.metadata ?? null) : null;
    });
-   const media = createMemo(() => {
-      const session = app.session();
-      if (session.kind === 'ready') return session.map.media;
-      const staged = app.stagedMedia();
-      return session.kind === 'loading' && staged?.loadId === session.id ? staged : null;
-   });
+   const media = createMemo(() => currentMedia(app));
    const reset = () => {
       app.reset();
       queueMicrotask(() => loadHeading?.focus());
@@ -319,6 +323,7 @@ export function Header() {
    return (
       <header
          class={`${headerStyles['map-header']} ${showMetadata() ? '' : headerStyles['map-header--empty']}`}
+         data-artwork={media()?.coverUrl ? '' : undefined}
       >
          <h1 class="visually-hidden">Beat Saber Map Check</h1>
          <Show when={showMetadata()}>

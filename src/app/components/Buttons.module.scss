@@ -29,7 +29,7 @@
       background: var(--shell-surface-hover);
    }
 
-   &:active:not(:disabled) {
+   &:active:not(:disabled, [aria-disabled='true']) {
       filter: brightness(0.92);
       @media (prefers-reduced-motion: no-preference) {
          transform: translateY(1px);
@@ -57,13 +57,27 @@
    }
 
    &.action-button--primary {
-      color: var(--shell-on-accent);
-      border-color: transparent;
-      background: var(--shell-accent);
+      --button-accent: var(--shell-accent);
 
-      &:hover:not(:disabled),
-      &:focus-visible {
-         background: var(--shell-accent-hover);
+      color: white;
+      border-color: transparent;
+      background: color-mix(in srgb, var(--button-accent) 46%, black);
+
+      &:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
+         --button-accent: var(--shell-accent-hover);
+      }
+
+      &:active {
+         background: color-mix(in srgb, var(--button-accent) 38%, black);
+         filter: none;
+      }
+
+      &:is(:disabled, [aria-disabled='true']) {
+         cursor: default;
+         color: var(--shell-text-muted);
+         background: var(--shell-surface-raised);
+         filter: none;
+         opacity: 1;
       }
    }
 

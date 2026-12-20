@@ -2,8 +2,5 @@
    display: block;
    width: 1.25rem;
    fill: currentColor;
-   stroke: none;
-   stroke-linecap: round;
-   stroke-linejoin: round;
-   stroke-width: 1.8;
+   fill-rule: evenodd;
 }

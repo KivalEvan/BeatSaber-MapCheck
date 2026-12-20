@@ -29,6 +29,8 @@
       overflow: hidden;
       border: 1px solid color-mix(in srgb, var(--shell-text-muted) 55%, transparent);
       background: #111;
+      box-shadow: 0 0.5rem 1.25rem var(--shell-shadow);
+
       img {
          display: block;
          width: 100%;
@@ -178,7 +180,6 @@
    svg {
       width: 1.4rem;
       height: 1.4rem;
-      stroke-width: 2.2;
    }
 
    &[type='button'] {
@@ -249,12 +250,6 @@
          font-size: var(--type-card-title);
          font-weight: 600;
          letter-spacing: 0.05em;
-
-         &[aria-disabled='true'] {
-            cursor: default;
-            filter: saturate(0.45);
-            opacity: 0.45;
-         }
       }
    }
 
@@ -303,7 +298,6 @@
          width: 2.15rem;
          height: 2.15rem;
          color: var(--shell-accent);
-         stroke-width: 1.9;
       }
 
       strong {
@@ -361,12 +355,48 @@
       gap: 0.9rem;
       padding: 0.75rem 1rem;
 
-      &--empty {
+      &--empty,
+      &[data-artwork] {
          grid-template-columns: minmax(0, 1fr);
       }
 
       .cover {
          width: 100%;
+      }
+
+      &[data-artwork] {
+         .cover {
+            position: absolute;
+            inset: 0;
+            grid-area: auto;
+            height: 100%;
+            aspect-ratio: auto;
+            border: 0;
+            box-shadow: none;
+
+            @media (prefers-reduced-motion: no-preference) {
+               animation: reveal-cover 0.4s ease-out;
+            }
+         }
+
+         .header__content {
+            grid-area: 1 / 1;
+         }
+
+         // Anchor the scrim to the text so wrapped titles stay legible.
+         .track::before {
+            position: absolute;
+            z-index: -1;
+            inset: -5rem -1rem -1rem;
+            pointer-events: none;
+            background: linear-gradient(
+               transparent,
+               color-mix(in srgb, var(--shell-bg) 74%, transparent) 5rem,
+               color-mix(in srgb, var(--shell-bg) 83%, transparent) 7.25rem,
+               color-mix(in srgb, var(--shell-bg) 95%, transparent)
+            );
+            content: '';
+         }
       }
    }
 
@@ -454,6 +484,12 @@
    }
 }
 
+@keyframes reveal-cover {
+   from {
+      opacity: 0;
+   }
+}
+
 @media (max-width: 760px) and (orientation: landscape) {
    .map-header {
       min-height: auto;
@@ -528,18 +564,25 @@
 
 @media (max-width: 480px) and (orientation: portrait) {
    .map-header:not(.map-header--empty) {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: 1fr auto;
-      min-height: min-content;
-      aspect-ratio: 1;
+      // Start square, then grow to fit long titles and the audio controls.
+      min-height: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
 
-      .cover {
-         width: clamp(4rem, 100vw - 16rem, 9rem);
-         justify-self: center;
+      &[data-artwork] .header__content {
+         padding-top: 16vw;
       }
 
-      .header__content {
-         grid-area: 2 / 1;
+      &:not([data-artwork]) {
+         grid-template-columns: minmax(0, 1fr);
+         grid-template-rows: 1fr auto;
+
+         .cover {
+            width: clamp(4rem, 100vw - 16rem, 9rem);
+            justify-self: center;
+         }
+
+         .header__content {
+            grid-area: 2 / 1;
+         }
       }
    }
 }
