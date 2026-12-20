@@ -132,8 +132,7 @@ function findChainHeadIndex(notes: readonly PreparedColorNote[], chain: Prepared
    const latest = chain.time + HEAD_TOLERANCE_BEATS;
    for (let index = first; index < notes.length && notes[index].time <= latest; index++) {
       const note = notes[index];
-      if (note.color === chain.color && note.posX === chain.posX && note.posY === chain.posY)
-         return index;
+      if (note.color === chain.color && noteDistance(note, chain) === 0) return index;
    }
    return -1;
 }

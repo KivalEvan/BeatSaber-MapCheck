@@ -108,7 +108,7 @@ it('preserves prepared kinds, source ownership, arc references and chain-link un
       [Key.SECOND_TIME]: -999,
       retained: { value: 'input' },
    });
-   expect(precalculated(preparedHead)[Key.POSITION]).toEqual([1, 1]);
+   expect(precalculated(preparedHead)[Key.POSITION]).toEqual([3, 1]);
    expect(precalculated(preparedHead)[Key.COLOR]).toEqual([0.1, 0.2, 0.3]);
    expect(precalculated(preparedHead)[Key.SNAPPED]).toBe(false);
    expect(container.data.lightshow.lightColorEventBoxGroups[0].boxes[0]).toBe(originalBox);

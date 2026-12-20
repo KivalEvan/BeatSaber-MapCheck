@@ -97,7 +97,7 @@ it.each([2, 3] as const)(
          };
          const expected = authored.map(({ raw, decoded, override }) =>
             noodle && override && typeof override[0] === 'number'
-               ? override
+               ? [1.25, 1.5]
                : mapping
                  ? decoded
                  : raw,
@@ -160,8 +160,8 @@ it('resolves v3 arc heads and tails independently', () => {
          mods.join(', '),
       ).toEqual(
          authored.map(({ head, tail, overrideHead, overrideTail }) => [
-            noodle && overrideHead ? headOverride : mapping ? head.decoded : head.raw,
-            noodle && overrideTail ? tailOverride : mapping ? tail.decoded : tail.raw,
+            noodle && overrideHead ? [1.25, 1.5] : mapping ? head.decoded : head.raw,
+            noodle && overrideTail ? [4.75, 0.5] : mapping ? tail.decoded : tail.raw,
          ]),
       );
    }
@@ -225,4 +225,36 @@ it('keeps independently encoded Mapping Extensions head and tail angles', () => 
       notes: [...angles, ...angles],
       arcs: [...expected, ...expected],
    });
+});
+
+it('attaches mixed grid and Noodle arc endpoints using the resolved lane of each axis', () => {
+   const difficulty = prepare(
+      3,
+      ['Noodle Extensions'],
+      {},
+      {
+         colorNotes: [
+            { b: 1, x: 2, y: 1, c: 0, d: 1 },
+            { b: 2, x: 0, y: 0, c: 0, d: 1, customData: { coordinates: [-1] } },
+         ],
+         sliders: [
+            {
+               b: 1,
+               x: 0,
+               y: 1,
+               c: 0,
+               d: 1,
+               tb: 2,
+               tx: 1,
+               ty: 2,
+               tc: 1,
+               customData: { coordinates: [0, null], tailCoordinates: [null, 0] },
+            },
+         ],
+      },
+   );
+   const arc = precalculated(difficulty.arcs[0]);
+   expect(arc[Key.HEAD_NOTES]).toEqual([difficulty.colorNotes[0]]);
+   expect(arc[Key.TAIL_NOTES]).toMatchObject([{ posX: 1, posY: 0 }]);
+   expect(difficulty.colorNotes[1].posX).toBe(0);
 });

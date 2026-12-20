@@ -3,6 +3,8 @@ import {
    createBeatmap,
    createBombNote,
    createColorNote,
+   createInfo,
+   createInfoBeatmap,
    createLightColorEventBox,
    createLightColorEventBoxGroup,
    createLightRotationEventBoxGroup,
@@ -18,6 +20,7 @@ import { handclapExecutor } from '../../src/checks/notes/nearbyNoteChecks.ts';
 import { hitboxReverseStairExecutor } from '../../src/checks/notes/swingHitboxChecks.ts';
 import { improperArcExecutor } from '../../src/checks/notes/improperArc';
 import { invalidEventBoxExecutor } from '../../src/checks/events/invalidEventBox';
+import { timingDifferenceExecutor } from '../../src/checks/others/timingDifference';
 import { invalidObjectExecutor } from '../../src/checks/others/invalidObject';
 import { PrecalculateKey, precalculated } from '../../src/beatmap/precalculate';
 import type {
@@ -471,4 +474,33 @@ it('invalidObject applies static predicates in output order and aborts cleanly',
    expect(runExecutor(invalidObjectExecutor, input, { enabled: true }, controller.signal)).toEqual(
       [],
    );
+});
+
+it('keeps the source index of a repositioned swing across difficulties', async () => {
+   const lower = createInfoBeatmap({
+      difficulty: 'Expert',
+      customData: { _requirements: ['Noodle Extensions'] },
+   });
+   const higher = createInfoBeatmap({ difficulty: 'ExpertPlus' });
+   const info = createInfo({ audio: { bpm: 120 }, difficulties: [lower, higher] });
+   const prepare = (entry: typeof lower, notes: ReturnType<typeof createColorNote>[]) =>
+      createBeatmapContainer({
+         info,
+         infoBeatmap: entry,
+         version: 3,
+         beatmap: createBeatmap({ version: 3, difficulty: { colorNotes: notes } }),
+      });
+   const common = createColorNote({ time: 1 });
+   const beatmap = prepare(lower, [
+      common,
+      createColorNote({ time: 2, posX: 0, customData: { coordinates: [0, 1] } }),
+   ]);
+   const above = prepare(higher, [createColorNote({ time: 1 })]);
+   const context = checkContext({ info, beatmap, audioDuration: null, mapDuration: null });
+   const results = await timingDifferenceExecutor.run(
+      { ...context, allDifficulties: [beatmap, above] },
+      { enabled: true },
+      new AbortController().signal,
+   );
+   expect(results).toMatchObject([{ locations: [{ source: 'colorNote', index: 1, beat: 2 }] }]);
 });

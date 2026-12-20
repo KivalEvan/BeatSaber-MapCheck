@@ -436,9 +436,15 @@ export function prepareBeatmapContainer(
    const timeProcessor = createTimeProcessor(options, inputs.editorOffset);
    const stopIndexingTiming = indexTimingForBatch(timeProcessor);
    try {
-      const preparedBeatmap = precalculateObjects(inputs, beatmap, timeProcessor, version, prepare);
+      const { prepared: preparedBeatmap, analysis } = precalculateObjects(
+         inputs,
+         beatmap,
+         timeProcessor,
+         version,
+         prepare,
+      );
       // Checks still need the source order and invalid objects. Use a separate view for analysis.
-      const orderedDifficulty = orderForAnalysis(preparedBeatmap.difficulty);
+      const orderedDifficulty = orderForAnalysis(analysis);
       const orderedBeatmap = { ...preparedBeatmap, difficulty: orderedDifficulty };
       const playableRange = findPlayableRange(orderedDifficulty, timeProcessor);
       const cost = checkPreparationBudget(

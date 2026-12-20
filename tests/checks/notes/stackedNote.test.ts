@@ -99,3 +99,33 @@ it('keeps the independent 20 ms overlap strict at high NJS', () => {
    ]);
    expect(stackResults(60, 60, 10, [first, { ...first, b: 0.02 }])).toEqual([]);
 });
+
+it('checks Noodle stacks in lane space and reports the original source indices', () => {
+   const info = createInfo({ audio: { bpm: 120 } });
+   const entry = createInfoBeatmap({ customData: { _requirements: ['Noodle Extensions'] } });
+   const beatmap = prepareSerializedBeatmap(
+      info,
+      entry,
+      {
+         version: '3.3.0',
+         colorNotes: [
+            { b: 1, x: 0, y: 1, c: 0, d: 1, customData: { coordinates: [0, null] } },
+            { b: 1, x: 0, y: 1, c: 1, d: 1 },
+            { b: 2, x: 0, y: 1, c: 0, d: 1, customData: { coordinates: [0, 1] } },
+            { b: 2, x: 2, y: 1, c: 1, d: 1 },
+         ],
+         bombNotes: [
+            { b: 3, x: 1, y: 2, customData: { coordinates: [null, 0] } },
+            { b: 3, x: 1, y: 0 },
+         ],
+      },
+      3,
+   );
+   expect(
+      runCheck('stackedNote', { info, beatmap, audioDuration: null, mapDuration: null }),
+   ).toMatchObject([
+      { code: 'stacked-note', locations: [{ source: 'colorNote', index: 2, beat: 2 }] },
+      { code: 'stacked-bomb', locations: [{ source: 'bombNote', index: 0, beat: 3 }] },
+   ]);
+   expect(beatmap.data.difficulty.colorNotes[2].posX).toBe(0);
+});

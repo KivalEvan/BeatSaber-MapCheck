@@ -1,4 +1,5 @@
 import { DifficultyRanking } from 'bsmap';
+import { noteLocation } from '../notes/transitionalNoteResults';
 import { ICheckExecutor, ICheckResult, ILocationRef } from '../../types/checks/contracts';
 import type { ITimingDifferenceParams } from './checks.definition.ts';
 
@@ -44,14 +45,10 @@ export const timingDifferenceExecutor: ICheckExecutor<ITimingDifferenceParams> =
          aboveTimes.add(timing.time);
       }
       const locations: ILocationRef[] = [];
-      const colorNotes = current.data.difficulty.colorNotes;
       for (const timing of current.swingAnalysis.container) {
          if (signal.aborted) return [];
          if (aboveTimes.has(timing.time)) continue;
-         const note = timing.data[0];
-         const index = colorNotes.indexOf(note as (typeof colorNotes)[number]);
-         if (index < 0) throw new Error('Timing Difference could not resolve a swing note.');
-         locations.push({ source: 'colorNote', index, beat: note.time });
+         locations.push(noteLocation(context, timing.data[0]));
       }
       return locations.length
          ? [

@@ -32,8 +32,8 @@ function scoreSaberBurstReview(
             const ebpm = 30 / gap;
             if (ebpm > SCORE_SABER_SUSTAINED_EBPM + EBPM_TOLERANCE) {
                peak = Math.max(peak, ebpm);
-               candidates.add(preceding.data.at(-1)!);
-               candidates.add(swing.data[0]);
+               candidates.add(preceding.data.at(-1)!.precalculated);
+               candidates.add(swing.data[0].precalculated);
             }
          }
       }
@@ -63,7 +63,9 @@ function scoreSaberBurstReview(
             },
          ],
          locations: context.beatmap.data.difficulty.colorNotes.flatMap((note, index) =>
-            candidates.has(note) ? [{ source: 'colorNote', index, beat: note.time }] : [],
+            candidates.has(note.precalculated)
+               ? [{ source: 'colorNote', index, beat: note.time }]
+               : [],
          ),
       },
    ];

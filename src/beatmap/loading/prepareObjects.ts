@@ -2,7 +2,7 @@ import {
    type ColorArray,
    colorFrom,
    degToRad,
-   isVector2,
+   LINE_COUNT,
    lerp,
    mod,
    type ModRequirements,
@@ -29,6 +29,7 @@ import {
    type PreparedChain,
    type PreparedArc,
    type PreparedColorNote,
+   type PreparedBombNote,
    type PrecalculatedByKind,
    type IPrecalculatedDraft,
    type PreparedEventBoxGroup,
@@ -63,11 +64,19 @@ export function precalculateObjects(
    timeProcessor: TimeProcessor,
    version: number,
    prepare: typeof prepareObject,
-): PreparedBeatmap {
-   return Object.assign(beatmap, {
-      difficulty: prepareDifficulty(inputs, beatmap.difficulty, timeProcessor, version, prepare),
+) {
+   const { source, analysis } = prepareDifficulty(
+      inputs,
+      beatmap.difficulty,
+      timeProcessor,
+      version,
+      prepare,
+   );
+   const prepared: PreparedBeatmap = Object.assign(beatmap, {
+      difficulty: source,
       lightshow: prepareLightshow(beatmap.lightshow, timeProcessor, prepare),
    });
+   return { prepared, analysis };
 }
 
 type ArcNotesByPosition = SaberPositionIndex<PreparedColorNote[]>;
@@ -126,13 +135,37 @@ function createArcNoteLookup(
    };
 }
 
+// bsmap swing and parity routines read posX/posY directly. Only copy objects
+// whose analysis coordinates differ. Keep the source and its metadata intact.
+function analysisPositions<
+   T extends PreparedColorNote | PreparedBombNote | PreparedArc | PreparedChain,
+>(objects: T[]): T[] {
+   let result: T[] | undefined;
+   for (let i = 0; i < objects.length; i++) {
+      const object = objects[i];
+      const geometry = precalculated(object);
+      const [posX, posY] = geometry[PrecalculateKey.POSITION];
+      const sameHead = posX === object.posX && posY === object.posY;
+      if (PrecalculateKey.TAIL_POSITION in geometry && 'tailPosX' in object) {
+         const [tailPosX, tailPosY] = geometry[PrecalculateKey.TAIL_POSITION];
+         if (sameHead && tailPosX === object.tailPosX && tailPosY === object.tailPosY) continue;
+         result ??= objects.slice();
+         result[i] = { ...object, posX, posY, tailPosX, tailPosY };
+      } else if (!sameHead) {
+         result ??= objects.slice();
+         result[i] = { ...object, posX, posY };
+      }
+   }
+   return result ?? objects;
+}
+
 function prepareDifficulty(
    inputs: IObjectSettings,
    difficulty: wrapper.IWrapBeatmap['difficulty'],
    timeProcessor: TimeProcessor,
    version: number,
    prepare: typeof prepareObject,
-): PreparedBeatmap['difficulty'] {
+) {
    const mod = inputs.mod;
    const colorFor = colorForNote(inputs, version);
    const preparePosition = (object: wrapper.IWrapGridObject) => {
@@ -157,7 +190,9 @@ function prepareDifficulty(
    const obstacles = difficulty.obstacles.map((obstacle) =>
       prepare(obstacle, 'obstacle', preparePosition(obstacle)),
    );
-   const attachNotes = createArcNoteLookup(difficulty.arcs, colorNotes);
+   const extended = mod['Noodle Extensions'] || mod['Mapping Extensions'];
+   const analysisNotes = extended ? analysisPositions(colorNotes) : colorNotes;
+   const attachNotes = createArcNoteLookup(difficulty.arcs, analysisNotes);
    const arcs = difficulty.arcs.map((source) => {
       const data = prepareSaber(source);
       data[PrecalculateKey.HEAD_NOTES] = [];
@@ -189,7 +224,7 @@ function prepareDifficulty(
    });
    const prepareEvent = <T extends wrapper.IWrapBaseObject>(event: T) =>
       prepare(event, 'event', createTimeDraft(event, timeProcessor));
-   return Object.assign(difficulty, {
+   const source: PreparedBeatmap['difficulty'] = Object.assign(difficulty, {
       colorNotes,
       bombNotes,
       obstacles,
@@ -199,6 +234,16 @@ function prepareDifficulty(
       njsEvents: difficulty.njsEvents.map(prepareEvent),
       rotationEvents: difficulty.rotationEvents.map(prepareEvent),
    });
+   const analysis = extended
+      ? {
+           ...source,
+           colorNotes: analysisNotes,
+           bombNotes: analysisPositions(bombNotes),
+           arcs: analysisPositions(arcs),
+           chains: analysisPositions(chains),
+        }
+      : source;
+   return { source, analysis };
 }
 
 function prepareLightshow(
@@ -278,8 +323,14 @@ function gridPosition(
    mapping: boolean | undefined,
    noodlePosition: unknown,
 ): Vector2 {
-   if (isVector2(noodlePosition)) return noodlePosition;
-   return mapping ? [decodeMappingCoordinate(x), decodeMappingCoordinate(y)] : [x, y];
+   const gridX = mapping ? decodeMappingCoordinate(x) : x;
+   const gridY = mapping ? decodeMappingCoordinate(y) : y;
+   if (!Array.isArray(noodlePosition)) return [gridX, gridY];
+   const [startX, startY] = noodlePosition;
+   // Noodle X is centered. Missing axes inherit their own lane or layer.
+   if ((startX != null && !Number.isFinite(startX)) || (startY != null && !Number.isFinite(startY)))
+      return [gridX, gridY];
+   return [startX == null ? gridX : startX + LINE_COUNT / 2, startY ?? gridY];
 }
 
 function applyPosition(

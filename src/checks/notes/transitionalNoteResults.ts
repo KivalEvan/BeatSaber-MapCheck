@@ -52,6 +52,15 @@ export type TransitionalNoteRunner<P> = (
    signal: AbortSignal,
 ) => NoteResult[];
 
+// Source objects and their grid-space analysis copies share prepared metadata.
+function locationKey(value: object): object {
+   return 'precalculated' in value &&
+      typeof value.precalculated === 'object' &&
+      value.precalculated !== null
+      ? value.precalculated
+      : value;
+}
+
 type LocationLookup = Map<object, { source: string; index: number }>;
 const locationLookupCache = new WeakMap<object, LocationLookup>();
 
@@ -88,7 +97,7 @@ function locationLookup(context: CheckContext): LocationLookup {
    const lookup = new Map<object, { source: string; index: number }>();
    for (const [source, values] of sources) {
       for (let index = 0; index < values.length; index++) {
-         const value = values[index];
+         const value = locationKey(values[index]);
          if (!lookup.has(value)) lookup.set(value, { source, index });
       }
    }
@@ -96,11 +105,15 @@ function locationLookup(context: CheckContext): LocationLookup {
    return lookup;
 }
 
+export function noteLocation(context: CheckContext, value: object): ILocationRef {
+   return location(locationLookup(context), value);
+}
+
 function location(
    lookup: ReadonlyMap<object, { source: string; index: number }>,
    value: object,
 ): ILocationRef {
-   const found = lookup.get(value);
+   const found = lookup.get(locationKey(value));
    if (found)
       return {
          ...found,
