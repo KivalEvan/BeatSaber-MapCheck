@@ -75,9 +75,7 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
    const side = (position: 'before' | 'after') => {
       const entries = createMemo(() => changes().filter((change) => change[position]));
       return (
-         <td
-            classList={{ [comparePanelStyles[`compare__side--${position}`]]: entries().length > 0 }}
-         >
+         <td class={{ [comparePanelStyles[`compare__side--${position}`]]: entries().length > 0 }}>
             <For each={entries()} fallback="-">
                {(change) => (
                   <div class={comparePanelStyles.compare__object}>
@@ -109,7 +107,7 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
    return (
       <tbody aria-label={`Beat ${props.group.beat}`}>
          <tr class={comparePanelStyles.compare__time}>
-            <th scope="rowgroup" colSpan={2}>
+            <th scope="rowgroup" colspan={2}>
                <span class={comparePanelStyles.compare__beat}>Beat {props.group.beat}</span>{' '}
                <span
                   class={`${comparePanelStyles['compare__group-status']} ${comparePanelStyles[`compare__group-status--${props.group.status}`]}`}
@@ -124,7 +122,7 @@ function TimeGroupRows(props: { readonly group: ITimeGroup }) {
          </tr>
          <Show when={props.group.omittedChanges > 0}>
             <tr>
-               <td colSpan={2} class={comparePanelStyles.compare__hint}>
+               <td colspan={2} class={comparePanelStyles.compare__hint}>
                   {props.group.omittedChanges} more objects not shown
                </td>
             </tr>

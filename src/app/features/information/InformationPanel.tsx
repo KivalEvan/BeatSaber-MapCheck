@@ -128,8 +128,7 @@ export function InformationPanel() {
                   </Show>
                   <Show when={loading()}>
                      <div
-                        class={statusClass}
-                        classList={{ 'visually-hidden': data() !== undefined }}
+                        class={[statusClass, { 'visually-hidden': data() !== undefined }]}
                         role="status"
                      >
                         Loading map information…

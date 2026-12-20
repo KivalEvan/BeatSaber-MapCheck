@@ -21,7 +21,7 @@
       "allowSyntheticDefaultImports": true,
       "resolveJsonModule": true,
       "jsx": "preserve",
-      "jsxImportSource": "solid-js",
+      "jsxImportSource": "@solidjs/web",
       "skipLibCheck": true
    },
    "include": ["./src", "./tests"],

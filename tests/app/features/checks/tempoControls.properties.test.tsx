@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
 import { CheckControl } from '../../../../src/app/features/checks/CheckControls.tsx';
 import {
@@ -32,6 +32,7 @@ const [parameters, setParameters] = createSignal<ICheckParameterSnapshot>({});
 function edit(input: HTMLInputElement, value: number) {
    input.value = String(value);
    input.dispatchEvent(new Event('change', { bubbles: true }));
+   flush();
 }
 
 it('converts tempo thresholds using base BPM and the control unit', () => {
@@ -49,6 +50,7 @@ it('converts tempo thresholds using base BPM and the control unit', () => {
          [slowSliderDefinition, 'minSpeed', true],
       ] as const) {
          setParameters({ [definition.id]: { enabled: true, [key]: 0.25 } });
+         flush();
          const control = definition.controls.find((candidate) => candidate.type === 'tempo')!;
          const host = document.createElement('div');
          const dispose = render(

@@ -12,9 +12,8 @@ afterEach(() => {
 });
 
 it('retains hidden formatting and applies the latest numbering, rounding and deduplication on return', async () => {
-   const { createSignal } = await import('solid-js');
-   const { createStore } = await import('solid-js/store');
-   const { render } = await import('solid-js/web');
+   const { createSignal, createStore, flush } = await import('solid-js');
+   const { render } = await import('@solidjs/web');
    const [activeMainTab, setActive] = createSignal('checks');
    const [settings, setSettings] = createStore({
       beatNumbering: 'beattime',
@@ -54,6 +53,7 @@ it('retains hidden formatting and applies the latest numbering, rounding and ded
       );
    expect(locations()).toEqual(['9.417']);
    setActive('settings');
+   flush();
    const observer = new MutationObserver(() => {});
    observer.observe(host, {
       subtree: true,
@@ -61,24 +61,32 @@ it('retains hidden formatting and applies the latest numbering, rounding and ded
       characterData: true,
       attributes: true,
    });
-   setSettings({ rounding: 0, beatNumbering: 'realtimems', deduplicateTime: false });
+   setSettings((draft) => {
+      draft.rounding = 0;
+      draft.beatNumbering = 'realtimems';
+      draft.deduplicateTime = false;
+   });
+   flush();
    expect(observer.takeRecords()).toHaveLength(0);
    expect(locations()).toEqual(['9.417']);
    setActive('checks');
+   flush();
    expect(locations()).toEqual(['0:04.431', '0:04.431']);
    expect(
       host.querySelector(`.${checkResultsStyles['checks__output-time']}`)?.getAttribute('title'),
    ).toBe('Beat 9');
    observer.takeRecords();
    setActive('settings');
+   flush();
    setActive('checks');
+   flush();
    expect(observer.takeRecords()).toHaveLength(0);
    observer.disconnect();
 });
 
 async function mountOutput(general: boolean, snapshot: IAnalysisSnapshot) {
-   const { createStore } = await import('solid-js/store');
-   const { render } = await import('solid-js/web');
+   const { createStore, flush } = await import('solid-js');
+   const { render } = await import('@solidjs/web');
    const [selection, setSelection] = createStore({
       characteristic: 'Standard',
       difficulty: 'Easy',
@@ -110,7 +118,15 @@ async function mountOutput(general: boolean, snapshot: IAnalysisSnapshot) {
    const host = document.createElement('div');
    document.body.append(host);
    dispose = render(() => OutputBox({ general, onNavigateToCheck: vi.fn() }), host);
-   return { host, setSelection };
+   return {
+      host,
+      selectDifficulty(difficulty: string) {
+         setSelection((draft) => {
+            draft.difficulty = difficulty;
+         });
+         flush();
+      },
+   };
 }
 
 const failedSnapshot: IAnalysisSnapshot = {
@@ -169,19 +185,19 @@ it('shows general check failures without reporting a clean success or unrelated 
 });
 
 it('keeps valid results and shows only failures for the selected difficulty', async () => {
-   const { host, setSelection } = await mountOutput(false, failedSnapshot);
+   const { host, selectDifficulty } = await mountOutput(false, failedSnapshot);
 
    expect(host.textContent).toContain('Notes begin too early.');
    expect(host.textContent).toContain('Easy parity analysis failed.');
    expect(host.textContent).not.toContain('Expert parity analysis failed.');
    expect(host.textContent).not.toContain('Audio decoding failed.');
 
-   setSelection('difficulty', 'Expert');
+   selectDifficulty('Expert');
    expect(host.textContent).toContain('Expert parity analysis failed.');
    expect(host.textContent).not.toContain('Easy parity analysis failed.');
    expect(host.textContent).not.toContain('No issues found.');
 
-   setSelection('difficulty', 'ExpertPlus');
+   selectDifficulty('ExpertPlus');
    expect(host.querySelector('[role="alert"]')).toBeNull();
    expect(host.textContent).toContain('No issues found.');
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { flush } from 'solid-js';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ICheckParameterSnapshot } from '../../src/types/checks/contracts';
 import type { IInitialAnalysisContext } from '../../src/core/load/coordinator';
@@ -68,7 +69,7 @@ afterEach(() => {
 });
 
 async function mount() {
-   const { render } = await import('solid-js/web');
+   const { render } = await import('@solidjs/web');
    const { AppProvider, useApp } = await import('../../src/app/context.tsx');
    let app: ReturnType<typeof useApp> | undefined;
    function Probe() {
@@ -85,7 +86,6 @@ async function mount() {
       ),
       host,
    );
-   await Promise.resolve();
    return app!;
 }
 
@@ -147,6 +147,7 @@ it('publishes results using the latest individual check settings after an initia
    app.updateCheckParameter('progression', 'enabled', true);
    completeRetry();
    await load;
+   flush();
 
    expect(app.session().kind).toBe('ready');
    expect(mocked.analyze).toHaveBeenCalledTimes(3);
@@ -163,6 +164,7 @@ it('commits linked vision block limits together and rejects an inverted maximum'
    const app = await mount();
    app.updateCheckParameter('visionBlock', 'specific', 'time');
    app.updateCheckParameter('visionBlock', 'minTime', 1);
+   flush();
    const snapshot = app.checkParameters();
 
    expect(snapshot.visionBlock.minTime).toBe(1);

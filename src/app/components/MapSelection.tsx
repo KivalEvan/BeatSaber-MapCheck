@@ -1,4 +1,5 @@
-import { createMemo, For, Show, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createMemo, For, Show } from 'solid-js';
 import tabsStyles from './Tabs.module.scss';
 import mapSelectionStyles from './MapSelection.module.scss';
 import { useApp } from '../context.tsx';
@@ -130,10 +131,12 @@ export function MapSelection() {
    );
    return (
       <section
-         class={mapSelectionStyles['map-context']}
-         classList={{
-            [mapSelectionStyles['map-context--static']]: app.activeMainTab() === 'settings',
-         }}
+         class={[
+            mapSelectionStyles['map-context'],
+            {
+               [mapSelectionStyles['map-context--static']]: app.activeMainTab() === 'settings',
+            },
+         ]}
          aria-label="Selected beatmap"
       >
          <div class={mapSelectionStyles['map-context__inner']}>

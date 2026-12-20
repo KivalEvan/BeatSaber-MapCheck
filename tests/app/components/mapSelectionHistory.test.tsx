@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { createInfo } from 'bsmap';
-import { createStore } from 'solid-js/store';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createStore, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
 import { MapSelection } from '../../../src/app/components/MapSelection.tsx';
 import { fallbackSelection } from '../../../src/app/selection.ts';
@@ -30,7 +30,7 @@ it.each(['CustomMode', '__proto__', 'toString'])(
          activeMainTab: () => 'info',
          selection,
          setSelection: (requested: ISelectionState) =>
-            setSelection(fallbackSelection(info, requested)),
+            setSelection(() => fallbackSelection(info, requested)),
       };
       const host = document.createElement('div');
       document.body.append(host);
@@ -44,6 +44,7 @@ it.each(['CustomMode', '__proto__', 'toString'])(
          expect(labels[1].querySelector('img')).toBeNull();
          const unknown = labels[1].control as HTMLInputElement;
          unknown.click();
+         flush();
          expect(unknown.checked).toBe(true);
          expect(selection).toMatchObject({ characteristic, difficulty: 'Expert' });
          expect(host.querySelector<HTMLInputElement>('#select-Expert')?.checked).toBe(true);
@@ -74,7 +75,7 @@ it.each([
       activeMainTab: () => 'info',
       selection,
       setSelection: (requested: ISelectionState) =>
-         setSelection(fallbackSelection(info, requested)),
+         setSelection(() => fallbackSelection(info, requested)),
    };
    const host = document.createElement('div');
    document.body.append(host);
@@ -83,6 +84,7 @@ it.each([
       const options = [...host.querySelectorAll<HTMLLabelElement>('#select-difficulty label')];
       expect(options.map((option) => option.textContent)).toEqual(['Easy', expected]);
       options[1].click();
+      flush();
       expect(options.map((option) => (option.control as HTMLInputElement).checked)).toEqual([
          false,
          true,

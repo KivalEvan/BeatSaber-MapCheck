@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import { checkDefinitions, getCheckDefinition } from '../../../checks/definitions.ts';
 import type { ControlSpec, IToggleControlSpec } from '../../../types/checks/contracts.ts';
 import type { ILoadSessionReady } from '../../../core/load/contracts.ts';
@@ -74,14 +74,16 @@ function CheckOptions({ definition }: { definition: CheckDefinition }) {
       <div class={checkControlsStyles.checks__control} data-check-id={definition.id}>
          <div class={checkControlsStyles['checks__control-title-row']}>
             <div class={checkControlsStyles['checks__control-heading']}>
-               <h3 id={`checks__control-title-${definition.id}`} tabIndex={-1}>
-                  <Show when={enableControl} fallback={definition.title}>
-                     {(control) => (
-                        <label for={checkControlId(definition.id, control().type, control().key)}>
-                           {definition.title}
-                        </label>
-                     )}
-                  </Show>
+               <h3 id={`checks__control-title-${definition.id}`} tabindex={-1}>
+                  {enableControl ? (
+                     <label
+                        for={checkControlId(definition.id, enableControl.type, enableControl.key)}
+                     >
+                        {definition.title}
+                     </label>
+                  ) : (
+                     definition.title
+                  )}
                </h3>
                <Show when={app.activeCheckCategory() === 'all'}>
                   <span class={checkControlsStyles['checks__category-label']}>
@@ -89,13 +91,11 @@ function CheckOptions({ definition }: { definition: CheckDefinition }) {
                   </span>
                </Show>
             </div>
-            <Show when={enableControl}>
-               {(control) => (
-                  <div class={controlPartClass('toggle')}>
-                     <CheckControl definition={definition} control={control()} />
-                  </div>
-               )}
-            </Show>
+            {enableControl && (
+               <div class={controlPartClass('toggle')}>
+                  <CheckControl definition={definition} control={enableControl} />
+               </div>
+            )}
          </div>
          <div class={checkControlsStyles['checks__control-copy']}>
             <p>{definition.description}</p>
@@ -147,9 +147,9 @@ function CheckSettings(props: { search: string; onSearch: (value: string) => voi
                      id={`tabs__${category}`}
                      type="button"
                      role="tab"
-                     aria-selected={app.activeCheckCategory() === category}
+                     aria-selected={app.activeCheckCategory() === category ? 'true' : 'false'}
                      aria-controls="panel__checks-settings"
-                     tabIndex={app.activeCheckCategory() === category ? 0 : -1}
+                     tabindex={app.activeCheckCategory() === category ? 0 : -1}
                      onClick={() => app.setActiveCheckCategory(category)}
                   >
                      {label}
@@ -368,8 +368,9 @@ function createCheckActions() {
       return session.kind === 'ready' && feedback?.loadId === session.id ? feedback : undefined;
    };
    const [exporting, setExporting] = createSignal(false);
+   let exportInFlight = false;
    const actions = new AbortController();
-   onCleanup(() => actions.abort());
+   onSettled(() => () => actions.abort());
    const workerUnavailable = () => {
       const session = app.session();
       return session.kind === 'ready' && !!session.workerError;
@@ -392,9 +393,10 @@ function createCheckActions() {
       void app.runAnalysis(scope).catch((error: unknown) => reportActionError(session, error));
    };
    const exportBookmarks = async () => {
-      if (exporting()) return;
+      if (exportInFlight) return;
       const session = app.session();
       if (!selectedMap() || session.kind !== 'ready') return;
+      exportInFlight = true;
       setActionFeedback(undefined);
       setExporting(true);
       try {
@@ -419,6 +421,7 @@ function createCheckActions() {
       } catch (error) {
          reportActionError(session, error);
       } finally {
+         exportInFlight = false;
          setExporting(false);
       }
    };
@@ -439,8 +442,10 @@ export function ChecksPanel() {
    const revealSettingsOnDesktop = (event: MediaQueryListEvent) => {
       if (!event.matches) setSettingsVisibility('visible');
    };
-   compactViewport.addEventListener('change', revealSettingsOnDesktop);
-   onCleanup(() => compactViewport.removeEventListener('change', revealSettingsOnDesktop));
+   onSettled(() => {
+      compactViewport.addEventListener('change', revealSettingsOnDesktop);
+      return () => compactViewport.removeEventListener('change', revealSettingsOnDesktop);
+   });
    const [checkSearch, setCheckSearch] = createSignal('');
    const navigateToCheck = (checkId: string) => {
       const definition = getCheckDefinition(checkId);
@@ -451,7 +456,7 @@ export function ChecksPanel() {
       const query = checkSearch().trim().toLocaleLowerCase();
       if (!matchesQuery(definition, query)) setCheckSearch('');
       setSettingsVisibility('visible');
-      queueMicrotask(() => {
+      onSettled(() => {
          const heading = document.getElementById(`checks__control-title-${checkId}`);
          heading?.focus({ preventScroll: true });
          heading?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -469,9 +474,13 @@ export function ChecksPanel() {
             <button
                class={`${checksPanelStyles['checks__settings-toggle']} ${buttonsStyles['action-button']}`}
                type="button"
-               aria-expanded={settingsVisible()}
+               aria-expanded={settingsVisible() ? 'true' : 'false'}
                aria-controls="checks-settings"
-               onClick={() => setSettingsVisibility(settingsVisible() ? 'hidden' : 'visible')}
+               onClick={() =>
+                  setSettingsVisibility((visibility) =>
+                     visibility === 'visible' ? 'hidden' : 'visible',
+                  )
+               }
             >
                <Icon name="tune" />
                <span>Settings</span>
@@ -506,10 +515,11 @@ export function ChecksPanel() {
          <Show when={currentFeedback()}>
             {(feedback) => (
                <div
-                  class={`${checksPanelStyles['checks__action-error']} ${panelStyles['panel-status']}`}
-                  classList={{
-                     [panelStyles['panel-status--error']]: feedback().kind === 'error',
-                  }}
+                  class={[
+                     checksPanelStyles['checks__action-error'],
+                     panelStyles['panel-status'],
+                     { [panelStyles['panel-status--error']]: feedback().kind === 'error' },
+                  ]}
                   role={feedback().kind === 'error' ? 'alert' : 'status'}
                >
                   {feedback().message}
@@ -527,10 +537,10 @@ export function ChecksPanel() {
             </span>
          </Show>
          <div
-            class={checksPanelStyles.checks__layout}
-            classList={{
-               [checksPanelStyles['checks__layout--settings-hidden']]: !settingsVisible(),
-            }}
+            class={[
+               checksPanelStyles.checks__layout,
+               { [checksPanelStyles['checks__layout--settings-hidden']]: !settingsVisible() },
+            ]}
          >
             <section
                class={checksPanelStyles.checks__settings}
@@ -601,7 +611,7 @@ export function ChecksPanel() {
                            type="button"
                            value={exporting() ? 'Exporting…' : 'Selected'}
                            aria-label="Export selected results to Official Editor bookmark"
-                           aria-busy={exporting()}
+                           aria-busy={exporting() ? 'true' : 'false'}
                            disabled={workerUnavailable() || exporting() || !selectedMap()}
                            onClick={exportBookmarks}
                         />

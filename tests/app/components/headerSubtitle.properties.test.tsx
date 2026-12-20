@@ -4,8 +4,8 @@ import { createInfo, type wrapper } from 'bsmap';
 import { serializeInfo as serializeV2Info } from 'bsmap/schema/v2';
 import { serializeInfo as serializeV4Info } from 'bsmap/schema/v4';
 import { strToU8, zipSync } from 'fflate';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
 import { Header } from '../../../src/app/components/Header.tsx';
 import { extractInfo } from '../../../src/beatmap/loading';
@@ -54,6 +54,7 @@ it.each([true, false])('renders the exact song subtitle field (legacy: %s)', asy
          const author = 'Artist ' + suffix;
          for (const subtitle of ['  Mix ' + suffix + '  ', '   ', undefined]) {
             setInfo(await readInfo(legacy, title, author, subtitle));
+            flush();
             const heading = host.querySelector('h2');
             expect(heading?.textContent).toBe(
                subtitle?.trim() ? title + ' ' + subtitle.trim() : title,
@@ -76,6 +77,7 @@ it.each([true, false])(
       try {
          for (const subtitle of [23, false, {}, []]) {
             setInfo(await readInfo(legacy, 'Valid title', 'Valid artist', subtitle));
+            flush();
             expect(host.querySelector('h2')?.textContent).toBe('Valid title');
             expect(host.querySelector('h2 + p')?.textContent).toBe('Valid artist');
          }

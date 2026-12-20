@@ -1,6 +1,6 @@
 import { round } from 'bsmap';
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import { Dynamic } from 'solid-js/web';
+import { Dynamic } from '@solidjs/web';
 import { toBeatTime, toRealTime } from '../../../beatmap/timeProcessor.ts';
 import { getErrorMessage } from '../../../utils.ts';
 import type {
@@ -115,7 +115,7 @@ function numericFields(
                id={inputId}
                type="number"
                aria-label={accessibleName(field.label, field.unit)}
-               aria-invalid={invalid(inputId) || undefined}
+               aria-invalid={invalid(inputId) ? 'true' : undefined}
                aria-describedby={invalid(inputId) ? inputId + '-error' : undefined}
                min={field.limits.min}
                max={field.limits.max}
@@ -303,11 +303,11 @@ export function CheckControl({
                </Show>
                <For each={control.options}>
                   {(option, index) => {
-                     const optionId = id(`${control.key}-${index()}`);
+                     const optionId = () => id(`${control.key}-${index()}`);
                      return (
                         <>
                            <input
-                              id={optionId}
+                              id={optionId()}
                               name={`checks__${definition.id}-${control.group}`}
                               type="radio"
                               aria-label={accessibleName(option.label)}
@@ -315,7 +315,7 @@ export function CheckControl({
                               checked={value() === option.value}
                               onChange={() => setValue(option.value)}
                            />
-                           <label for={optionId}>{option.label}</label>
+                           <label for={optionId()}>{option.label}</label>
                         </>
                      );
                   }}

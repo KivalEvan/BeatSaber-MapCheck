@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { createInfo } from 'bsmap';
-import { createStore } from 'solid-js/store';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createStore, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
 import { MapSelection } from '../../../../src/app/components/MapSelection';
 import { StatsPanel } from '../../../../src/app/features/stats/StatsPanel';
@@ -62,7 +62,7 @@ it('updates Statistics on difficulty and characteristic changes', () => {
       session: () => ({ kind: 'ready', map: { metadata: { info, beatmaps, duration } } }),
       activeMainTab: () => 'stats',
       selection,
-      setSelection: (next: ISelectionState) => setSelection(fallbackSelection(info, next)),
+      setSelection: (next: ISelectionState) => setSelection(() => fallbackSelection(info, next)),
    };
    const host = document.body.appendChild(document.createElement('div'));
    const dispose = render(
@@ -88,6 +88,7 @@ it('updates Statistics on difficulty and characteristic changes', () => {
    };
    const select = (value: string, expectedIndex: number) => {
       host.querySelector<HTMLInputElement>('#select-' + value)!.click();
+      flush();
       expectStats(expectedIndex);
    };
    try {

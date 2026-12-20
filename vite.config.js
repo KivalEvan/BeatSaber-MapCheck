@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import solid from 'vite-plugin-solid';
+import solid from '@solidjs/vite-plugin';
 import { VitePWA } from 'vite-plugin-pwa';
 import {
    WORKER_ASSET_CACHE,
@@ -74,7 +74,6 @@ function appWorkerBoundaryPlugin() {
 }
 
 export default defineConfig(({ command }) => ({
-   test: { environment: 'node' },
    plugins: [
       appWorkerBoundaryPlugin(),
       solid(),

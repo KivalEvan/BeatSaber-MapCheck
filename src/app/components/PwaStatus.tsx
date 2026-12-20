@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createSignal, onSettled } from 'solid-js';
 import buttonsStyles from './Buttons.module.scss';
 import pwaStatusStyles from './PwaStatus.module.scss';
 import { registerPwa, type IPwaRegistration } from '../../core/pwa/registration.ts';
@@ -14,16 +14,12 @@ export function PwaStatus() {
    let registration: IPwaRegistration | null = null;
    let cachingWorkerAssets = false;
 
-   onMount(() => {
+   onSettled(() => {
       const offerInstall = (event: Event) => {
          capturePwaInstallPrompt(event);
       };
       window.addEventListener('beforeinstallprompt', offerInstall);
       window.addEventListener('appinstalled', markPwaInstalled);
-      onCleanup(() => {
-         window.removeEventListener('beforeinstallprompt', offerInstall);
-         window.removeEventListener('appinstalled', markPwaInstalled);
-      });
       void registerPwa({
          onNeedRefresh: () => setRefreshReady(true),
          onOfflineReady: () => setOfflineReady(true),
@@ -34,17 +30,24 @@ export function PwaStatus() {
       }).then((value) => {
          registration = value;
       });
+      return () => {
+         window.removeEventListener('beforeinstallprompt', offerInstall);
+         window.removeEventListener('appinstalled', markPwaInstalled);
+      };
    });
 
-   createEffect(() => {
-      if (app.session().kind !== 'ready' || !offlineReady() || cachingWorkerAssets) return;
-      cachingWorkerAssets = true;
-      void import('../../core/pwa/offline.ts')
-         .then(({ prepareOfflineAssets }) => prepareOfflineAssets())
-         .catch(() => {
-            cachingWorkerAssets = false;
-         });
-   });
+   createEffect(
+      () => app.session().kind === 'ready' && offlineReady(),
+      (ready) => {
+         if (!ready || cachingWorkerAssets) return;
+         cachingWorkerAssets = true;
+         void import('../../core/pwa/offline.ts')
+            .then(({ prepareOfflineAssets }) => prepareOfflineAssets())
+            .catch(() => {
+               cachingWorkerAssets = false;
+            });
+      },
+   );
 
    const applyUpdate = () => {
       if (!registration || applyingUpdate()) return;
@@ -68,7 +71,7 @@ export function PwaStatus() {
                <button
                   class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
                   type="button"
-                  aria-disabled={applyingUpdate()}
+                  aria-disabled={applyingUpdate() ? 'true' : 'false'}
                   onClick={applyUpdate}
                >
                   Reload

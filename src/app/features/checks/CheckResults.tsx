@@ -5,7 +5,7 @@ import {
    createMemo,
    createRenderEffect,
    mapArray,
-   onCleanup,
+   onSettled,
    type Accessor,
 } from 'solid-js';
 import type {
@@ -162,15 +162,15 @@ function CoordinateList<T>(props: {
 }) {
    // Coordinates share presentation settings. Update them in one list-level effect,
    // rather than allocating formatting effects and separator controls per coordinate.
-   const chipTemplate = (
-      <span class={checkResultsStyles['checks__output-time']} role="listitem" tabIndex={-1} />
-   ) as HTMLSpanElement;
+   const chipTemplate = document.createElement('span');
+   chipTemplate.className = checkResultsStyles['checks__output-time'];
+   chipTemplate.setAttribute('role', 'listitem');
+   chipTemplate.tabIndex = -1;
    chipTemplate.append(document.createTextNode(''));
-   const separatorTemplate = (
-      <span class={checkResultsStyles['checks__output-hidden']} aria-hidden="true">
-         ,{' '}
-      </span>
-   ) as HTMLSpanElement;
+   const separatorTemplate = document.createElement('span');
+   separatorTemplate.className = checkResultsStyles['checks__output-hidden'];
+   separatorTemplate.setAttribute('aria-hidden', 'true');
+   separatorTemplate.textContent = ', ';
    const entries = createMemo(
       mapArray(props.locations, (location) => {
          const node = chipTemplate.cloneNode(true) as HTMLSpanElement;
@@ -184,19 +184,21 @@ function CoordinateList<T>(props: {
          };
       }),
    );
-   createRenderEffect(() => {
-      const settings = props.settings();
-      for (const entry of entries()) {
-         const { text, title } = props.format(entry.location, settings);
-         const label = `${text}. ${title}`;
-         if (entry.text.data !== text) entry.text.data = text;
-         if (entry.title !== title) entry.node.title = entry.title = title;
-         if (entry.label !== label) {
-            entry.node.setAttribute('aria-label', label);
-            entry.label = label;
+   createRenderEffect(
+      () => ({ settings: props.settings(), entries: entries(), format: props.format }),
+      ({ settings, entries, format }) => {
+         for (const entry of entries) {
+            const { text, title } = format(entry.location, settings);
+            const label = `${text}. ${title}`;
+            if (entry.text.data !== text) entry.text.data = text;
+            if (entry.title !== title) entry.node.title = entry.title = title;
+            if (entry.label !== label) {
+               entry.node.setAttribute('aria-label', label);
+               entry.label = label;
+            }
          }
-      }
-   });
+      },
+   );
    const nodes = () => {
       const nodes: Node[] = [];
       for (const entry of entries()) {
@@ -309,8 +311,10 @@ function ResultOutput({
 function OutputStatus(props: { completed?: string }) {
    return (
       <div
-         class={checkResultsStyles['checks__output-empty']}
-         classList={{ [checkResultsStyles['checks__output-empty--clear']]: !!props.completed }}
+         class={[
+            checkResultsStyles['checks__output-empty'],
+            { [checkResultsStyles['checks__output-empty--clear']]: !!props.completed },
+         ]}
          role="status"
       >
          <span class={checkResultsStyles['checks__output-empty-mark']} aria-hidden="true">
@@ -355,7 +359,6 @@ function createLocationNavigation(isActive: Accessor<boolean>) {
    tooltip.className = checkResultsStyles['checks__time-tooltip'];
    tooltip.setAttribute('aria-hidden', 'true');
    tooltip.hidden = true;
-   document.body.append(tooltip);
    let tooltipAnchor: HTMLElement | null = null;
    let nativeTitle = '';
    const hideTooltip = () => {
@@ -433,15 +436,18 @@ function createLocationNavigation(isActive: Accessor<boolean>) {
       // Keep the native title suppressed until the pointer or focus leaves the chip.
       tooltip.hidden = true;
    };
-   window.addEventListener('scroll', positionTooltip, true);
-   window.addEventListener('resize', positionTooltip);
-   window.addEventListener('keydown', dismissTooltip);
-   onCleanup(() => {
-      hideTooltip();
-      tooltip.remove();
-      window.removeEventListener('scroll', positionTooltip, true);
-      window.removeEventListener('resize', positionTooltip);
-      window.removeEventListener('keydown', dismissTooltip);
+   onSettled(() => {
+      document.body.append(tooltip);
+      window.addEventListener('scroll', positionTooltip, true);
+      window.addEventListener('resize', positionTooltip);
+      window.addEventListener('keydown', dismissTooltip);
+      return () => {
+         hideTooltip();
+         tooltip.remove();
+         window.removeEventListener('scroll', positionTooltip, true);
+         window.removeEventListener('resize', positionTooltip);
+         window.removeEventListener('keydown', dismissTooltip);
+      };
    });
    return {
       setBox(element: HTMLDivElement) {
@@ -479,7 +485,7 @@ export function OutputBox({
       if (!isActive()) return previous ?? null;
       const current = app.analysis();
       return current.kind === 'error' ? current.error.message : null;
-   }, null);
+   });
    const presentation = createMemo(() => {
       const ready = retainedAnalysis(app.analysis());
       return ready ? { snapshot: ready.results, availability: ready.availability } : null;
@@ -513,22 +519,17 @@ export function OutputBox({
             (failure) => failure.target === 'difficulty' && failure.contextIndex === contextIndex,
          ),
       };
-   }, emptyOutput);
+   });
    const hasLocations = () =>
       output().available &&
       output().results.some((result) => result.locations?.length || result.groupLocations?.length);
-   createRenderEffect(() => {
-      isActive();
-      settings();
-      output();
-      navigation.hideTooltip();
-   });
+   createRenderEffect(() => [isActive(), settings(), output()], navigation.hideTooltip);
    return (
       <div
          ref={navigation.setBox}
          class={checkResultsStyles['checks__output-box']}
          data-scope={general ? 'general' : 'difficulty'}
-         tabIndex={hasLocations() ? 0 : undefined}
+         tabindex={hasLocations() ? 0 : undefined}
          role={hasLocations() ? 'group' : undefined}
          aria-label={
             hasLocations()

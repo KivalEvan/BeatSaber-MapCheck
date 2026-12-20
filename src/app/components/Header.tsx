@@ -106,7 +106,7 @@ function MapSourceForm(props: {
                   class={headerStyles['track__empty-title']}
                   id="map-load-heading"
                   ref={props.headingRef}
-                  tabIndex={-1}
+                  tabindex={-1}
                >
                   Beat Saber Map Check
                </p>
@@ -122,7 +122,7 @@ function MapSourceForm(props: {
                         value={mapInput()}
                         aria-invalid={errorId('map') ? 'true' : undefined}
                         aria-describedby={errorId('map')}
-                        readOnly={loading()}
+                        readonly={loading()}
                         onInput={(event) => {
                            if (app.session().kind === 'error') app.reset();
                            setMapInput(event.currentTarget.value);
@@ -133,7 +133,7 @@ function MapSourceForm(props: {
                      class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
                      id="input__search-button"
                      type="submit"
-                     aria-disabled={loading() || undefined}
+                     aria-disabled={loading() ? 'true' : undefined}
                   >
                      <Icon name="download" />
                      Fetch map
@@ -148,7 +148,7 @@ function MapSourceForm(props: {
                   accept=".zip,.bsl"
                   aria-invalid={errorId('file') ? 'true' : undefined}
                   aria-describedby={errorId('file')}
-                  aria-disabled={loading() || undefined}
+                  aria-disabled={loading() ? 'true' : undefined}
                   onClick={(event) => {
                      if (loading()) event.preventDefault();
                   }}
@@ -187,10 +187,10 @@ function MapSourceForm(props: {
                      class={`${headerStyles.input__error} ${error().schemaError ? headerStyles['input__error--retry'] : ''}`}
                      id={error().id}
                      role="alert"
-                     tabIndex={error().schemaError ? undefined : 0}
+                     tabindex={error().schemaError ? undefined : 0}
                   >
                      <Show when={error().schemaError} fallback={error().message}>
-                        <div class={headerStyles['input__error-details']} tabIndex={0}>
+                        <div class={headerStyles['input__error-details']} tabindex={0}>
                            {error().message}
                         </div>
                         <p class={headerStyles.input__retry}>

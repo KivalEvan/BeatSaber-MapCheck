@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, untrack } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
 import { checkDefinitions, getCheckDefinition } from '../checks/definitions.ts';
 import {
    adjustEffectiveBPMParams,
@@ -34,12 +34,11 @@ type AnalysisScope = 'initial' | RefreshScope;
 type Beatmap = ILoadedMap['metadata']['beatmaps'][number];
 
 interface IMapAnalysisOptions {
-   readonly session: () => LoadSession;
-   readonly selection: ISelectionState;
+   readonly currentSelection: () => ISelectionState;
    readonly worker: Pick<MapWorkerClient, 'analyze'>;
    readonly preferences: Pick<
       ReturnType<typeof createAppSettings>,
-      'settings' | 'updateSettings' | 'customChecks' | 'saveCustomChecks'
+      'currentSettings' | 'updateSettings' | 'customChecks' | 'saveCustomChecks'
    >;
 }
 
@@ -113,7 +112,7 @@ function analysisLoadFacts({ metadata, media }: ILoadedMap): ICheckLoadFacts {
 
 /** Serialize worker refreshes and share one pending request per map and target. */
 function createRefreshQueue(
-   session: IMapAnalysisOptions['session'],
+   session: () => LoadSession,
    revisionFor: (scope: RefreshScope) => number,
    run: (work: IAnalysisWork) => IQueuedAnalysis['promise'],
 ) {
@@ -198,19 +197,32 @@ function createRefreshQueue(
 }
 
 function createAnalysisSettings(
-   { preferences, selection, session }: IMapAnalysisOptions,
+   { preferences, currentSelection }: IMapAnalysisOptions,
+   session: () => LoadSession,
    invalidate: (scope: RefreshScope | 'all') => void,
 ) {
-   const { settings, updateSettings, customChecks } = preferences;
-   const [checkPreset, setCheckPreset] = createSignal(
-      settings.checks.persistent ? settings.checks.preset : 'Default',
+   const { currentSettings, updateSettings, customChecks } = preferences;
+   const { checks } = currentSettings();
+   let currentPreset = checks.persistent ? checks.preset : 'Default';
+   let currentParameters = createParameterSnapshot(
+      checkDefinitions,
+      resolvePresetInput(currentPreset, customChecks()),
    );
-   const [checkParameters, setCheckParameters] = createSignal(
-      createParameterSnapshot(checkDefinitions, resolvePresetInput(checkPreset(), customChecks())),
-   );
+   const [checkPreset, publishCheckPreset] = createSignal(currentPreset);
+   const [checkParameters, publishCheckParameters] = createSignal(currentParameters);
    let adjustedReadySelection: string | null = null;
 
-   const currentBeatmap = () => selectedBeatmapInSession(session(), selection);
+   const currentBeatmap = () => selectedBeatmapInSession(session(), currentSelection());
+
+   function setCheckPreset(preset: string): void {
+      currentPreset = preset;
+      publishCheckPreset(preset);
+   }
+
+   function setCheckParameters(parameters: ICheckParameterSnapshot): void {
+      currentParameters = parameters;
+      publishCheckParameters(parameters);
+   }
 
    function setPresetParameters(preset: string | undefined, beatmap?: Beatmap): void {
       const input = preset === undefined ? undefined : resolvePresetInput(preset, customChecks());
@@ -224,15 +236,16 @@ function createAnalysisSettings(
       const beatmap = selectedBeatmap(map, selected);
       if (!beatmap) return;
       adjustedReadySelection = key;
-      setCheckParameters((parameters) => parametersForBeatmap(parameters, beatmap));
+      setCheckParameters(parametersForBeatmap(currentParameters, beatmap));
    };
 
    return {
       checkParameters,
       checkPreset,
+      currentParameters: () => currentParameters,
       parametersForRun({ scope, map, selection: selected, loadId }: IAnalysisWork) {
          const beatmap = scope === 'general' ? undefined : selectedBeatmap(map, selected);
-         const parameters = parametersForBeatmap(checkParameters(), beatmap);
+         const parameters = parametersForBeatmap(currentParameters, beatmap);
          // A background refresh can target a different difficulty from the one shown in the controls.
          if (scope === 'initial') {
             if (beatmap) adjustedReadySelection = selectionKey(loadId, selected);
@@ -242,8 +255,7 @@ function createAnalysisSettings(
       },
       selectionChanged(selected: ISelectionState): void {
          const current = session();
-         if (current.kind === 'ready')
-            untrack(() => adjustSelection(current.id, selected, current.map));
+         if (current.kind === 'ready') adjustSelection(current.id, selected, current.map);
       },
       applyUrlPreset(value: string | null): void {
          const preset = parsePresetName(value);
@@ -252,41 +264,53 @@ function createAnalysisSettings(
          setCheckPreset(preset);
       },
       applyCheckPreset(preset: string): void {
-         if (preset === checkPreset()) return;
+         if (preset === currentPreset) return;
          setPresetParameters(preset, currentBeatmap());
          setCheckPreset(preset);
-         if (settings.checks.persistent)
+         if (currentSettings().checks.persistent)
             updateSettings((current) => ({ ...current, checks: { ...current.checks, preset } }));
          invalidate('all');
       },
       updateCheckParameter(checkId: string, key: string, value: JsonValue): void {
          const definition = getCheckDefinition(checkId);
          if (!definition) throw new Error(`Unknown parameter "${key}" for check "${checkId}".`);
-         setCheckParameters(editCheckParameter(checkParameters(), definition, key, value));
+         setCheckParameters(editCheckParameter(currentParameters, definition, key, value));
          invalidate(definition.category === 'general' ? 'general' : 'selected');
       },
       acknowledgeAprilFools(): void {
-         if (settings.aprilFooled === 2) return;
+         if (currentSettings().aprilFooled === 2) return;
          updateSettings((current) => ({ ...current, aprilFooled: 2 }));
          invalidate('general');
       },
       resetCheckPreset(): void {
-         const preset = checkPreset();
+         const preset = currentPreset;
          setPresetParameters(preset === 'Custom' ? undefined : preset, currentBeatmap());
          if (preset === 'Custom') preferences.saveCustomChecks({});
          invalidate('all');
       },
       saveCustomChecks(): void {
-         preferences.saveCustomChecks(checkParameters());
+         preferences.saveCustomChecks(currentParameters);
       },
    };
 }
 
 /** Schedules analysis and publishes results for the active map. */
 export function createMapAnalysis(options: IMapAnalysisOptions) {
-   const { session, selection, worker, preferences } = options;
-   const [analysis, setAnalysis] = createSignal<AnalysisRun>({ kind: 'idle', loadId: null });
-   const { parametersForRun, ...checkSettings } = createAnalysisSettings(options, invalidate);
+   const { currentSelection, worker, preferences } = options;
+   // Worker dispatch and load transitions can both run before Solid publishes queued writes.
+   let currentSession: LoadSession = { kind: 'idle' };
+   let currentAnalysis: AnalysisRun = { kind: 'idle', loadId: null };
+   const session = () => currentSession;
+   const [analysis, publishAnalysis] = createSignal<AnalysisRun>(currentAnalysis);
+   const { parametersForRun, currentParameters, ...checkSettings } = createAnalysisSettings(
+      options,
+      session,
+      invalidate,
+   );
+   function setAnalysis(next: AnalysisRun): void {
+      currentAnalysis = next;
+      publishAnalysis(next);
+   }
    let analysisSequence = 0;
    let revision = 0;
    const revisions = { selected: 0, general: 0 };
@@ -302,12 +326,12 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
          return !signal.aborted && current.kind === phase && current.id === loadId;
       };
       if (!currentLoad()) return;
-      const previous = analysis();
+      const previous = currentAnalysis;
       const previousReady =
          previous.kind === 'ready' && previous.loadId === loadId ? previous : null;
       const run = { loadId, runId: `${loadId}-${++analysisSequence}`, scope };
       const running: IAnalysisRunRunning = { kind: 'running', ...run, previous: previousReady };
-      const isCurrent = () => currentLoad() && analysis() === running;
+      const isCurrent = () => currentLoad() && currentAnalysis === running;
       const canPublish = () => {
          if (!isCurrent()) return false;
          if (revisionFor(scope) === work.revision) return true;
@@ -318,7 +342,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
       const now = new Date();
       const facts = {
          date: { day: now.getDate(), month: now.getMonth() },
-         aprilFooled: preferences.settings.aprilFooled,
+         aprilFooled: preferences.currentSettings().aprilFooled,
       };
       setAnalysis(running);
       if (!isCurrent()) return;
@@ -386,6 +410,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
       if (scope !== 'selected') revisions.general = next;
       const current = session();
       if (current.kind !== 'ready' || current.workerError) return;
+      const selection = currentSelection();
       if (scope !== 'general') {
          // Prioritize the visible difficulty, then refresh the rest in Info order.
          const beatmaps = current.map.metadata.beatmaps;
@@ -396,7 +421,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
                void enqueue(current, 'selected', beatmap.info).catch(() => {});
          }
       }
-      if (scope !== 'selected') void enqueue(current, 'general', { ...selection }).catch(() => {});
+      if (scope !== 'selected') void enqueue(current, 'general', selection).catch(() => {});
    }
 
    const requireReady = (): ILoadSessionReady => {
@@ -417,7 +442,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
                map,
                loadId: context.loadId,
                signal: context.signal,
-               selection: fallbackSelection(map.metadata.info, selection),
+               selection: fallbackSelection(map.metadata.info, currentSelection()),
                revision: initialRevision,
                reportProgress: context.reportProgress,
             });
@@ -425,7 +450,8 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
          }
       },
       sessionChanged(current: LoadSession): void {
-         if (current.kind === 'loading' && analysis().loadId !== current.id) {
+         currentSession = current;
+         if (current.kind === 'loading' && currentAnalysis.loadId !== current.id) {
             cancel();
             setAnalysis({ kind: 'idle', loadId: current.id });
          } else if (current.kind === 'idle') {
@@ -433,7 +459,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
             setAnalysis({ kind: 'idle', loadId: null });
          } else if (current.kind === 'ready' && current.workerError) {
             cancel();
-            const running = analysis();
+            const running = currentAnalysis;
             if (running.kind === 'running' && running.loadId === current.id)
                setAnalysis(running.previous ?? { kind: 'idle', loadId: current.id });
          }
@@ -446,7 +472,7 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
             );
             return;
          }
-         const selected = fallbackSelection(current.map.metadata.info, selection);
+         const selected = fallbackSelection(current.map.metadata.info, currentSelection());
          if (scope === 'selected' && !selectedBeatmap(current.map, selected))
             throw new Error('Select a loaded characteristic and difficulty before analysing.');
          await enqueue(current, scope, selected);
@@ -454,22 +480,22 @@ export function createMapAnalysis(options: IMapAnalysisOptions) {
       async refreshSelectedResults(signal: AbortSignal) {
          if (signal.aborted) throw createAbortError();
          const load = requireReady();
-         const beatmap = selectedBeatmap(load.map, selection);
+         const beatmap = selectedBeatmap(load.map, currentSelection());
          if (!beatmap)
             throw new Error('Select a loaded characteristic and difficulty before analysing.');
          let parameters: ICheckParameterSnapshot;
          let snapshot: IAnalysisSnapshot | undefined;
          do {
-            parameters = checkSettings.checkParameters();
+            parameters = currentParameters();
             snapshot = await enqueue(load, 'selected', beatmap.info);
             const current = session();
             if (signal.aborted || current.kind !== 'ready' || current.id !== load.id)
                throw createAbortError();
-            if (selectedBeatmap(current.map, selection) !== beatmap)
+            if (selectedBeatmap(current.map, currentSelection()) !== beatmap)
                throw new Error(
                   'The selected difficulty changed. Export again for the new selection.',
                );
-         } while (parameters !== checkSettings.checkParameters());
+         } while (parameters !== currentParameters());
 
          const result = snapshot?.difficulties[0];
          if (!result || !snapshot)

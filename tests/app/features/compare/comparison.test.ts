@@ -1,5 +1,5 @@
 import { createInfo, createInfoBeatmap } from 'bsmap';
-import { createRoot } from 'solid-js';
+import { createRoot, flush } from 'solid-js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createComparison } from '../../../../src/app/features/compare/comparison.ts';
 import type { ILoadSessionReady } from '../../../../src/core/load/contracts.ts';
@@ -56,7 +56,7 @@ function openComparison(
          media: { audioDecoded: false },
       },
    };
-   return createRoot((stop) => {
+   const model = createRoot((stop) => {
       dispose = stop;
       return createComparison({
          session: () => session,
@@ -65,6 +65,8 @@ function openComparison(
          compareGameplay,
       });
    });
+   flush();
+   return model;
 }
 
 it('clears the upload and its results without starting a replacement worker', async () => {
@@ -80,6 +82,7 @@ it('clears the upload and its results without starting a replacement worker', as
    expect(model.upload()).toMatchObject({ kind: 'ready', filename: 'upload.zip' });
 
    model.clearUpload();
+   flush();
    expect(model.upload()).toMatchObject({ kind: 'idle', filename: '' });
    expect(model.comparison().kind).toBe('idle');
    expect(warmup).not.toHaveBeenCalled();
@@ -94,14 +97,17 @@ it('keeps the latest result when an aborted comparison finishes last', async () 
       .mockResolvedValueOnce(unchanged);
    const model = openComparison(compare);
    model.setSource('current');
+   flush();
    expect(model.comparison().kind).toBe('running');
 
    model.setTargetKey(model.after().options[2].key);
+   flush();
    expect(compare.mock.calls[0][1].aborted).toBe(true);
    expect(compare.mock.calls[1][0].target).toMatchObject({ selection: { difficulty: 'Expert' } });
    await vi.waitFor(() => expect(model.comparison().kind).toBe('ready'));
    const latest = model.comparison();
    first.resolve({ ...unchanged, beforeCount: 10 });
    await first.promise;
+   flush();
    expect(model.comparison()).toBe(latest);
 });

@@ -1,5 +1,6 @@
+import type { JSX } from '@solidjs/web';
 import panelStyles from '../../components/Panel.module.scss';
-import { For, Show, createMemo, type JSX, type ParentProps, type Setter } from 'solid-js';
+import { For, Show, createMemo, type ParentProps, type Setter } from 'solid-js';
 import type { IBeatmapCounts } from '../../../worker/protocol.ts';
 import statsPanelStyles from './StatsPanel.module.scss';
 import { useStatsModel } from './statsModel.ts';
@@ -37,8 +38,8 @@ export function StatsHeading(props: ParentProps<IStatsHeadingProps>) {
       <th
          class={statsPanelStyles['stats__table-header']}
          scope={props.scope ?? 'row'}
-         colSpan={props.colSpan}
-         rowSpan={props.rowSpan}
+         colspan={props.colSpan}
+         rowspan={props.rowSpan}
       >
          {props.children}
       </th>
@@ -89,7 +90,7 @@ export function Value(props: IValueProps) {
          ? model().values[props.id]
          : model().current?.beatmap?.counts[props.count];
    return (
-      <td class={statsPanelStyles['stats__table-element']} id={props.id} colSpan={props.colSpan}>
+      <td class={statsPanelStyles['stats__table-element']} id={props.id} colspan={props.colSpan}>
          {value() ?? props.children ?? <span aria-hidden="true">&nbsp;</span>}
       </td>
    );
@@ -345,7 +346,7 @@ export function EventBoxRows() {
          when={groups().length}
          fallback={
             <tr>
-               <td class={statsPanelStyles['stats__empty']} colSpan={6}>
+               <td class={statsPanelStyles['stats__empty']} colspan={6}>
                   No event box groups in this difficulty
                </td>
             </tr>
@@ -360,13 +361,13 @@ export function EventBoxRows() {
                            <th
                               class={`${statsPanelStyles['stats__table-header']} ${statsPanelStyles['stats__event-group-id']}`}
                               scope="rowgroup"
-                              rowSpan={group.values.length}
+                              rowspan={group.values.length}
                            >
                               {group.id}
                            </th>
                            <td
                               class={statsPanelStyles['stats__event-name']}
-                              rowSpan={group.values.length}
+                              rowspan={group.values.length}
                            >
                               {group.name}
                            </td>

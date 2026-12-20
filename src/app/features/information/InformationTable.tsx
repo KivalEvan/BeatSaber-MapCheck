@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import type { IInformationRow } from '../../../types/information.ts';
 import { TablePagination } from '../../components/TablePagination.tsx';
 import informationPanelStyles from './InformationPanel.module.scss';
@@ -14,12 +14,11 @@ interface IInformationTableProps {
 }
 
 function RowDisplay(props: IRowDisplayProps) {
-   const [page, setPage] = createSignal(0);
-   createEffect(() => {
+   const [page, setPage] = createSignal(() => {
       props.row.values;
       props.count;
       props.row.paginate;
-      setPage(0);
+      return 0;
    });
    const count = () =>
       props.row.paginate === true ? props.count : Math.max(1, props.row.values.length);

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { encodeDifficultyKey, getErrorMessage } from '../../../utils.ts';
 import { LoadCoordinator } from '../../../core/load/coordinator.ts';
 import type { LoadSession, ILoadSessionReady } from '../../../core/load/contracts.ts';
@@ -62,10 +62,12 @@ function createComparisonUpload(app: ComparisonApp, source: () => ComparisonSour
          parse: mapParseOptions(app.settings),
       }),
    });
-   const unsubscribe = uploadCoordinator.subscribe(({ session }) => setUploadSession(session));
-   onCleanup(() => {
-      unsubscribe();
-      uploadCoordinator.dispose();
+   onSettled(() => {
+      const unsubscribe = uploadCoordinator.subscribe(({ session }) => setUploadSession(session));
+      return () => {
+         unsubscribe();
+         uploadCoordinator.dispose();
+      };
    });
 
    const clearUpload = () => {
@@ -127,16 +129,35 @@ function comparisonEntry(session: ILoadSessionReady | null, beatmap: IBeatmapDto
 }
 
 function createComparisonInputs(app: ComparisonApp) {
-   const [source, setSource] = createSignal<ComparisonSource>('upload');
-   const [baselineKey, setBaselineKey] = createSignal('');
-   const [targetKey, setTargetKey] = createSignal('');
+   const baselineSession = createMemo(() => {
+      const session = app.session();
+      return session.kind === 'ready' ? session : null;
+   });
+   const baselineId = createMemo(() => baselineSession()?.id);
+   const hasBaseline = createMemo(() => baselineId() !== undefined);
+   const [source, setSource] = createSignal((): ComparisonSource => {
+      hasBaseline();
+      return 'upload';
+   });
+   const [baselineKey, setBaselineKey] = createSignal(() => {
+      if (baselineId() === undefined) return '';
+      // Seed the comparison selection only when the map changes.
+      return untrack(() => {
+         const { map } = baselineSession()!;
+         const selected = selectedBeatmap(map, app.selection) ?? map.metadata.beatmaps[0];
+         return selected ? selectionKey(selected.info) : '';
+      });
+   });
+   const [targetKey, setTargetKey] = createSignal(() => {
+      baselineId();
+      return '';
+   });
    const { uploadWorker, uploadSession, upload, clearUpload, loadUpload } = createComparisonUpload(
       app,
       source,
    );
-   const baselineSession = createMemo(() => {
-      const session = app.session();
-      return session.kind === 'ready' ? session : null;
+   createEffect(hasBaseline, (ready, wasReady) => {
+      if (!ready && wasReady) clearUpload();
    });
    const targetSession = createMemo(() => {
       if (source() === 'current') return baselineSession();
@@ -157,28 +178,22 @@ function createComparisonInputs(app: ComparisonApp) {
       const beatmap = target();
       return beatmap ? selectionKey(beatmap.info) : '';
    };
-   createEffect(
-      on(baselineSession, (session, previous) => {
-         if (session?.id === previous?.id) return;
-         const selected = session
-            ? (selectedBeatmap(session.map, app.selection) ?? session.map.metadata.beatmaps[0])
-            : undefined;
-         setBaselineKey(selected ? selectionKey(selected.info) : '');
-         setTargetKey('');
-         if (!session) {
-            clearUpload();
-            setSource('upload');
-         }
-      }),
-   );
-   const inputKey = createMemo(() =>
-      JSON.stringify([
-         baselineSession()?.id,
-         baselineKey(),
-         source(),
-         targetSession()?.id,
-         selectedTargetKey(),
-      ]),
+   const request = createMemo(
+      () => {
+         const before = comparisonEntry(baselineSession(), baseline());
+         const after = comparisonEntry(targetSession(), target());
+         if (!before || !after) return null;
+         const targetSource = source();
+         const key = JSON.stringify([
+            before.loadId,
+            baselineKey(),
+            targetSource,
+            after.loadId,
+            selectedTargetKey(),
+         ]);
+         return { key, before, after, source: targetSource };
+      },
+      { equals: (previous, next) => previous?.key === next?.key },
    );
 
    const beforeOptions = createMemo(() => comparisonOptions(baselineBeatmaps()));
@@ -205,33 +220,28 @@ function createComparisonInputs(app: ComparisonApp) {
       loadUpload,
       clearUpload,
       workerUnavailable,
-      hasBaseline: () => baselineSession() !== null,
-      inputKey,
+      hasBaseline,
+      request,
       uploadWorker,
-      baselineEntry: () => comparisonEntry(baselineSession(), baseline()),
-      targetEntry: () => comparisonEntry(targetSession(), target()),
    };
 }
 
 export function createComparison(app: ComparisonApp) {
-   const { inputKey, uploadWorker, baselineEntry, targetEntry, ...inputs } =
-      createComparisonInputs(app);
+   const { request, uploadWorker, ...inputs } = createComparisonInputs(app);
    const [comparison, setComparison] = createSignal<ComparisonState>({ kind: 'idle' });
    let controller: AbortController | null = null;
 
-   async function compare() {
-      const before = baselineEntry();
-      const after = targetEntry();
-      if (!before || !after || controller || inputs.workerUnavailable()) return;
+   async function run(current: NonNullable<ReturnType<typeof request>>) {
+      if (controller) return;
+      const { before, after, source } = current;
       const operation = new AbortController();
       controller = operation;
       const { signal } = operation;
-      const key = inputKey();
-      const isCurrent = () => !signal.aborted && inputKey() === key;
+      const isCurrent = () => !signal.aborted && request() === current;
       setComparison({ kind: 'running' });
       try {
          const target =
-            inputs.source() === 'current'
+            source === 'current'
                ? { kind: 'selection' as const, selection: after.selection }
                : {
                     kind: 'snapshot' as const,
@@ -265,14 +275,27 @@ export function createComparison(app: ComparisonApp) {
    }
 
    createEffect(
-      on(inputKey, () => {
-         controller?.abort();
-         controller = null;
+      () => {
+         const current = request();
+         // Losing a worker leaves the completed comparison available.
+         return current && !untrack(inputs.workerUnavailable) ? current : null;
+      },
+      (current) => {
          setComparison({ kind: 'idle' });
-         void compare();
-      }),
+         if (current) void run(current);
+         return () => {
+            controller?.abort();
+            controller = null;
+         };
+      },
    );
-   onCleanup(() => controller?.abort());
 
-   return { ...inputs, comparison, compare };
+   return {
+      ...inputs,
+      comparison,
+      async compare() {
+         const current = request();
+         if (current && !inputs.workerUnavailable()) await run(current);
+      },
+   };
 }

@@ -2,8 +2,8 @@
 
 import { File as LocalFile } from 'node:buffer';
 import { createInfo } from 'bsmap';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
 import { Header } from '../../../src/app/components/Header.tsx';
 import { LoadCoordinator } from '../../../src/core/load/coordinator.ts';
@@ -72,6 +72,7 @@ it('collapses sub-threshold tempo metadata and renders the base BPM', async () =
                kind: 'arrayBuffer',
                archive: new ArrayBuffer(0),
             });
+            flush();
             const summary = loaded?.metadata.bpm;
             const details = `${source} source, BPM spread ${below + above}`;
             expect(summary?.base, details).toBe(base);

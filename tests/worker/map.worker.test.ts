@@ -677,7 +677,7 @@ describe('map worker lifecycle', () => {
       vi.doMock('../../src/app/features/stats/statsModel.ts', () => ({
          useStatsModel: () => () => ({ current: { beatmap: selected } }),
       }));
-      const { render } = await import('solid-js/web');
+      const { render } = await import('@solidjs/web');
       const { EventBoxRows } = await import('../../src/app/features/stats/StatsTableRows.tsx');
       const countsFor = (i: number) => [i + 1, (i + 1) * (i + 2), ((i + 1) * (i + 2) ** 2) / 2];
       const types =

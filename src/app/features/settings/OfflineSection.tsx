@@ -1,7 +1,7 @@
 import { SettingsSection } from './SettingsControls.tsx';
 import buttonsStyles from '../../components/Buttons.module.scss';
 import panelStyles from '../../components/Panel.module.scss';
-import { Show, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createSignal, onSettled } from 'solid-js';
 import { pwaInstallState, requestPwaInstall, type PwaInstallState } from '../../pwaInstall.ts';
 import {
    canPrepareOfflineAssets,
@@ -37,18 +37,16 @@ export function OfflineSection() {
    const [error, setError] = createSignal<string | null>(null);
    const [installError, setInstallError] = createSignal<string | null>(null);
 
-   onMount(() => {
+   onSettled(() => {
       if (!canPrepareOfflineAssets()) {
          setState('unavailable');
          return;
       }
-      onCleanup(
-         watchOfflineReadiness((prepared) => {
-            if (state() === 'preparing') return;
-            setState(prepared ? 'ready' : 'available');
-            if (prepared) setError(null);
-         }),
-      );
+      return watchOfflineReadiness((prepared) => {
+         if (state() === 'preparing') return;
+         setState(prepared ? 'ready' : 'available');
+         if (prepared) setError(null);
+      });
    });
 
    const prepare = () => {
@@ -108,7 +106,7 @@ export function OfflineSection() {
                class={`${buttonsStyles['action-button']} ${buttonsStyles['action-button--primary']}`}
                type="button"
                disabled={state() === 'checking' || state() === 'unavailable'}
-               aria-disabled={state() === 'preparing' || undefined}
+               aria-disabled={state() === 'preparing' ? 'true' : undefined}
                onClick={prepare}
             >
                {state() === 'preparing'

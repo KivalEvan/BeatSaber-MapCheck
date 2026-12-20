@@ -1,4 +1,4 @@
-import { createSignal, ErrorBoundary, For, lazy, onCleanup, Show, Suspense } from 'solid-js';
+import { createSignal, Errored, For, lazy, onCleanup, Show, untrack, Loading } from 'solid-js';
 import buttonsStyles from './Buttons.module.scss';
 import panelStyles from './Panel.module.scss';
 import tabsStyles from './Tabs.module.scss';
@@ -69,7 +69,7 @@ function PanelLoadFailure(props: { tab: Tab }) {
 export function MainTabs() {
    const app = useApp();
    const [loadedTabs, setLoadedTabs] = createSignal<ReadonlySet<MainTab>>(
-      new Set([app.activeMainTab()]),
+      new Set([untrack(app.activeMainTab)]),
    );
    const [navigation, setNavigation] = createSignal<TabNavigation>(idleNavigation);
    const navigationTab = (kind: 'loading' | 'failed') => {
@@ -112,10 +112,10 @@ export function MainTabs() {
                            id={`tabs__${tab.id}`}
                            type="button"
                            role="tab"
-                           aria-selected={app.activeMainTab() === tab.id}
+                           aria-selected={app.activeMainTab() === tab.id ? 'true' : 'false'}
                            aria-controls={`panel__${tab.id}`}
                            aria-label={'shortLabel' in tab ? tab.label : undefined}
-                           tabIndex={app.activeMainTab() === tab.id ? 0 : -1}
+                           tabindex={app.activeMainTab() === tab.id ? 0 : -1}
                            onClick={() => activateTab(tab)}
                         >
                            <Icon name={tab.icon} />
@@ -158,13 +158,13 @@ export function MainTabs() {
                   hidden={app.activeMainTab() !== tab.id}
                >
                   <Show when={loadedTabs().has(tab.id)}>
-                     <ErrorBoundary
+                     <Errored
                         fallback={(error) => {
-                           console.error(`Could not load ${tab.label}.`, error);
+                           console.error(`Could not load ${tab.label}.`, error());
                            return <PanelLoadFailure tab={tab} />;
                         }}
                      >
-                        <Suspense
+                        <Loading
                            fallback={
                               <div class="visually-hidden" role="status">
                                  Loading {tab.label}...
@@ -172,8 +172,8 @@ export function MainTabs() {
                            }
                         >
                            <tab.component />
-                        </Suspense>
-                     </ErrorBoundary>
+                        </Loading>
+                     </Errored>
                   </Show>
                </div>
             )}

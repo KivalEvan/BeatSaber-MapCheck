@@ -122,6 +122,9 @@ function dataDescriptorArchive(
       output.set(chunk, offset);
       offset += chunk.byteLength;
    }
+   // fflate 0.8.4 writes a descriptor but omits its flag in the central directory.
+   const { centralOffset } = locateCentralEntry(output, name);
+   output[centralOffset + 8] |= 0x08;
    return output;
 }
 

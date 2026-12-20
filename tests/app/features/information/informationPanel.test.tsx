@@ -11,9 +11,8 @@ afterEach(() => {
 });
 
 async function setup(initialTab = 'info') {
-   const { createSignal } = await import('solid-js');
-   const { createStore } = await import('solid-js/store');
-   const { render } = await import('solid-js/web');
+   const { createSignal, createStore, flush } = await import('solid-js');
+   const { render } = await import('@solidjs/web');
    const [activeMainTab, setActive] = createSignal(initialTab);
    const [sessionId, setSession] = createSignal<string | null>('map-a');
    const [loadError, setLoadError] = createSignal(false);
@@ -61,6 +60,7 @@ async function setup(initialTab = 'info') {
    dispose = render(() => InformationPanel(), host);
    return {
       host,
+      flush,
       setActive,
       setSession,
       setLoadError,
@@ -84,13 +84,24 @@ it('coalesces hidden selection, rounding and duration changes into one latest re
    const h = await setup();
    h.pending[0].resolve(data('original'));
    await Promise.resolve();
+   h.flush();
    h.setActive('settings');
-   h.setSelection('difficulty', 'Hard');
-   h.setSettings('rounding', 1);
+   h.flush();
+   h.setSelection((draft) => {
+      draft.difficulty = 'Hard';
+   });
+   h.setSettings((draft) => {
+      draft.rounding = 1;
+   });
    h.setActive('stats');
-   h.setMedia('duration', 150);
+   h.flush();
+   h.setMedia((draft) => {
+      draft.duration = 150;
+   });
+   h.flush();
    expect(h.requestInformation).toHaveBeenCalledTimes(1);
    h.setActive('info');
+   h.flush();
    expect(h.requestInformation).toHaveBeenCalledTimes(2);
    expect(h.requestInformation.mock.calls[1][0]).toEqual({
       loadId: 'map-a',
@@ -103,8 +114,11 @@ it('coalesces hidden selection, rounding and duration changes into one latest re
    expect(h.host.querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
    h.pending[1].resolve(data('latest'));
    await Promise.resolve();
+   h.flush();
    h.setActive('settings');
+   h.flush();
    h.setActive('info');
+   h.flush();
    expect(h.requestInformation).toHaveBeenCalledTimes(2);
    expect(h.host.textContent).toContain('latest');
 });
@@ -113,10 +127,15 @@ it('retains matching cached information after the loaded worker fails', async ()
    const h = await setup();
    h.pending[0].resolve(data('cached information'));
    await Promise.resolve();
+   h.flush();
 
    h.setWorkerError(new Error('Worker timed out.'));
+   h.flush();
    expect(h.host.textContent).toContain('cached information');
-   h.setSelection('difficulty', 'Hard');
+   h.setSelection((draft) => {
+      draft.difficulty = 'Hard';
+   });
+   h.flush();
    expect(h.host.textContent).not.toContain('cached information');
    expect(h.requestInformation).toHaveBeenCalledTimes(1);
 });
@@ -124,13 +143,17 @@ it('retains matching cached information after the loaded worker fails', async ()
 it('aborts hidden consumers, ignores late completion and retries on return', async () => {
    const h = await setup();
    h.setActive('stats');
+   h.flush();
    expect(h.pending[0].signal.aborted).toBe(true);
    h.setActive('info');
+   h.flush();
    expect(h.pending).toHaveLength(2);
    h.pending[1].resolve(data('current'));
    await Promise.resolve();
+   h.flush();
    h.pending[0].resolve(data('obsolete'));
    await Promise.resolve();
+   h.flush();
    expect(h.host.textContent).toContain('current');
    expect(h.host.textContent).not.toContain('obsolete');
 });
@@ -139,13 +162,22 @@ it('clears stale same-selection formatting after errors and ignores superseded e
    const h = await setup();
    h.pending[0].resolve(data('old rounding'));
    await Promise.resolve();
-   h.setSettings('rounding', 1);
-   h.setSettings('rounding', 2);
+   h.flush();
+   h.setSettings((draft) => {
+      draft.rounding = 1;
+   });
+   h.flush();
+   h.setSettings((draft) => {
+      draft.rounding = 2;
+   });
+   h.flush();
    h.pending[1].reject(new Error('obsolete error'));
    await Promise.resolve();
+   h.flush();
    expect(h.host.textContent).not.toContain('obsolete error');
    h.pending[2].reject(new Error('worker failed'));
    await Promise.resolve();
+   h.flush();
    expect(h.host.textContent).toContain('worker failed');
    expect(h.host.textContent).not.toContain('old rounding');
    expect(h.host.querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('false');
@@ -155,12 +187,17 @@ it('drops previous map data when a different map loads while Information is hidd
    const h = await setup();
    h.pending[0].resolve(data('previous map'));
    await Promise.resolve();
+   h.flush();
    h.setActive('settings');
+   h.flush();
    h.setSession('map-b');
+   h.flush();
    expect(h.host.textContent).not.toContain('previous map');
    expect(h.requestInformation).toHaveBeenCalledTimes(1);
    h.setSession('map-c');
+   h.flush();
    h.setActive('info');
+   h.flush();
    expect(h.requestInformation).toHaveBeenCalledTimes(2);
 });
 
@@ -187,6 +224,7 @@ it.each([true, false])(
             );
       h.pending[0].resolve(authors('Amber'));
       await Promise.resolve();
+      h.flush();
       expect(readAuthors()).toEqual([
          'Amber Mappers A',
          'Amber Mappers B',
@@ -194,23 +232,34 @@ it.each([true, false])(
          'Amber Lighters B',
       ]);
 
-      h.setSettings('rounding', 2);
-      if (!visible) h.setActive('stats');
+      h.setSettings((draft) => {
+         draft.rounding = 2;
+      });
+      h.flush();
+      if (!visible) {
+         h.setActive('stats');
+         h.flush();
+      }
       h.setSession(null);
+      h.flush();
       expect(readAuthors()).toEqual([]);
       expect(h.pending[1].signal.aborted).toBe(true);
 
       h.setLoadError(true);
       h.setActive('info');
+      h.flush();
       expect(readAuthors()).toEqual([]);
       expect(h.host.textContent).toContain('Load a map to view information.');
       h.setSession('map-b');
       h.setLoadError(false);
+      h.flush();
       expect(readAuthors()).toEqual([]);
       h.pending[2].resolve(authors('Ocean'));
       await Promise.resolve();
+      h.flush();
       h.pending[1].resolve(authors('Amber'));
       await Promise.resolve();
+      h.flush();
       expect(readAuthors()).toEqual([
          'Ocean Mappers A',
          'Ocean Mappers B',

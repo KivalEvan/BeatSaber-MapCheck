@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { expect, it, vi } from 'vitest';
 import { EventRows, Value } from '../../../../src/app/features/stats/StatsTableRows.tsx';
 

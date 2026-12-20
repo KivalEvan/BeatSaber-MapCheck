@@ -123,7 +123,7 @@ export function StatsPanel() {
    const app = useApp();
    const model = createStatsModel(app);
    return (
-      <StatsModelContext.Provider value={model}>
+      <StatsModelContext value={model}>
          <section
             class={`${panelStyles.panel} ${panelStyles['panel-content']} ${panelStyles['panel-grid']} ${statsPanelStyles.stats__content}`}
             aria-labelledby="stats-heading"
@@ -149,6 +149,6 @@ export function StatsPanel() {
                <StatsEventsColumn />
             </Show>
          </section>
-      </StatsModelContext.Provider>
+      </StatsModelContext>
    );
 }

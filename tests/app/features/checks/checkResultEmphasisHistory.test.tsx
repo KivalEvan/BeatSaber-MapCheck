@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { expect, it, vi } from 'vitest';
 import { OutputBox } from '../../../../src/app/features/checks/CheckResults.tsx';
 import checkResultsStyles from '../../../../src/app/features/checks/CheckResults.module.scss';

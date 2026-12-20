@@ -1,5 +1,4 @@
-import { createEffect, createSignal } from 'solid-js';
-import { createStore, type SetStoreFunction } from 'solid-js/store';
+import { createEffect, createSignal, createStore } from 'solid-js';
 import { checkDefinitions, getCheckDefinition } from '../checks/definitions.ts';
 import { createParameterSnapshot } from '../checks/parameters.ts';
 import type { ICheckParameterInput } from '../core/settings/checkPresets.ts';
@@ -20,17 +19,16 @@ export function mapParseOptions(settings: ISettingsProps): IMapParseOptions {
 export function createAppSettings() {
    const repository = new SettingsRepository();
    const memoryRepository = new SettingsRepository(null);
-   const [settingsError, setSettingsError] = createSignal<string | null>(null);
-   const [customChecksError, setCustomChecksError] = createSignal<string | null>(null);
+   let loadError: string | null = null;
+   let presetError: string | null = null;
    let persisted;
    try {
       persisted = repository.load();
    } catch (error) {
       console.warn('Could not read saved settings.', error);
       persisted = memoryRepository.load();
-      setSettingsError(
-         'Saved settings could not be read. Defaults are in use. Allow site storage and reload to restore your settings.',
-      );
+      loadError =
+         'Saved settings could not be read. Defaults are in use. Allow site storage and reload to restore your settings.';
    }
    if (Object.keys(persisted.customChecks).length) {
       try {
@@ -66,31 +64,35 @@ export function createAppSettings() {
             repository.saveCustomChecks(persisted.customChecks);
          } catch (error) {
             console.warn('Could not save the custom preset reset.', error);
-            setCustomChecksError(
-               'The invalid custom preset was reset for this session, but the reset could not be saved. Allow site storage or free browser storage, then reload.',
-            );
+            presetError =
+               'The invalid custom preset was reset for this session, but the reset could not be saved. Allow site storage or free browser storage, then reload.';
          }
       }
    }
-   const [settings, setSettings] = createStore<ISettingsProps>(persisted.settings);
-   const [customChecks, setCustomChecks] = createSignal<ICheckParameterInput>(
-      persisted.customChecks,
-   );
+   const [settingsError, setSettingsError] = createSignal<string | null>(loadError);
+   const [customChecksError, setCustomChecksError] = createSignal<string | null>(presetError);
+   // Commands may compose several edits before Solid publishes the next render.
+   let currentSettings = persisted.settings;
+   let customChecks = persisted.customChecks;
+   const [settings, setSettings] = createStore<ISettingsProps>(currentSettings);
 
-   createEffect(() => {
-      const theme = settings.theme;
-      for (const className of [...document.body.classList]) {
-         if (className.startsWith('theme-')) document.body.classList.remove(className);
-      }
-      document.body.classList.add(`theme-${theme.toLowerCase()}`);
-   });
+   createEffect(
+      () => settings.theme,
+      (theme) => {
+         for (const className of [...document.body.classList]) {
+            if (className.startsWith('theme-')) document.body.classList.remove(className);
+         }
+         document.body.classList.add(`theme-${theme.toLowerCase()}`);
+      },
+   );
 
    return {
       settings,
       settingsError: () => [settingsError(), customChecksError()].filter(Boolean).join(' ') || null,
-      customChecks,
+      currentSettings: () => currentSettings,
+      customChecks: () => customChecks,
       updateSettings(updater: (settings: ISettingsProps) => ISettingsProps): void {
-         const next = updater(JSON.parse(JSON.stringify(settings)) as ISettingsProps);
+         const next = updater(JSON.parse(JSON.stringify(currentSettings)) as ISettingsProps);
          let saved;
          try {
             saved = repository.saveSettings(next);
@@ -102,7 +104,13 @@ export function createAppSettings() {
                'Changes apply for this session but could not be saved. Allow site storage or free browser storage, then try again.',
             );
          }
-         (setSettings as SetStoreFunction<ISettingsProps>)(saved);
+         currentSettings = saved;
+         const { load, checks, ...fields } = saved;
+         setSettings((draft) => {
+            Object.assign(draft, fields);
+            Object.assign(draft.load, load);
+            Object.assign(draft.checks, checks);
+         });
       },
       saveCustomChecks(snapshot: ICheckParameterInput): void {
          try {
@@ -115,7 +123,7 @@ export function createAppSettings() {
             );
             return;
          }
-         setCustomChecks(snapshot);
+         customChecks = snapshot;
       },
       clearSettings(): boolean {
          try {

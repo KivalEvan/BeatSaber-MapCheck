@@ -1,4 +1,4 @@
-import { Dynamic } from 'solid-js/web';
+import { Dynamic } from '@solidjs/web';
 import buttonsStyles from './Buttons.module.scss';
 
 interface ITablePaginationProps {

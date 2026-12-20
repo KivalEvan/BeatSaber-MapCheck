@@ -1,14 +1,12 @@
 import {
    createContext,
-   createEffect,
    createSignal,
-   on,
+   createStore,
    onCleanup,
-   onMount,
+   onSettled,
    useContext,
    type ParentProps,
 } from 'solid-js';
-import { createStore } from 'solid-js/store';
 import { LoadCoordinator } from '../core/load/coordinator.ts';
 import type { LoadSession, MapSource, IStagedMedia } from '../core/load/contracts.ts';
 import type { IGameplayDiff, IGameplayDiffRequest } from '../types/gameplayDiff.ts';
@@ -48,51 +46,44 @@ const AppContext = createContext<IAppContextValue>();
 export function AppProvider(props: ParentProps) {
    const preferences = createAppSettings();
    const { settings, settingsError, updateSettings } = preferences;
-   const [selection, setSelectionStore] = createStore<ISelectionState>({
+   let currentSelection: ISelectionState = {
       characteristic: null,
       difficulty: null,
-   });
+   };
+   const [selection, setSelectionStore] = createStore({ ...currentSelection });
    const [session, setSession] = createSignal<LoadSession>({ kind: 'idle' });
    const [stagedMedia, setStagedMedia] = createSignal<IStagedMedia | null>(null);
+   const { show, lastVisitedTab } = preferences.currentSettings();
    const [activeMainTab, setActiveMainTabSignal] = createSignal<MainTab>(
-      settings.show === 'lastVisited' ? settings.lastVisitedTab : settings.show,
+      show === 'lastVisited' ? lastVisitedTab : show,
    );
    const [activeCheckCategory, setActiveCheckCategory] = createSignal<CheckCategory>('all');
    const worker = new MapWorkerClient();
    const { prepareInitial, sessionChanged, selectionChanged, applyUrlPreset, ...checks } =
-      createMapAnalysis({ session, selection, worker, preferences });
+      createMapAnalysis({ currentSelection: () => currentSelection, worker, preferences });
    const coordinator = new LoadCoordinator({
-      getSettings: () => ({
-         load: {
-            audio: settings.load.audio,
-            cover: settings.load.imageCover,
-            contributor: settings.load.imageContributor,
-         },
-         parse: mapParseOptions(settings),
-      }),
+      getSettings: () => {
+         const settings = preferences.currentSettings();
+         return {
+            load: {
+               audio: settings.load.audio,
+               cover: settings.load.imageCover,
+               contributor: settings.load.imageContributor,
+            },
+            parse: mapParseOptions(settings),
+         };
+      },
       workerClient: worker,
       prepareAnalysis: prepareInitial,
    });
-   const unsubscribe = coordinator.subscribe((event) => {
-      setSession(event.session);
-      setStagedMedia(event.stagedMedia);
-      sessionChanged(event.session);
-      if (event.session.kind === 'idle')
-         setSelectionStore({ characteristic: null, difficulty: null });
-   });
-
-   const setSelection = (next: ISelectionState): void => {
-      const current = session();
+   const updateSelection = (next: ISelectionState, current: LoadSession): void => {
       const selected =
          current.kind === 'ready' ? fallbackSelection(current.map.metadata.info, next) : next;
       selectionChanged(selected);
-      if (!sameSelection(selected, selection)) setSelectionStore(selected);
+      if (sameSelection(selected, currentSelection)) return;
+      currentSelection = selected;
+      setSelectionStore(() => selected);
    };
-   createEffect(
-      on(session, (current) => {
-         if (current.kind === 'ready') setSelection(selection);
-      }),
-   );
 
    const load = async (source: MapSource): Promise<void> => {
       try {
@@ -106,7 +97,16 @@ export function AppProvider(props: ParentProps) {
          // Map loading retries worker initialization and reports actionable failures.
       });
    }
-   onMount(() => {
+   onSettled(() => {
+      const unsubscribe = coordinator.subscribe((event) => {
+         setSession(event.session);
+         setStagedMedia(event.stagedMedia);
+         sessionChanged(event.session);
+         if (event.session.kind === 'idle')
+            updateSelection({ characteristic: null, difficulty: null }, event.session);
+         else if (event.session.kind === 'ready') updateSelection(currentSelection, event.session);
+      });
+
       warmWorker();
       const query = new URLSearchParams(window.location.search);
       applyUrlPreset(query.get('preset'));
@@ -116,11 +116,9 @@ export function AppProvider(props: ParentProps) {
       if (url) void load({ kind: 'url', url });
       else if (id) void load({ kind: 'id', id });
       else if (hash) void load({ kind: 'hash', hash });
+      return unsubscribe;
    });
-   onCleanup(() => {
-      unsubscribe();
-      coordinator.dispose();
-   });
+   onCleanup(() => coordinator.dispose());
 
    const value: IAppContextValue = {
       ...checks,
@@ -139,16 +137,16 @@ export function AppProvider(props: ParentProps) {
       requestInformation: (request, signal) => worker.information(request, signal),
       compareGameplay: (request, signal) => worker.compareGameplay(request, signal),
       updateSettings,
-      setSelection,
+      setSelection: (next) => updateSelection(next, session()),
       setActiveMainTab(tab: MainTab): void {
          setActiveMainTabSignal(tab);
-         if (settings.lastVisitedTab !== tab)
+         if (preferences.currentSettings().lastVisitedTab !== tab)
             updateSettings((current) => ({ ...current, lastVisitedTab: tab }));
       },
       setActiveCheckCategory,
       clearSettings: preferences.clearSettings,
    };
-   return <AppContext.Provider value={value}>{props.children}</AppContext.Provider>;
+   return <AppContext value={value}>{props.children}</AppContext>;
 }
 
 export function useApp(): IAppContextValue {

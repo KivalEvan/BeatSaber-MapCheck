@@ -24,7 +24,7 @@ function AppShell() {
          <div class={appStyles.wrapper}>
             <PwaStatus />
             <Header />
-            <main class={appStyles.main} id="main-content" tabIndex={-1}>
+            <main class={appStyles.main} id="main-content" tabindex={-1}>
                <Show when={app.settingsError()}>
                   {(message) => (
                      <div
