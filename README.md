@@ -1,120 +1,173 @@
-<img align="left" src="./public/img/icon-large.png" height="180" width="180">
+<img align="left" src="./public/img/icon-large.png" alt="" height="180" width="180">
 
 # Beat Saber Map Check
 
-A small project to bring extensive overview of maps, aimed to reduce error
-before modding & release.
+Check Beat Saber maps for common mapping errors, review statistics, and
+compare difficulties or revisions before modding and release.
 
 by **@kivalevan**
 
 ## Usage
 
-Visit the [github.io page](https://kivalevan.github.io/BeatSaber-MapCheck/),
-more information in the
-[GitHub Wiki](https://github.com/KivalEvan/BeatSaber-MapCheck/wiki).
+Open [Map Check](https://kivalevan.github.io/BeatSaber-MapCheck/). For a
+local map, select **Choose ZIP or BSL** or drop the file there. Map Check
+processes local files in your browser.
+
+To fetch a map, enter a BeatSaver link, ID, or command such as `!bsr 53137`
+in the **Beatmap** field and select **Fetch map**. For a specific revision,
+enter its 40-character BeatSaver hash. Direct archive links go through the
+BSMG CORS proxy, so use a local file if the link is private.
+
+Choose a characteristic and difficulty, then open **Checks** to review
+map-wide and difficulty-specific results. **Information** shows map metadata
+and **Stats** breaks down gameplay and lighting for the selected difficulty.
+
+See the [GitHub Wiki](https://github.com/KivalEvan/BeatSaber-MapCheck/wiki)
+for more information and the [changelog](./CHANGELOG.md) for release notes.
 
 ### Check presets
 
-In Checks, select a preset and adjust its enabled checks and limits. The app
-updates affected results after a change. To save your own settings, select
-`Custom`, adjust the checks, and select Save. Reset clears the saved custom
-settings when `Custom` is selected.
+In **Checks**, choose a preset. Use the **Settings** button beside **Preset**
+to show the controls if they're hidden. Search under **All** or choose a
+category to adjust individual checks and limits. Affected results refresh
+automatically.
 
-The `ScoreSaber` preset includes checks for eligibility, difficulty progression,
-arcs, and variable note jump speed. The `BeatLeader` preset includes mapped
-duration, chains, lighting, walls, and variable note jump speed checks. Both
-presets include other checks and let you adjust available limits.
+To save your own preset in this browser, select `Custom`, adjust the checks,
+and select **Save**. **Reset** clears the saved preset when `Custom` is selected.
+
+Both ranking presets check eligibility and variable note jump speed.
+`ScoreSaber` also checks difficulty progression and arc connections.
+`BeatLeader` includes checks for mapped duration, chains, lighting, and walls.
 
 These checks cover parts of the ranking criteria. They cannot decide whether a
 map is rankable. Review the notes below the results and the official
 [ScoreSaber criteria](https://wiki.scoresaber.com/ranking/criteria) or
 [BeatLeader criteria](https://beatleader.wiki/en/ranking/rules/criteria).
-Some visibility and lighting cases need in-game review. The app warns when a
-lighting check cannot evaluate the available data.
+Check visibility and lighting in game. For example, **Unlit Bomb** asks
+for manual review when the map uses light color event boxes.
 
-Use `?preset=ScoreSaber` or `?preset=BeatLeader` to select a ranking preset when
-opening the app. `Default`, `Beginner`, and `Custom` are also supported.
-`Custom` uses the preset saved in the browser. Preset names are case-insensitive.
-Combine the parameter with a map source, for example
-`?id=53137&preset=BeatLeader`. The URL selection applies to the current session
-and does not change the saved preset.
+To share a map with a preset, append `?id=53137&preset=BeatLeader` to the app
+URL. Replace `id=53137` with `hash=<revision hash>` for a specific revision
+or `url=<encoded URL>` for a URL-encoded map link.
 
-In Settings, choose Dark, Light, or Monochrome. Dark uses neutral backgrounds
-with colored controls and accents.
+The `preset` parameter also works on its own. It accepts
+`Default`, `Beginner`, `ScoreSaber`, `BeatLeader`, and `Custom` in any letter case.
+It applies only to the current session. A `Custom` link uses the recipient's
+saved settings.
 
-### Archive safety checks
+### Review check results
 
-In Settings, **Archive safety checks** is off by default. Enable it to verify ZIP
-checksums and scan JSON value counts and nesting limits. These checks slow down
-large maps. Changes apply to the next map or comparison upload.
+Select a check's title in the results to jump to its settings. If a check
+fails to run, use the refresh button beside **Per Difficulty Results** or
+**General results** to retry that group.
 
-This option is separate from **Validate map data**, which checks the beatmap
-format. To try loading a map with data errors, turn off **Stop on data errors**.
-The app still validates map data, loads usable difficulties, and lists skipped
-difficulties under the map warnings. Map ZIP and BSL files can be up to 100 MB
-(100,000,000 bytes). Archive layout and decompression limits always apply.
-Preparation also limits each archive to 256 difficulty entries, 100,000
-generated chain links, and 24 hours of swing analysis bins in total.
+For difficulties that list Noodle Extensions or Mapping Extensions as
+requirements, Map Check compares positions on a common grid. For example,
+a note with custom coordinates can stack with a regular note in the same
+lane and layer. If a Noodle Extensions position specifies only one axis,
+the other keeps its original lane or layer.
+
+To review flagged beats in the Official Editor, choose **Selected** under
+**Export to Official Editor Bookmark**. Map Check reruns checks for the
+selected difficulty and exports the available bookmark locations. If any
+checks fail, the export still includes bookmarks from successful checks.
+Copy the downloaded `.bookmarks.dat` file into the map's `Bookmarks` folder,
+creating it if needed.
+
+### Compare difficulties
+
+Open **Compare** and select the original difficulty under **Before**.
+Choose **Current map** to compare difficulties in the same map. To compare
+revisions, select **Upload another map**, then **Choose map** to open a
+second ZIP or BSL file. This keeps the first map and its check results open.
+Select the difficulty under **After** to see changes grouped by beat.
+
+Compare tracks notes, bombs, walls, arcs, chains, and variable NJS events.
+Totals cover the whole comparison. The **Object type** and **Change type**
+filters apply to the first 1,000 object changes shown.
+
+### Settings and offline use
+
+In **Settings**, choose Dark, Light, or Monochrome and set the default tab.
+**Last Visited** reopens the tab you used last.
+
+Map Check uses the cover image as a desktop backdrop and in the mobile
+header. To skip loading it, turn off **Load cover image** under
+**Beatmap loading** before opening the map. This also skips the cover
+size and shape checks.
+
+Before going offline, open **Settings → App and offline use** while connected.
+Select **Prepare** if needed and wait for **Offline ready**. You can then open
+local ZIP and BSL files and run checks offline. The app doesn't cache map
+archives or BeatSaver responses, so downloads still need a connection.
+
+Supported browsers let you install Map Check from Settings or the browser
+menu. When an update is ready, select **Reload** to apply it.
+
+### Map validation and archive limits
+
+Under **Settings → Beatmap loading**, **Validate map data** is on by default.
+The **Map data schema** check reports format issues under
+**General results**. If a difficulty or lightshow fails to load, turn off
+**Stop on load errors** and reopen the map. Other difficulties can still load
+with validation enabled. Expand the map warnings to see what was skipped.
+
+The **Archive safety checks** option is off by default. Enable it to verify
+checksums for extracted files and check JSON value counts and nesting depth.
+These extra checks can slow down large maps. Changes apply to the next map
+or comparison upload.
+
+ZIP and BSL files can be up to 100 MB (100,000,000 bytes). Even with optional
+checks off, archives are limited to 256 entries, 256 MiB uncompressed, and
+a 50× expansion ratio.
+Map preparation allows up to 256 difficulty entries, 100,000 generated chain
+links, and 24 hours of swing analysis across all difficulties combined.
+See [resource limits](./src/beatmap/loading/resourceLimits.ts) for per-file limits.
 
 ## Development
 
-### Installing
+Base new work on `dev`. CI uses Node.js 22.23.4. Run `npm ci`, then
+`npm run dev` and open the URL Vite prints.
 
-Clone or fork the project and install dependencies with `npm` or `yarn`.
+The app uses SolidJS 2 with `@solidjs/web` and `@solidjs/vite-plugin`, Sass 2
+for styles, and `bsmap` 3.2 for beatmap data. Vite 8.4.4 declares Sass 1 as an
+optional peer dependency. The npm override in `package.json` lets Vite use
+the project's Sass 2 version. Recheck the peer range when upgrading Vite.
 
-### Deploying
+Pull requests to `dev` and `main` run the same checks you can run locally.
 
-Run the development server with `npm run dev`, the URL will be given in the CLI.
+```sh
+npm run check
+npm run lint
+npm test -- --run
+npm run build
+```
 
-To run the app locally, `npm run build` for the first time setup, then
-`npm run serve` to run the server.
-
-Run `npm run check` and `npm test -- --run` before a production build. The
-production build is a scoped PWA at `/BeatSaber-MapCheck/`: it precaches the app
-shell and built assets for offline startup. Map archives and BeatSaver responses
-are not runtime-cached. Users can install the app from the browser UI or Settings.
-The app does not show an automatic installation offer. When a new version is ready,
-the app asks before reload; accepting prevents mixed old/new chunks.
-
-Offline preparation downloads the map-processing code listed in the current build's
-`offline-worker-assets.json` file. Older cached versions do not count as ready.
-Preparation reports a timeout if service-worker control or downloads take too long.
+Use `npm run format` to apply Prettier. After building, run `npm run serve`
+to preview the production app at <http://localhost:8080/BeatSaber-MapCheck/>.
+Pushes to `main` deploy `dist/` to GitHub Pages.
 
 ### Source organization
 
-Source folders group code by responsibility. Components keep their CSS Modules beside
-their TSX files. The worker client and message contracts stay separate from the worker
-entry point so the interface does not load worker-only algorithms.
+`src/app/` renders the interface. `src/core/load/` resolves map sources and
+coordinates downloads. The worker in `src/worker/` prepares maps with
+`src/beatmap/loading/` and runs the checks in `src/checks/`.
 
-- `src/app/` contains the application shell, shared components, and feature panels.
-- `src/beatmap/` contains beatmap models, prepared object data, object helpers, and timing.
-  Its `loading/` folder handles archives, parsing, validation, and preparation.
-- `src/core/load/` coordinates loading sessions, downloads, BeatSaver access, and media resources.
-- `src/worker/` contains the worker entry point, client, message contracts, and processing functions.
-- `src/checks/` contains check definitions, implementations, and analysis coordination.
-- `src/styles/` contains global styles, theme tokens, and shared Sass helpers.
+Information and Checks ship with the page. The worker loads all checks
+when the app opens so the first analysis can start without downloading
+more check code. Stats, Compare, and Settings load on demand.
 
-Tests follow the source folders they cover. Shared test helpers remain at the root of
-`tests/`, and map fixtures remain in `tests/resources/`.
+The build keeps check controls (`*.definition.ts`) out of the worker and
+check implementations out of the page bundle. Offline preparation uses
+the current build's `offline-worker-assets.json`.
 
 ### Contributing
 
-If you wish to contribute, do follow the guidelines. Make pull request for
-feature addition/enhancement/fix or create an issue if you encounter
-error/problem or want an improvement.
-
-#### Guidelines
-
-- File names shall use camel case.
-- Use formatting standard given in prettier config.
-- Top-level function must use regular function.
-- Use `dev` branch as base for new development/branch.
-- No other third-dependencies unless absolutely necessary.
-- Avoid circular imports.
-
-Any beatmap related has to be done in
-[Beat Saber JS Map](https://github.com/KivalEvan/BeatSaber-JSMap) repository
-instead.
+Use camelCase filenames, PascalCase for components, and named top-level
+function declarations. Keep CSS Modules beside their components and mirror
+source folders in `tests/`. Put map fixtures in `tests/resources/`. Avoid
+circular imports and unnecessary dependencies. Contribute shared beatmap
+format changes to [Beat Saber JS Map](https://github.com/KivalEvan/BeatSaber-JSMap).
 
 ## Planned
 

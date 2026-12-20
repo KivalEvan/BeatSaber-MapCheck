@@ -1,42 +1,26 @@
 # Changelog
 
-## 3.0.0 [Unreleased]
+## 3.0.0 [2026-12-20]
 
 ```diff
-+ Added The Prodigy, Hip Hop Mixtape 2, and Ghastly environment support
-+ Added a Compare tab for changes between difficulties in the current or another map
-+ Added an All Checks view with search and alphabetical sorting
-+ Added the Info.dat version to Information
-+ Added Last Visited as the default startup tab option
-+ Restored the Monochrome theme alongside Dark and Light
-+ Added app installation controls in Settings and supported browsers
-+ Added offline preparation in Settings for loading local ZIP/BSL files and running checks. BeatSaver and URL downloads still require internet access
-+ Added update notifications with a Reload button
-+ Added optional Archive safety checks for corrupted ZIP data and excessive JSON nesting or value counts. This option is off by default and separate from Data check
-+ Set a 100 MB limit for map ZIP and BSL files
++ Added support for The Prodigy, Hip Hop Mixtape 2, Ghastly, Prism, and Rock Mixtape 2 environments
 + Added checks for ranking eligibility, mapped duration, and wall visibility
-* Rebuilt the application with SolidJS
-* Redesigned map headers, audio controls, difficulty selection, results, and statistics for desktop and mobile screens
-* Updated icons and characteristic artwork, with consistent pagination and feedback across tabs
-* Improved keyboard navigation, screen reader announcements, focus visibility, contrast, and reduced motion support
-* Combined map URLs, BeatSaver IDs, hashes, and `!bsr` commands in one input
-* Improved ZIP extraction, map preparation, and check performance, especially for large maps and maps that share difficulty or lightshow files
-* Check parameter and preset changes now refresh affected results automatically without clearing the previous results
-* Applied the `preset` URL parameter before map loading and accepted preset names without case sensitivity
-* Updated ScoreSaber and BeatLeader ranking presets and added links to their criteria
-* Improved arc, chain, lighting, obstacle, and other ranking checks
-* Made ranking check limits configurable and moved manual review guidance below results
-* Changed the Dark theme's main backgrounds to neutral charcoal
-* Kept the header height stable as map information loads
-* Improved result text wrapping and expanded the check settings list when space is available
-* Check results now show failed checks and how to retry them
-* Improved recovery of saved preferences and custom presets, with error messages when the browser cannot save changes
-* Improved Hitbox Staircase and Shrado Angle detection for rotated notes
-* Fixed unlit bomb checks running in event box environments and incorrectly reporting consecutive bombs while lights remain on
-* Fixed Invalid Object checks accepting chains with reversed timing or out-of-range vertical positions
-* Fixed crashes on unknown light event groups and missed out-of-range event filters
-* Fixed missing custom data in Information for v4 maps
-* Fixed note angle statistics ignoring angle offsets
++ Added a Compare tab to see changes between difficulties or map revisions beat by beat
++ Added app installation and offline support for local ZIP and BSL files
+* Redesigned the desktop and mobile layouts and improved keyboard and screen reader support
+* Map Check now reopens the last tab you used by default
+* Combined map URLs, BeatSaver IDs, hashes, and !bsr commands in one field
+* Raised the ZIP and BSL file size limit to 100 MB and added optional archive safety checks
+* You can now skip broken difficulties and lightshows while keeping map validation on
+* Sped up map loading and checks
+* Updated ScoreSaber and BeatLeader presets with adjustable limits and links to ranking criteria
+* You can now search check settings or select a check's name in the results to open its settings
+* Results refresh automatically when you change a preset or check setting
+* Improved checks and direction statistics for rotated notes
+* Fixed BeatSaver hashes loading the wrong revision
+* Fixed position checks on maps that mix standard, Noodle Extensions, and Mapping Extensions coordinates
+* Fixed false Unlit Bomb warnings for consecutive bombs and crashes on unknown light event groups
+* Various bug fixes and tweaks
 ```
 
 ## 2.7.6 [2026-03-28]
