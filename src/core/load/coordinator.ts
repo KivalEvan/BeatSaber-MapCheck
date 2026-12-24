@@ -79,10 +79,6 @@ function createMetadata(
    let minimum = prepared.info.audio.bpm;
    let maximum = prepared.info.audio.bpm;
    for (const beatmap of prepared.beatmaps) {
-      for (const change of beatmap.timeProcessor._bpmChange) {
-         minimum = Math.min(minimum, change.BPM);
-         maximum = Math.max(maximum, change.BPM);
-      }
       for (const timescale of beatmap.timeProcessor._timeScale) {
          const bpm = beatmap.timeProcessor.bpm / timescale.scale!;
          minimum = Math.min(minimum, bpm);

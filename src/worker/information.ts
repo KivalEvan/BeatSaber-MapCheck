@@ -418,6 +418,21 @@ function createSelectedInformationRows(
       ]),
       informationRow('play-time', 'Play Time', [playTime]),
       informationRow(
+         'bpm-event-count',
+         selected.rawVersion === 4 ? 'Audio BPM Region Count' : 'BPM Event Count',
+         [String(changes.length)],
+      ),
+      informationRow('average-bpm', 'Average BPM (time-weighted)', [
+         averageBpm(time, request.duration, request.rounding),
+      ]),
+      informationRow(
+         'bpm-changes',
+         selected.rawVersion === 4 ? 'Audio BPM Regions' : 'BPM Changes',
+         changes,
+         paginated,
+      ),
+      informationRow('editor-bpm-changes', 'Editor BPM Changes', editorChanges, paginated),
+      informationRow(
          'time-spend',
          'Time Spent',
          typeof timeSpent === 'number' ? [minToHhmmss(timeSpent)] : [],
@@ -437,21 +452,6 @@ function createSelectedInformationRows(
          colors: bookmarks.colors,
          paginate: true,
       }),
-      informationRow(
-         'bpm-event-count',
-         selected.rawVersion === 4 ? 'Audio BPM Region Count' : 'BPM Event Count',
-         [String(changes.length)],
-      ),
-      informationRow('average-bpm', 'Average BPM (time-weighted)', [
-         averageBpm(time, request.duration, request.rounding),
-      ]),
-      informationRow(
-         'bpm-changes',
-         selected.rawVersion === 4 ? 'Audio BPM Regions' : 'BPM Changes',
-         changes,
-         paginated,
-      ),
-      informationRow('editor-bpm-changes', 'Editor BPM Changes', editorChanges, paginated),
       informationRow('environment-enhancement', 'Environment', environments, paginated),
       informationRow('point-definitions', 'Point Definitions', points, paginated),
       informationRow('custom-events', 'Custom Events', events, paginated),

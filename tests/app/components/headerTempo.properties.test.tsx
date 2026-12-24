@@ -28,7 +28,7 @@ vi.mock('../../../src/app/context.tsx', () => ({
 const [session, setSession] = createSignal<LoadSession>({ kind: 'idle' });
 let load: (source: MapSource) => Promise<void>;
 
-it('collapses sub-threshold tempo metadata and renders the base BPM', async () => {
+it('renders native BPM ranges and excludes editor-only tempo changes', async () => {
    const base = 120;
    const settings = {
       load: { audio: false, cover: false, contributor: false },
@@ -76,12 +76,13 @@ it('collapses sub-threshold tempo metadata and renders the base BPM', async () =
             const summary = loaded?.metadata.bpm;
             const details = `${source} source, BPM spread ${below + above}`;
             expect(summary?.base, details).toBe(base);
-            expect(summary?.minimum, details).toBeCloseTo(collapses ? base : minimum, 10);
-            expect(summary?.maximum, details).toBeCloseTo(collapses ? base : maximum, 10);
+            const constant = source === 'editor' || collapses;
+            expect(summary?.minimum, details).toBeCloseTo(constant ? base : minimum, 10);
+            expect(summary?.maximum, details).toBeCloseTo(constant ? base : maximum, 10);
             expect(
                host.querySelector('[aria-label="Map metadata"] > span')?.textContent,
                details,
-            ).toBe(`${base} BPM`);
+            ).toBe(source !== 'editor' && below === 12 ? '108–143 BPM' : `${base} BPM`);
          }
       }
    } finally {

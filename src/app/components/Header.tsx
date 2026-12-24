@@ -227,7 +227,10 @@ function TrackDetails(props: {
    };
    const bpmLabel = () => {
       const bpm = props.metadata?.bpm;
-      return bpm ? round(bpm.base, 2) : undefined;
+      if (!bpm) return undefined;
+      const minimum = round(bpm.minimum, 2);
+      const maximum = round(bpm.maximum, 2);
+      return minimum === maximum ? round(bpm.base, 2) : `${minimum}–${maximum}`;
    };
    const durationLabel = () => {
       const duration = props.metadata?.duration;

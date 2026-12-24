@@ -4,7 +4,7 @@
 
 ```diff
 * Fixed highly compressed map archives being rejected
-* Fixed BPM change reporting and added BPM event count and average BPM
+* Fixed BPM change reporting and added BPM range, event count, and average BPM
 ```
 
 ## 3.0.0 [2026-12-20]
