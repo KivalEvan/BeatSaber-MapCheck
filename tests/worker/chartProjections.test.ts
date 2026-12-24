@@ -1,5 +1,6 @@
 import {
    createBeatmap,
+   createBPMEvent,
    createColorNote,
    createInfo,
    createInfoBeatmap,
@@ -8,6 +9,7 @@ import {
 import { expect, it } from 'vitest';
 import { createBeatmapContainer } from '../../src/beatmap/loading';
 import { ARCHIVE_LIMITS } from '../../src/beatmap/loading/resourceLimits';
+import { PrecalculateKey, precalculated } from '../../src/beatmap/precalculate';
 import { compareGameplaySnapshots, createGameplaySnapshot } from '../../src/worker/gameplayDiff';
 import { createInformationRows } from '../../src/worker/information';
 import { buildStatsValues } from '../../src/worker/stats';
@@ -50,6 +52,96 @@ it('uses active tempo and effective NJS in Stats and keeps valid Information row
    expect(rows.find((row) => row.id === 'info__point-definitions')?.values).toEqual([
       'valid -- 1 point(s)',
    ]);
+});
+
+function tempoRows(selected: ReturnType<typeof createBeatmapContainer>, duration: number | null) {
+   return createInformationRows(
+      { info, beatmaps: [selected], audioInfo: null, duration, nested: false, contributors: [] },
+      { ...selection, loadId: 'tempo', rounding: 2, duration },
+   );
+}
+
+it('reports native V3 events and keeps custom-data BPM changes editor-only', () => {
+   const beatmap = createBeatmap({ version: 3 });
+   beatmap.difficulty.bpmEvents = [createBPMEvent({ time: 20, bpm: 180 })];
+   beatmap.difficulty.colorNotes = [
+      createColorNote({ time: 8, color: 0 }),
+      createColorNote({ time: 26, color: 0 }),
+   ];
+   Object.assign(beatmap.difficulty.customData, {
+      BPMChanges: [{ b: 4, m: 240 }, { b: 10, m: -20 }, null],
+   });
+   const selected = createBeatmapContainer({ info, infoBeatmap, beatmap, version: 3 });
+   expect(selected.timeProcessor.timescale).toEqual([{ time: 20, bpm: 180, scale: 2 / 3 }]);
+   expect(selected.timeProcessor.change).toMatchObject([{ time: 4, BPM: 240 }]);
+   const [first, last] = selected.data.difficulty.colorNotes;
+   expect(first.time).toBe(8);
+   expect(precalculated(first)[PrecalculateKey.SECOND_TIME]).toBe(4);
+   expect(precalculated(first)[PrecalculateKey.BEAT_TIME]).toBe(12);
+   expect(last.time).toBe(26);
+   expect(precalculated(last)[PrecalculateKey.SECOND_TIME]).toBeCloseTo(12);
+   const rows = tempoRows(selected, 60);
+   expect(rows.find((row) => row.id === 'info__bpm-changes')?.values).toEqual(['20 | 0:10 -- 180']);
+   expect(rows.find((row) => row.id === 'info__editor-bpm-changes')?.values).toEqual([
+      '4 | 0:02 -- 240',
+   ]);
+   expect(rows.find((row) => row.id === 'info__bpm-event-count')?.values).toEqual(['1']);
+   expect(rows.find((row) => row.id === 'info__average-bpm')?.values).toEqual(['170']);
+   expect(tempoRows(selected, null).find((row) => row.id === 'info__average-bpm')?.values).toEqual([
+      'N/A',
+   ]);
+});
+
+it('keeps legacy V2 editor stretching out of gameplay tempo statistics', () => {
+   const beatmap = createBeatmap({ version: 2 });
+   beatmap.difficulty.colorNotes = [createColorNote({ time: 8, color: 0 })];
+   Object.assign(beatmap.difficulty.customData, {
+      _BPMChanges: [{ _time: 4, _BPM: 240, _beatsPerBar: 4, _metronomeOffset: 0 }],
+   });
+   const selected = createBeatmapContainer({ info, infoBeatmap, beatmap, version: 2 });
+   expect(selected.timeProcessor.timescale).toEqual([]);
+   const [note] = selected.data.difficulty.colorNotes;
+   expect(note.time).toBe(8);
+   expect(precalculated(note)[PrecalculateKey.SECOND_TIME]).toBe(4);
+   expect(precalculated(note)[PrecalculateKey.BEAT_TIME]).toBe(12);
+   const rows = tempoRows(selected, 60);
+   expect(rows.find((row) => row.id === 'info__bpm-changes')?.values).toEqual([]);
+   expect(rows.find((row) => row.id === 'info__editor-bpm-changes')?.values).toEqual([
+      '4 | 0:02 -- 240',
+   ]);
+   expect(rows.find((row) => row.id === 'info__bpm-event-count')?.values).toEqual(['0']);
+   expect(rows.find((row) => row.id === 'info__average-bpm')?.values).toEqual(['120']);
+});
+
+it('counts V4 audio regions including the initial region and weights by elapsed time', () => {
+   const beatmap = createBeatmap({ version: 4 });
+   const audioInfo = {
+      bpm: [
+         { time: 0, bpm: 60 },
+         { time: 30, bpm: 180 },
+      ],
+      duration: 60,
+   };
+   const selected = createBeatmapContainer({ info, infoBeatmap, beatmap, version: 4, audioInfo });
+   const rows = tempoRows(selected, 60);
+   expect(rows.find((row) => row.id === 'info__bpm-event-count')).toMatchObject({
+      label: 'Audio BPM Region Count',
+      values: ['2'],
+   });
+   expect(rows.find((row) => row.id === 'info__bpm-changes')?.values).toEqual([
+      '0 | 0:00 -- 60',
+      '30 | 0:30 -- 180',
+   ]);
+   expect(rows.find((row) => row.id === 'info__average-bpm')?.values).toEqual(['120']);
+});
+
+it('counts same-beat native events but averages only effective elapsed tempo', () => {
+   const beatmap = createBeatmap({ version: 3 });
+   beatmap.difficulty.bpmEvents = [180, 120].map((bpm) => createBPMEvent({ time: 20, bpm }));
+   const selected = createBeatmapContainer({ info, infoBeatmap, beatmap, version: 3 });
+   const rows = tempoRows(selected, 60);
+   expect(rows.find((row) => row.id === 'info__bpm-event-count')?.values).toEqual(['2']);
+   expect(rows.find((row) => row.id === 'info__average-bpm')?.values).toEqual(['120']);
 });
 
 it('compares same-beat NJS in source order and simultaneous notes as a multiset', () => {

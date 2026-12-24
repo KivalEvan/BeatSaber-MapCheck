@@ -118,8 +118,8 @@ These extra checks can slow down large maps. Changes apply to the next map
 or comparison upload.
 
 ZIP and BSL files can be up to 100 MB (100,000,000 bytes). Even with optional
-checks off, archives are limited to 256 entries, 256 MiB uncompressed, and
-a 50× expansion ratio.
+checks off, archives are limited to 256 entries and 256 MiB uncompressed.
+Extracted byte counts must match the declared lengths and stay within the resource limits.
 Map preparation allows up to 256 difficulty entries, 100,000 generated chain
 links, and 24 hours of swing analysis across all difficulties combined.
 See [resource limits](./src/beatmap/loading/resourceLimits.ts) for per-file limits.

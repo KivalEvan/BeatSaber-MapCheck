@@ -340,41 +340,101 @@ describe('loadArchive', () => {
       );
    });
 
-   it('rejects a forged uncompressed size with an excessive expansion ratio', () => {
-      const name = 'song.ogg';
-      const archive = zipEntries([[name, strToU8('x')]]);
-      const { compressedSize } = locateCentralEntry(archive, name);
-      patchCentralMetadata(archive, name, {
-         originalSize: compressedSize * ARCHIVE_LIMITS.expansionRatio + 1,
-      });
+   it.each([
+      ['deflated', (name, data) => zipSync({ [name]: data }, { level: 9 })],
+      ['deflated with descriptor', (name, data) => dataDescriptorArchive(name, data, 'deflated')],
+   ] satisfies [string, (name: string, data: Uint8Array) => Uint8Array][])(
+      'accepts valid highly compressible %s JSON',
+      (_format, makeArchive) => {
+         const path = 'Expert.dat';
+         const text = JSON.stringify({ notes: Array(16000).fill({ b: 4, c: 0, x: 1, y: 1 }) });
+         const data = strToU8(text);
+         const archive = makeArchive(path, data);
+         expect(data.length / locateCentralEntry(archive, path).compressedSize).toBeGreaterThan(50);
+         expect(data.length / archive.length).toBeGreaterThan(50);
+         for (const safetyChecks of [false, true]) {
+            const loaded = loadArchive(toArrayBuffer(archive), { safetyChecks });
+            loaded.extract([{ path, kind: 'json' }]);
+            expect(loaded.file(path)?.text()).toBe(text);
+         }
+      },
+   );
 
-      expect(() => loadArchive(toArrayBuffer(archive))).toThrow(
-         'Archive exceeds the 50x expansion-ratio limit.',
+   it('rejects a forged uncompressed size that disagrees with the local header', () => {
+      const name = 'custom.dat';
+      const archive = zipEntries([[name, strToU8('{}')]]);
+      patchCentralMetadata(archive, name, { originalSize: 100 });
+      const loaded = loadArchive(toArrayBuffer(archive));
+      expect(() => loaded.extract([{ path: name, kind: 'json' }])).toThrow(
+         'Archive contains invalid file metadata.',
       );
    });
 
    it('rejects forged expansion metadata in a data-descriptor archive', () => {
-      const name = 'song.ogg';
-      const archive = dataDescriptorArchive(name, strToU8('audio'));
-      const entry = locateCentralEntry(archive, name);
-      expect(readUint16(archive, entry.localOffset + 6) & 8).toBe(8);
-      patchCentralMetadata(archive, name, {
-         originalSize: entry.compressedSize * ARCHIVE_LIMITS.expansionRatio + 1,
-      });
-
-      expect(() => loadArchive(toArrayBuffer(archive))).toThrow(
-         'Archive exceeds the 50x expansion-ratio limit.',
+      const name = 'custom.dat';
+      const archive = dataDescriptorArchive(name, strToU8('{}'));
+      patchCentralMetadata(archive, name, { originalSize: 100 });
+      const loaded = loadArchive(toArrayBuffer(archive));
+      expect(() => loaded.extract([{ path: name, kind: 'json' }])).toThrow(
+         'Archive contains invalid file metadata.',
       );
    });
 
-   it('stops actual data-descriptor expansion when declared size is forged smaller', () => {
-      const name = 'song.ogg';
-      const archive = dataDescriptorArchive(name, new Uint8Array(MEBIBYTE), 'deflated');
-      patchCentralMetadata(archive, name, { originalSize: 1 });
-      const loaded = loadArchive(toArrayBuffer(archive));
+   it.each([1, MEBIBYTE + 1])('rejects a consistently forged deflated size of %i', (size) => {
+      const name = 'custom.dat';
+      const archive = zipSync({ [name]: new Uint8Array(MEBIBYTE) }, { level: 9 });
+      const { localOffset } = locateCentralEntry(archive, name);
+      patchCentralMetadata(archive, name, { originalSize: size });
+      writeUint32(archive, localOffset + 22, size);
+      for (const safetyChecks of [false, true]) {
+         const loaded = loadArchive(toArrayBuffer(archive), { safetyChecks });
+         expect(() => loaded.extract([{ path: name, kind: 'json' }])).toThrow(
+            'Archive contains invalid file metadata.',
+         );
+      }
+   });
 
-      expect(() => loaded.extract([{ path: name, kind: 'audio' }])).toThrow(
-         'Archive entry exceeds the 50x expansion-ratio limit.',
+   it('rejects actual expansion beyond a consistently forged descriptor size', () => {
+      const name = 'custom.dat';
+      const archive = dataDescriptorArchive(name, new Uint8Array(MEBIBYTE), 'deflated');
+      const { localOffset, compressedSize } = locateCentralEntry(archive, name);
+      const descriptor =
+         localOffset +
+         30 +
+         readUint16(archive, localOffset + 26) +
+         readUint16(archive, localOffset + 28) +
+         compressedSize;
+      expect(readUint32(archive, descriptor)).toBe(0x08074b50);
+      patchCentralMetadata(archive, name, { originalSize: 1 });
+      writeUint32(archive, descriptor + 12, 1);
+      writeUint32(archive, localOffset + 22, 1);
+      for (const safetyChecks of [false, true]) {
+         const loaded = loadArchive(toArrayBuffer(archive), { safetyChecks });
+         expect(() => loaded.extract([{ path: name, kind: 'json' }])).toThrow(
+            'Archive contains invalid file metadata.',
+         );
+      }
+   });
+
+   it('rejects aggregate declared expansion beyond the archive limit', () => {
+      const archive = zipEntries([
+         ['first.dat', strToU8('{}')],
+         ['second.dat', strToU8('{}')],
+      ]);
+      patchCentralMetadata(archive, 'first.dat', { originalSize: ARCHIVE_LIMITS.expanded });
+      expect(() => loadArchive(toArrayBuffer(archive))).toThrow(
+         'Archive exceeds the 256 MiB expanded-size limit.',
+      );
+   });
+
+   it('rejects selected JSON expansion beyond the aggregate JSON limit', () => {
+      const paths = ['first.dat', 'second.dat', 'third.dat', 'fourth.dat'];
+      const archive = zipEntries(paths.map((path) => [path, strToU8('{}')]));
+      for (const path of paths)
+         patchCentralMetadata(archive, path, { originalSize: ARCHIVE_LIMITS.jsonFile });
+      const loaded = loadArchive(toArrayBuffer(archive));
+      expect(() => loaded.extract(paths.map((path) => ({ path, kind: 'json' })))).toThrow(
+         'JSON/DAT files exceed the 192 MiB total limit.',
       );
    });
 

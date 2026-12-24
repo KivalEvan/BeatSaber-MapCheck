@@ -206,7 +206,6 @@ function descriptorEnd(
    zip64: boolean,
 ): number {
    const width = zip64 ? 8 : 4;
-   let excessiveRatio = false;
    // A signature is optional; the CRC itself can also equal the signature.
    for (const signed of [true, false]) {
       const start = offset + (signed ? 4 : 0);
@@ -218,9 +217,7 @@ function descriptorEnd(
       const original = zip64 ? reader.u64(start + 4 + width) : reader.u32(start + 4 + width);
       if (compressed !== entry.compressedSize) continue;
       if (original === entry.originalSize) return end;
-      excessiveRatio ||= original > compressed * ARCHIVE_LIMITS.expansionRatio;
    }
-   if (excessiveRatio) throw new Error('Archive entry exceeds the 50x expansion-ratio limit.');
    return invalidMetadata();
 }
 

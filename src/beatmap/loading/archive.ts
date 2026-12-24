@@ -15,7 +15,7 @@ export interface IArchiveFile {
 export interface IArchiveOptions {
    /**
     * Enables extracted-file CRC verification and JSON value-count/nesting scans.
-    * Defaults to false; byte-size, layout, path, entry-count, and expansion-ratio
+    * Defaults to false; byte-size, layout, path, entry-count, and declared-length
     * checks remain enabled. Captured when the archive is loaded.
     */
    readonly safetyChecks?: boolean;
@@ -199,12 +199,6 @@ function indexArchiveEntries(
          'Archive contains invalid file metadata.',
       );
       declaredExpandedSize = addExpandedSize(declaredExpandedSize, entry.originalSize);
-      if (
-         entry.originalSize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio ||
-         declaredExpandedSize > declaredCompressedSize * ARCHIVE_LIMITS.expansionRatio
-      ) {
-         throw new Error('Archive exceeds the 50x expansion-ratio limit.');
-      }
 
       metadata.set(entry.name, entry);
    }
@@ -291,17 +285,14 @@ function extractEntry(
    let entrySize = 0;
    let crc = -1;
    readEntryChunks(source, entry, (chunk) => {
+      if (chunk.byteLength > entry.originalSize - entrySize) {
+         throw new Error('Archive contains invalid file metadata.');
+      }
       entrySize = addExpandedSize(entrySize, chunk.byteLength);
       assertResourceSize(kind, entrySize);
       totals.expanded = addExpandedSize(totals.expanded, chunk.byteLength);
       if (kind === 'json') {
          totals.json = addJsonSize(totals.json, chunk.byteLength);
-      }
-      if (entrySize > entry.compressedSize * ARCHIVE_LIMITS.expansionRatio) {
-         throw new Error('Archive entry exceeds the 50x expansion-ratio limit.');
-      }
-      if (totals.expanded > source.byteLength * ARCHIVE_LIMITS.expansionRatio) {
-         throw new Error('Archive exceeds the 50x expansion-ratio limit.');
       }
       if (safetyChecks) crc = updateCrc(crc, chunk);
       if (!audioBuffer) chunks.push(chunk);

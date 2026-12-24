@@ -299,14 +299,15 @@ function bookmarkValues(
    return { values, colors };
 }
 
-function bpmChangeValues(selected: ISelectedBeatmap, formatting: IBeatFormatting): string[] {
-   return selected.rawVersion === 4
-      ? selected.timeProcessor.timescale.map(
-           (change) => `${formatting.formatBeat(change.time)} -- ${change.bpm}`,
-        )
-      : selected.timeProcessor.change.map(
-           (change) => `${formatting.formatTiming(change.newTime, change.time)} -- ${change.BPM}`,
-        );
+function averageBpm(
+   time: ISelectedBeatmap['timeProcessor'],
+   duration: number | null,
+   rounding: number,
+): string {
+   if (time.timescale.length === 0) return String(round(time.bpm, rounding));
+   if (duration == null || !Number.isFinite(duration) || duration <= 0) return 'N/A';
+   const average = (60 * (time.toBeatTime(duration) - time.toBeatTime(0))) / duration;
+   return Number.isFinite(average) && average > 0 ? String(round(average, rounding)) : 'N/A';
 }
 
 function customEventValues(
@@ -387,7 +388,13 @@ function createSelectedInformationRows(
    const difficulty = selected.data.difficulty.customData;
    const formatting = createBeatFormatting(selected.timeProcessor, request.rounding);
    const bookmarks = bookmarkValues(difficulty, formatting.formatBeat);
-   const changes = bpmChangeValues(selected, formatting);
+   const time = selected.timeProcessor;
+   const changes = time.timescale.map(
+      ({ time: beat, bpm }) => `${formatting.formatTiming(beat, beat)} -- ${bpm}`,
+   );
+   const editorChanges = time.change.map(
+      ({ newTime, time: beat, BPM }) => `${formatting.formatTiming(newTime, beat)} -- ${BPM}`,
+   );
    const events = customEventValues(difficulty, formatting.formatBeat);
    const environments = environmentEnhancementValues(difficulty);
    const colors = namedColors(
@@ -430,7 +437,21 @@ function createSelectedInformationRows(
          colors: bookmarks.colors,
          paginate: true,
       }),
-      informationRow('bpm-changes', 'BPM Changes', changes, paginated),
+      informationRow(
+         'bpm-event-count',
+         selected.rawVersion === 4 ? 'Audio BPM Region Count' : 'BPM Event Count',
+         [String(changes.length)],
+      ),
+      informationRow('average-bpm', 'Average BPM (time-weighted)', [
+         averageBpm(time, request.duration, request.rounding),
+      ]),
+      informationRow(
+         'bpm-changes',
+         selected.rawVersion === 4 ? 'Audio BPM Regions' : 'BPM Changes',
+         changes,
+         paginated,
+      ),
+      informationRow('editor-bpm-changes', 'Editor BPM Changes', editorChanges, paginated),
       informationRow('environment-enhancement', 'Environment', environments, paginated),
       informationRow('point-definitions', 'Point Definitions', points, paginated),
       informationRow('custom-events', 'Custom Events', events, paginated),

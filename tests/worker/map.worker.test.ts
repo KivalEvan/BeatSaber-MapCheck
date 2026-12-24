@@ -795,25 +795,27 @@ describe('map worker lifecycle', () => {
       },
    );
 
-   it.each([60, 240])('uses active v3 tempo %i in mapped NPS', async (bpm) => {
+   it.each([2, 3] as const)('uses active native v%i tempo in mapped NPS', async (version) => {
       harness = await createWorkerHarness();
-      for (const changeBeat of [2, 6, 10]) {
-         const chart = createBeatmap({
-            version: 3,
-            difficulty: {
-               bpmEvents: [{ time: changeBeat, bpm }],
-               colorNotes: [0, changeBeat, changeBeat + 8].map((time) => ({ time })),
-            },
-         });
-         const map = await preparedChart(
-            harness,
-            String(changeBeat),
-            chartArchive(3, 'DefaultEnvironment', chart),
-         );
-         const elapsed = changeBeat / 2 + (8 * 60) / bpm;
-         expect(map.statsValues['stats__table-nps-mapped']).toBe(
-            String(Math.round((3 / elapsed) * 100) / 100),
-         );
+      for (const bpm of [60, 240]) {
+         for (const changeBeat of [2, 6, 10]) {
+            const chart = createBeatmap({
+               version,
+               difficulty: {
+                  bpmEvents: [{ time: changeBeat, bpm }],
+                  colorNotes: [0, changeBeat, changeBeat + 8].map((time) => ({ time })),
+               },
+            });
+            const map = await preparedChart(
+               harness,
+               `${bpm}-${changeBeat}`,
+               chartArchive(version, 'DefaultEnvironment', chart),
+            );
+            const elapsed = changeBeat / 2 + (8 * 60) / bpm;
+            expect(map.statsValues['stats__table-nps-mapped']).toBe(
+               String(Math.round((3 / elapsed) * 100) / 100),
+            );
+         }
       }
    });
 

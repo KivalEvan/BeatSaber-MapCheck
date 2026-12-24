@@ -17,6 +17,7 @@ import {
 import * as stats from 'bsmap/extensions/stats';
 import * as swing from 'bsmap/extensions/swing';
 import type { IBeatmapAudio, IBeatmapContainer } from '../container.ts';
+import { isRecord } from '../../utils.ts';
 import { isNoteSwingableRaw } from '../objects.ts';
 import {
    PrecalculateKey,
@@ -36,7 +37,6 @@ import {
 import { PREPARATION_LIMITS } from './resourceLimits.ts';
 
 type SerializedDifficulty = InferBeatmapSerial<'difficulty'>;
-type BpmChange = NonNullable<Parameters<typeof TimeProcessor.create>[1]>[number];
 
 export type PreparationInputs = ReturnType<typeof resolvePreparationInputs>;
 
@@ -128,31 +128,44 @@ export function serializedSchemaVersion(
    return null;
 }
 
-function editorBpmChanges(value: unknown): BpmChange[] {
+function editorBpmChanges(value: unknown): { b: number; m: number; p: number; o: number }[] {
    if (!Array.isArray(value)) return [];
-   return value.filter((entry): entry is BpmChange => {
-      if (!entry || typeof entry !== 'object') return false;
-      const beat = entry.time ?? entry._time ?? entry.b;
-      const bpm = entry.BPM ?? entry._BPM ?? entry._bpm ?? entry.bpm ?? entry.m;
-      return Number.isFinite(beat) && Number.isFinite(bpm) && bpm > 0;
+   return value.flatMap((entry) => {
+      if (!isRecord(entry)) return [];
+      const b = entry.time ?? entry._time ?? entry.b;
+      const m = entry.BPM ?? entry._BPM ?? entry._bpm ?? entry.bpm ?? entry.m;
+      if (
+         typeof b !== 'number' ||
+         !Number.isFinite(b) ||
+         typeof m !== 'number' ||
+         !Number.isFinite(m) ||
+         m <= 0
+      )
+         return [];
+      const p = entry.beatsPerBar ?? entry._beatsPerBar ?? entry.p;
+      const o = entry.metronomeOffset ?? entry._metronomeOffset ?? entry.o;
+      return [
+         {
+            b,
+            m,
+            p: typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : 4,
+            o: typeof o === 'number' && Number.isFinite(o) ? o : 0,
+         },
+      ];
    });
 }
 
-function selectBpmChanges(
-   { bpmEvents, customData }: wrapper.IWrapBeatmap['difficulty'],
+function selectEditorBpmChanges(
+   { customData }: wrapper.IWrapBeatmap['difficulty'],
    version: number,
-): BpmChange[] {
+) {
    switch (version) {
       case 1:
          return editorBpmChanges(customData._bpmChanges);
       case 2:
          return editorBpmChanges(customData._BPMChanges ?? customData._bpmChanges);
       case 3:
-         // TimeProcessor interprets zero as the base BPM in its v3 input format.
-         return [
-            ...editorBpmChanges(customData.BPMChanges),
-            ...bpmEvents.map(({ time, bpm }) => ({ b: time, m: bpm })),
-         ];
+         return editorBpmChanges(customData.BPMChanges);
       default:
          return [];
    }
@@ -239,11 +252,16 @@ function createTimeProcessor(
    { info, beatmap, version, audioInfo }: ICreateBeatmapContainerOptions,
    editorOffset: number,
 ): TimeProcessor {
-   const timeProcessor = TimeProcessor.create(
-      info.audio.bpm,
-      selectBpmChanges(beatmap.difficulty, version),
-      editorOffset,
-   );
+   const timeProcessor = TimeProcessor.create(info.audio.bpm, [], editorOffset);
+   // Legacy custom data stretches the editor timeline only.
+   timeProcessor.change = selectEditorBpmChanges(beatmap.difficulty, version);
+   if (version === 2 || version === 3) {
+      // bsmap normalizes native BPM events separately from editor custom data.
+      timeProcessor.timescale = beatmap.difficulty.bpmEvents.map(({ time, bpm }) => ({
+         b: time,
+         m: bpm,
+      }));
+   }
    if (version === 4 && audioInfo) {
       timeProcessor.timescale = audioInfo.bpm;
    }

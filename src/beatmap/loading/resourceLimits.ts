@@ -13,7 +13,6 @@ export const ARCHIVE_LIMITS = {
    imageFile: 32 * MEBIBYTE,
    audioFile: 64 * MEBIBYTE,
    otherFile: 64 * MEBIBYTE,
-   expansionRatio: 50,
    pathLength: 1024,
 } as const;
 
