@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.1 [2026-12-24]
+
+```diff
+* Fixed highly compressed map archives being rejected
+* Fixed BPM change reporting and added BPM event count and average BPM
+```
+
 ## 3.0.0 [2026-12-20]
 
 ```diff

@@ -1,6 +1,6 @@
 {
    "name": "map-check",
-   "version": "3.0.0",
+   "version": "3.0.1",
    "description": "Web application for extensive overview for Beat Saber beatmap.",
    "private": true,
    "type": "module",
